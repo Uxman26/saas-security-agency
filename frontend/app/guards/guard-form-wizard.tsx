@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useForm, type FieldErrors, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button';
@@ -27,12 +27,14 @@ import {
 import { PhoneInput } from '@/components/ui/phone-input';
 import { DateOfBirthPicker } from '@/components/ui/date-of-birth-picker';
 import { cn } from '@/lib/utils';
+import { DocumentsTab } from '@/components/hr/profile/documents-tab';
 import {
   BriefcaseBusiness,
   Check,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  FolderOpen,
   ImagePlus,
   Info,
   type LucideIcon,
@@ -75,6 +77,13 @@ const STEPS: { label: string; hint: string; icon: LucideIcon; title: string; des
     description: 'Working pattern, pay and leave entitlement.',
   },
   {
+    label: 'Documents',
+    hint: 'Licences & contracts',
+    icon: FolderOpen,
+    title: 'Staff documents',
+    description: 'Upload SIA licence, right-to-work, ID, contract and other documents for this employee.',
+  },
+  {
     label: 'Review & finish',
     hint: 'Confirm details',
     icon: ClipboardCheck,
@@ -85,6 +94,31 @@ const STEPS: { label: string; hint: string; icon: LucideIcon; title: string; des
 
 const LAST_STEP = STEPS.length - 1;
 const EMPLOYMENT_STEP = 3;
+const DOCUMENTS_STEP = 4;
+
+/** A document chosen in the create wizard, uploaded once the employee has been saved. */
+export type PendingStaffDocument = {
+  id: string;
+  document_type: string;
+  expiry_date: string;
+  follow_up_date: string;
+  files: File[];
+};
+
+export const STAFF_DOCUMENT_TYPES = [
+  'SIA Licence',
+  'Right to Work',
+  'Passport / ID',
+  'Driving Licence',
+  'Proof of Address',
+  'DBS Certificate',
+  'Employment Contract',
+  'First Aid Certificate',
+  'Training Certificate',
+  'Other',
+];
+
+const DOC_MAX_BYTES = 5 * 1024 * 1024;
 
 const REQUIRED_KEYS: (keyof GuardFormData)[] = ['first_name', 'last_name', 'phone', 'email'];
 
@@ -92,6 +126,7 @@ const REQUIRED_KEYS: (keyof GuardFormData)[] = ['first_name', 'last_name', 'phon
 const STEP_VALIDATE: (keyof GuardFormData)[][] = [
   [...REQUIRED_KEYS, 'work_phone'],
   ['emergency_mobile', 'emergency_home_phone', 'emergency_work_phone', 'bank_account_number'],
+  [],
   [],
   [],
   [],
@@ -410,6 +445,11 @@ export function GuardFormWizard({
   requireEmail = true,
   saveFromAnyStep = false,
   checkDuplicate,
+  pendingDocuments,
+  onPendingDocumentsChange,
+  existingGuardId,
+  canUploadDocuments = true,
+  canDeleteDocuments = false,
 }: {
   form: ReturnType<typeof useForm<GuardFormData>>;
   mains: { id: string; name: string }[];
@@ -434,8 +474,44 @@ export function GuardFormWizard({
   saveFromAnyStep?: boolean;
   /** Asks the server whether the email or mobile already belongs to another staff member. */
   checkDuplicate?: (email: string, phone: string) => Promise<{ field: 'email' | 'phone'; message: string }[]>;
+  /** Create flow: documents picked in the Documents step, uploaded after the employee is saved. */
+  pendingDocuments?: PendingStaffDocument[];
+  onPendingDocumentsChange?: (docs: PendingStaffDocument[]) => void;
+  /** Edit flow: the employee's id, so the Documents step manages their files directly. */
+  existingGuardId?: number;
+  canUploadDocuments?: boolean;
+  canDeleteDocuments?: boolean;
 }) {
   const [step, setStep] = useState(0);
+  const docs = pendingDocuments ?? [];
+  const docSeq = useRef(0);
+  const setDocs = (next: PendingStaffDocument[]) => onPendingDocumentsChange?.(next);
+  const updateDoc = (id: string, patch: Partial<PendingStaffDocument>) =>
+    setDocs(docs.map((d) => (d.id === id ? { ...d, ...patch } : d)));
+  const addDoc = (document_type = '') =>
+    setDocs([
+      ...docs,
+      { id: `doc-${(docSeq.current += 1)}-${docs.length}`, document_type, expiry_date: '', follow_up_date: '', files: [] },
+    ]);
+  const docsBytes = (d: PendingStaffDocument) => d.files.reduce((n, f) => n + f.size, 0);
+  const [docError, setDocError] = useState<string | null>(null);
+  /** Every queued document needs a type and a file, within the 5 MB upload limit. */
+  const docsValid = () => {
+    const bad = docs.find((d) => !d.document_type.trim() || !d.files.length || docsBytes(d) > DOC_MAX_BYTES);
+    if (!bad) {
+      setDocError(null);
+      return true;
+    }
+    setDocError(
+      !bad.document_type.trim()
+        ? 'Choose a document type for each document, or remove the empty row.'
+        : !bad.files.length
+          ? `Choose a file for “${bad.document_type}”, or remove it.`
+          : `“${bad.document_type}” is over 5 MB.`
+    );
+    setStep(DOCUMENTS_STEP);
+    return false;
+  };
 
   const { register, handleSubmit, setValue, watch, trigger, clearErrors, setError, getValues, formState: { errors } } = form;
   const createLogin = watch('create_login');
@@ -520,6 +596,7 @@ export function GuardFormWizard({
         return;
       }
       if (s === 0 && !(await contactIsUnique())) return;
+      if (s === DOCUMENTS_STEP && !docsValid()) return;
     }
     if (target === LAST_STEP) {
       if (!(await trigger(REQUIRED_KEYS))) {
@@ -547,6 +624,7 @@ export function GuardFormWizard({
       return;
     }
     if (!(await contactIsUnique())) return;
+    if (!docsValid()) return;
     onSubmit({ ...getValues(), ...parsed.data } as GuardFormData);
   };
 
@@ -1101,6 +1179,100 @@ export function GuardFormWizard({
             </div>
           )}
 
+          {step === DOCUMENTS_STEP && (
+            <div className="min-w-0 space-y-4">
+              {existingGuardId ? (
+                <DocumentsTab guardId={existingGuardId} canUpload={canUploadDocuments} canDelete={canDeleteDocuments} />
+              ) : !onPendingDocumentsChange ? (
+                <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  Documents can be added from the employee&apos;s profile once they are saved.
+                </p>
+              ) : !canUploadDocuments ? (
+                <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                  Your role can&apos;t upload staff documents. Someone with document access can add them from the profile later.
+                </p>
+              ) : (
+                <>
+                  {docError ? (
+                    <p className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{docError}</p>
+                  ) : null}
+                  <Section index={1} title="Upload documents" subtitle="Optional — they are saved to the employee's Documents tab when you finish.">
+                    <div className="flex flex-wrap gap-2">
+                      {['SIA Licence', 'Right to Work', 'Passport / ID', 'Employment Contract'].map((t) => (
+                        <Button
+                          key={t}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={docs.some((d) => d.document_type === t)}
+                          onClick={() => addDoc(t)}
+                        >
+                          <Plus className="size-3.5" /> {t}
+                        </Button>
+                      ))}
+                      <Button type="button" size="sm" onClick={() => addDoc('')}>
+                        <Plus className="size-3.5" /> Add document
+                      </Button>
+                    </div>
+                    {docs.length === 0 ? (
+                      <p className="mt-3 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                        No documents added. You can skip this step and upload them from the profile later.
+                      </p>
+                    ) : (
+                      <div className="mt-3 space-y-3">
+                        {docs.map((d) => {
+                          const tooBig = docsBytes(d) > DOC_MAX_BYTES;
+                          return (
+                            <div key={d.id} className="space-y-3 rounded-xl border bg-card p-3">
+                              <div className="grid min-w-0 gap-3 sm:grid-cols-[1fr_auto]">
+                                <Field label="Document type" required>
+                                  <SearchableSelect
+                                    value={d.document_type}
+                                    onChange={(v) => updateDoc(d.id, { document_type: v })}
+                                    options={STAFF_DOCUMENT_TYPES.map((t) => ({ value: t, label: t }))}
+                                    placeholder="Select or type a document type"
+                                    allowCreate
+                                  />
+                                </Field>
+                                <div className="flex items-end">
+                                  <Button type="button" variant="ghost" size="icon" aria-label="Remove document" onClick={() => setDocs(docs.filter((x) => x.id !== d.id))}>
+                                    <Trash2 className="size-4 text-destructive" />
+                                  </Button>
+                                </div>
+                              </div>
+                              <div className="grid min-w-0 gap-3 sm:grid-cols-3">
+                                <Field label="Files" required error={tooBig ? 'Files must total 5 MB or less' : undefined} className="sm:col-span-1">
+                                  <Input
+                                    type="file"
+                                    multiple
+                                    accept=".pdf,.avif,image/avif,image/*,.doc,.docx"
+                                    onChange={(e) => updateDoc(d.id, { files: Array.from(e.target.files || []) })}
+                                  />
+                                </Field>
+                                <Field label="Expiry date">
+                                  <Input type="date" value={d.expiry_date} onChange={(e) => updateDoc(d.id, { expiry_date: e.target.value })} />
+                                </Field>
+                                <Field label="Follow-up date">
+                                  <Input type="date" value={d.follow_up_date} onChange={(e) => updateDoc(d.id, { follow_up_date: e.target.value })} />
+                                </Field>
+                              </div>
+                              {d.files.length ? (
+                                <p className="text-xs text-muted-foreground">
+                                  {d.files.map((f) => f.name).join(', ')}
+                                  {d.files.length > 1 ? ' — several files are stored together as one zip' : ''}
+                                </p>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </Section>
+                </>
+              )}
+            </div>
+          )}
+
           {step === LAST_STEP && (
             <div className="min-w-0 space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
@@ -1143,6 +1315,20 @@ export function GuardFormWizard({
                     ['Entitlement', entitlementUnit],
                   ]}
                 />
+                {onPendingDocumentsChange && !existingGuardId ? (
+                  <SummaryCard
+                    title="Documents"
+                    onEdit={() => setStep(DOCUMENTS_STEP)}
+                    rows={
+                      docs.length
+                        ? docs.map((d) => [
+                            d.document_type || 'Untitled',
+                            d.files.length ? `${d.files.length} file${d.files.length === 1 ? '' : 's'}${d.expiry_date ? ` · expires ${d.expiry_date}` : ''}` : 'No file chosen',
+                          ] as [string, React.ReactNode])
+                        : [['Documents', 'None added']]
+                    }
+                  />
+                ) : null}
               </div>
 
               {allowLogin && (

@@ -33,6 +33,7 @@ import { FolderOpen, Plus, Trash2, AlertTriangle, Upload, Download, X, FileText,
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
+import { CentreNav } from '@/components/documents/centre-nav';
 
 const DOCUMENT_TYPES = [
   'SIA Licence',
@@ -286,7 +287,7 @@ export default function DocumentsPage() {
       <AppShell>
         <div className="mx-auto w-full space-y-6 px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
           <DashboardHeader
-            title="Documents"
+            title="Staff files"
             hint="Documents are filed against a staff member. Open one to set its folder, follow-up date and whether the employee must accept it."
             description="Contracts, SIA badges and certificates for your staff, with expiry tracking."
             actions={
@@ -385,6 +386,7 @@ export default function DocumentsPage() {
               </>
             }
           />
+          <CentreNav />
 
           <div className="mb-6 mt-6">
             <StatCards cards={statCards} />

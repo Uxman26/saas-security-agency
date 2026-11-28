@@ -38,7 +38,7 @@ export function KpiRow({ kpis, range, rotasTotal }: Props) {
       m: score,
       icon: ShieldCheck,
       tone: score.value >= 90 ? 'success' : score.value >= 75 ? 'warning' : 'danger',
-      href: '/documents',
+      href: '/documents/staff',
       attention: score.value >= 90 ? null : score.value >= 75 ? 'warning' : 'danger',
       pct: true,
     },

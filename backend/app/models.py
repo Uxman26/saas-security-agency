@@ -767,6 +767,140 @@ class DocumentReadReceipt(Base):
     user = relationship("User", foreign_keys=[user_id])
 
 
+class CentreDocument(Base):
+    """One item in the Document Centre ("Documents & Forms").
+
+    The four types share this table and differ only in which parts they use:
+    ``readable`` has a file, ``fillable`` has a form_schema, ``read_sign`` has a file and
+    a declaration, ``fill_sign`` has a form_schema and a declaration. ``category`` says
+    which section it is filed under, and the matching id says which site, client or
+    employee it belongs to (company documents have none).
+    """
+
+    __tablename__ = "centre_documents"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    doc_type = Column(String, nullable=False, index=True)  # readable | fillable | read_sign | fill_sign
+    category = Column(String, nullable=False, index=True)  # site | employee | client | company
+    site_id = Column(Integer, ForeignKey("sites.id"), nullable=True, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=True, index=True)
+    guard_id = Column(Integer, ForeignKey("guards.id"), nullable=True, index=True)
+    title = Column(String, nullable=False)
+    description = Column(Text)
+    version = Column(Integer, nullable=False, default=1)
+    status = Column(String, nullable=False, default="draft", index=True)  # draft | published | archived
+    file_path = Column(String)
+    file_name = Column(String)
+    mime_type = Column(String)
+    file_size = Column(Integer)
+    # JSON list of fields: {key, label, type, required, options, help, show_if: {key, equals}}
+    form_schema = Column(Text)
+    declaration_text = Column(Text)
+    requires_signature = Column(Boolean, nullable=False, default=False)
+    requires_countersign = Column(Boolean, nullable=False, default=False)
+    requires_approval = Column(Boolean, nullable=False, default=False)
+    allow_download = Column(Boolean, nullable=False, default=True)
+    mandatory = Column(Boolean, nullable=False, default=False)
+    notify_users = Column(Boolean, nullable=False, default=True)
+    reminders_enabled = Column(Boolean, nullable=False, default=False)
+    effective_date = Column(Date)
+    due_date = Column(Date)
+    expiry_date = Column(Date)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"))
+    published_at = Column(DateTime(timezone=True))
+    deleted_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    site = relationship("Site", foreign_keys=[site_id])
+    client = relationship("Client", foreign_keys=[client_id])
+    guard = relationship("Guard", foreign_keys=[guard_id])
+    created_by = relationship("User", foreign_keys=[created_by_user_id])
+    assignments = relationship("CentreDocumentAssignment", back_populates="document", cascade="all, delete-orphan")
+    submissions = relationship("CentreDocumentSubmission", back_populates="document", cascade="all, delete-orphan")
+    versions = relationship(
+        "CentreDocumentVersion",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        order_by="CentreDocumentVersion.version.desc()",
+    )
+
+
+class CentreDocumentAssignment(Base):
+    """Who a Centre document is for. ``all`` = every staff member; ``role`` = a role id;
+    ``site`` = staff rostered at that site; ``guard`` = one employee."""
+
+    __tablename__ = "centre_document_assignments"
+    id = Column(Integer, primary_key=True, index=True)
+    document_id = Column(Integer, ForeignKey("centre_documents.id"), nullable=False, index=True)
+    target_kind = Column(String, nullable=False)
+    target_id = Column(Integer, nullable=True)
+    due_date = Column(Date)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    document = relationship("CentreDocument", back_populates="assignments")
+
+
+class CentreDocumentSubmission(Base):
+    """One person's progress on one Centre document: viewed, filled, signed, reviewed.
+
+    Approved rows are locked; a returned row can be corrected and submitted again.
+    """
+
+    __tablename__ = "centre_document_submissions"
+    __table_args__ = (UniqueConstraint("document_id", "user_id", name="uq_centre_submission_user"),)
+    id = Column(Integer, primary_key=True, index=True)
+    document_id = Column(Integer, ForeignKey("centre_documents.id"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    guard_id = Column(Integer, ForeignKey("guards.id"), nullable=True, index=True)
+    # viewed | draft | submitted | signed | approved | returned
+    status = Column(String, nullable=False, default="viewed", index=True)
+    document_version = Column(Integer, nullable=False, default=1)
+    answers = Column(Text)  # JSON object keyed by field key
+    attachments = Column(Text)  # JSON list of {name, path, mime, size}
+    viewed_at = Column(DateTime(timezone=True))
+    declaration_accepted = Column(Boolean, nullable=False, default=False)
+    signature_name = Column(String)
+    signature_data = Column(Text)
+    signed_at = Column(DateTime(timezone=True))
+    signer_ip = Column(String)
+    user_agent = Column(String)
+    submitted_at = Column(DateTime(timezone=True))
+    countersigned_by_user_id = Column(Integer, ForeignKey("users.id"))
+    countersign_name = Column(String)
+    countersign_data = Column(Text)
+    countersigned_at = Column(DateTime(timezone=True))
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"))
+    reviewed_at = Column(DateTime(timezone=True))
+    review_note = Column(Text)
+    signed_pdf_path = Column(String)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    document = relationship("CentreDocument", back_populates="submissions")
+    user = relationship("User", foreign_keys=[user_id])
+    guard = relationship("Guard", foreign_keys=[guard_id])
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_user_id])
+    countersigned_by = relationship("User", foreign_keys=[countersigned_by_user_id])
+
+
+class CentreDocumentVersion(Base):
+    """A previous version of a Centre document, kept when a published one is replaced."""
+
+    __tablename__ = "centre_document_versions"
+    id = Column(Integer, primary_key=True, index=True)
+    document_id = Column(Integer, ForeignKey("centre_documents.id"), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    title = Column(String)
+    file_path = Column(String)
+    file_name = Column(String)
+    mime_type = Column(String)
+    form_schema = Column(Text)
+    declaration_text = Column(Text)
+    note = Column(Text)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    document = relationship("CentreDocument", back_populates="versions")
+
+
 class Team(Base):
     """A named group of staff, used to group the Employee Hub and to filter reports."""
 

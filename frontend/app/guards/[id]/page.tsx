@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { DeleteRecordDialog, type DeleteRecordTarget } from '@/components/delete-record-dialog';
 import { AbsenceTab } from '@/components/hr/profile/absence-tab';
 import { DocumentsTab } from '@/components/hr/profile/documents-tab';
+import { StaffCentreSection } from '@/components/documents/staff-centre-section';
 import { EmergenciesTab } from '@/components/hr/profile/emergencies-tab';
 import { EmploymentTab } from '@/components/hr/profile/employment-tab';
 import { OvertimeTab } from '@/components/hr/profile/overtime-tab';
@@ -284,11 +285,14 @@ function EmployeeProfile() {
               ) : tab === 'emergencies' ? (
                 <EmergenciesTab guardId={guard.id} canEdit={canEdit} />
               ) : (
-                <DocumentsTab
-                  guardId={guard.id}
-                  canUpload={canModule(user, 'documents', 'upload')}
-                  canDelete={canModule(user, 'documents', 'delete')}
-                />
+                <div className="space-y-6">
+                  <DocumentsTab
+                    guardId={guard.id}
+                    canUpload={canModule(user, 'documents', 'upload')}
+                    canDelete={canModule(user, 'documents', 'delete')}
+                  />
+                  <StaffCentreSection guardId={guard.id} guardName={guard.full_name} />
+                </div>
               )}
             </>
           )}

@@ -6,6 +6,7 @@ import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
 import { ModuleHeader, ModulePage, ModuleTabs } from '@/components/module-layout';
 import { InlineFormSkeleton } from '@/components/skeletons';
+import { MyDocumentsList } from '@/components/documents/my-documents-list';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -269,6 +270,8 @@ export default function MyPortalPage() {
           <ModuleTabs tabs={tabs} value={tab} onChange={(id) => setTab(id as Tab)} />
 
           {loading ? <InlineFormSkeleton /> : null}
+
+          {isStaff ? <MyDocumentsList compact /> : null}
 
           {tab === 'sites' && (
             <Card>

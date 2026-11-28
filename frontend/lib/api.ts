@@ -3039,3 +3039,5 @@ export const api = {
 };
 
 export { ApiError };
+/** Shared plumbing for feature clients that live in their own file (e.g. lib/document-centre.ts). */
+export { request as apiRequest, requestBlob as apiRequestBlob, API_URL as API_BASE_URL };

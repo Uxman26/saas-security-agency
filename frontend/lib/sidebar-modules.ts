@@ -64,7 +64,7 @@ export const SIDEBAR_LABELS: Record<string, string> = {
   '/lone-worker': 'Lone worker',
   '/attendance': 'Attendance',
   '/absence': 'Absence',
-  '/documents': 'Documents',
+  '/documents': 'Documents & Forms',
   '/contractors': 'Contractors',
   '/payroll': 'Payroll',
   '/reports': 'Reports',

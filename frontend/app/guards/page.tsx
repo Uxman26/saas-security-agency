@@ -22,7 +22,7 @@ import type { EmployeeHub, EmployeeHubRow, Guard, RecordView, Team } from '@/lib
 import { DeleteRecordDialog, type DeleteRecordTarget } from '@/components/delete-record-dialog';
 import { BulkActionBar, BulkDeleteButton, RowCheckbox, SelectAllCheckbox, useBulkSelection } from '@/components/bulk-select';
 import { useQueryClient } from '@tanstack/react-query';
-import { GuardFormWizard } from '@/app/guards/guard-form-wizard';
+import { GuardFormWizard, type PendingStaffDocument } from '@/app/guards/guard-form-wizard';
 import { EmailDialog } from '@/components/email-dialog';
 import { PortalLoginPanel } from '@/components/portal-login-panel';
 import { useAuth } from '@/contexts/auth-context';
@@ -88,6 +88,8 @@ export default function GuardsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [editingGuard, setEditingGuard] = useState<Guard | null>(null);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  // Documents chosen in the create wizard's Documents step; uploaded once the employee exists.
+  const [pendingDocs, setPendingDocs] = useState<PendingStaffDocument[]>([]);
   const [search, setSearch] = useState('');
   const [filterContractor, setFilterContractor] = useState('all');
   const [filterSubContractor, setFilterSubContractor] = useState('all');
@@ -216,10 +218,28 @@ export default function GuardsPage() {
           toast.error('Staff created, but photo upload failed');
         }
       }
+      if (pendingDocs.length && created?.id) {
+        const failed: string[] = [];
+        for (const d of pendingDocs) {
+          try {
+            await api.documents.upload(created.id, d.document_type, d.files, d.expiry_date || undefined, {
+              follow_up_date: d.follow_up_date || undefined,
+            });
+          } catch {
+            failed.push(d.document_type);
+          }
+        }
+        if (failed.length) {
+          toast.error(`Staff created, but these documents failed to upload: ${failed.join(', ')}. Add them from the profile's Documents tab.`);
+        } else {
+          toast.success(`${pendingDocs.length} document${pendingDocs.length === 1 ? '' : 's'} uploaded`);
+        }
+      }
       if (created?.portal_login_linked_existing) {
         toast.warning(LINKED_EXISTING_LOGIN_MESSAGE, { duration: 10000 });
       }
       setPhotoFile(null);
+      setPendingDocs([]);
       setAddOpen(false);
       addForm.reset(guardFormDefaults);
       // A new person is active, so they are only ever found on the active list. The hub
@@ -632,6 +652,9 @@ export default function GuardsPage() {
                       onCreateJobTitle={handleCreateJobTitle}
                       allowLogin
                       checkDuplicate={(email, phone) => api.guards.checkDuplicate({ email, phone })}
+                      pendingDocuments={pendingDocs}
+                      onPendingDocumentsChange={setPendingDocs}
+                      canUploadDocuments={canModule(user, 'documents', 'upload')}
                     />
                   </div>
                 </DialogContent>
@@ -1020,7 +1043,7 @@ export default function GuardsPage() {
                 description: 'Contracts, SIA badges and certificates, with expiry tracking.',
                 icon: FolderOpen,
                 tone: 'neutral',
-                action: { label: 'Manage documents', href: '/documents' },
+                action: { label: 'Manage documents', href: '/documents/staff' },
               },
               {
                 key: 'rota',
@@ -1072,6 +1095,9 @@ export default function GuardsPage() {
                 checkDuplicate={(email, phone) =>
                   api.guards.checkDuplicate({ email, phone, exclude_id: editingGuard?.id })
                 }
+                existingGuardId={editingGuard?.id}
+                canUploadDocuments={canModule(user, 'documents', 'upload')}
+                canDeleteDocuments={canModule(user, 'documents', 'delete')}
               />
             </div>
           </DialogContent>

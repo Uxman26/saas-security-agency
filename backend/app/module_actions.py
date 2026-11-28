@@ -82,6 +82,7 @@ MODULE_ACTIONS: dict[str, tuple[ActionDef, ...]] = {
     + (
         ActionDef("upload", "Upload files", "create"),
         ActionDef("download", "Download files", "view"),
+        ActionDef("approve", "Approve or return form submissions", "create"),
     ),
     "contractors": CRUD
     + ARCHIVING

@@ -48,7 +48,8 @@ import {
   type StatCardSpec,
 } from '@/components/module-dashboard';
 import { DEFAULT_TABLE_PAGE_SIZE, useTableList, useTableSort } from '@/lib/use-table-list';
-import { Building2, Eye, Pencil, Trash2, CalendarClock, History, ArchiveRestore, CheckCircle2, AlertTriangle, MapPin, FileText, Users } from 'lucide-react';
+import { Building2, Eye, Pencil, Trash2, CalendarClock, History, ArchiveRestore, CheckCircle2, AlertTriangle, MapPin, FileText, Users, FolderOpen } from 'lucide-react';
+import { EntityDocumentsPanel } from '@/components/documents/entity-documents-panel';
 import { toast } from '@/lib/toast';
 import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } from '@/lib/email-availability';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -315,6 +316,7 @@ export default function ClientsPage() {
   const canPurgeMod = canModule(permUser, 'clients', 'delete_permanent');
   const canViewMod = canModule(permUser, 'clients', 'view');
   const [viewClient, setViewClient] = useState<Client | null>(null);
+  const [docsClient, setDocsClient] = useState<Client | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingClient, setEditingClient] = useState<Client | null>(null);
@@ -535,6 +537,12 @@ export default function ClientsPage() {
    */
   const clientActions = (client: Client) => [
     { label: 'View details', icon: Eye, onSelect: () => setViewClient(client), disabled: !canViewMod },
+    {
+      label: 'Documents & forms',
+      icon: FolderOpen,
+      onSelect: () => setDocsClient(client),
+      disabled: !canModule(permUser, 'documents', 'view'),
+    },
     {
       label: 'Edit client',
       icon: Pencil,
@@ -925,6 +933,23 @@ export default function ClientsPage() {
                   save={api.clients.setPortalLoginPassword}
                 />
               </>
+            ) : null}
+          </DialogContent>
+        </Dialog>
+
+        <Dialog open={!!docsClient} onOpenChange={(o) => !o && setDocsClient(null)}>
+          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>{docsClient?.name} — documents & forms</DialogTitle>
+            </DialogHeader>
+            {docsClient ? (
+              <EntityDocumentsPanel
+                category="client"
+                entityId={docsClient.id}
+                entityName={docsClient.name}
+                title="Client documents & forms"
+                description="Contracts, assignment instructions, agreements and client sign-offs for this client."
+              />
             ) : null}
           </DialogContent>
         </Dialog>

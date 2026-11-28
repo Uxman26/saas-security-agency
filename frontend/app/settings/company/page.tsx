@@ -18,10 +18,11 @@ import { useAuth } from '@/contexts/auth-context';
 import { CompanyBankAccountsPanel } from '@/components/company-bank-accounts-panel';
 import { canModule } from '@/lib/permissions';
 import { storageGet } from '@/lib/safe-storage';
+import { EntityDocumentsPanel } from '@/components/documents/entity-documents-panel';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
-type Tab = 'logo' | 'contact' | 'banking' | 'profile';
+type Tab = 'logo' | 'contact' | 'banking' | 'documents' | 'profile';
 
 function useLogoUrl(url?: string | null) {
   const [src, setSrc] = useState<string | null>(null);
@@ -207,11 +208,24 @@ export default function CompanySettingsPage() {
               { id: 'logo', label: 'Logo' },
               { id: 'contact', label: 'Contact' },
               { id: 'banking', label: 'Banking' },
+              ...(canModule(user, 'documents', 'view') ? [{ id: 'documents', label: 'Documents' }] : []),
               { id: 'profile', label: 'Profile' },
             ]}
             value={tab}
-            onChange={setTab}
+            onChange={(v) => setTab(v as Tab)}
           />
+
+          {tab === 'documents' && (
+            <Card>
+              <CardContent className="pt-6">
+                <EntityDocumentsPanel
+                  category="company"
+                  title="Company documents & forms"
+                  description="Company-wide policies, handbooks, procedures and forms. Assign them to all staff, a role or a site, and track who has read or signed them."
+                />
+              </CardContent>
+            </Card>
+          )}
 
           {tab === 'profile' && (
             <div className="space-y-4">

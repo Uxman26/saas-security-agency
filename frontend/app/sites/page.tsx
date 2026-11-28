@@ -43,7 +43,8 @@ import {
   type StatCardSpec,
 } from '@/components/module-dashboard';
 import { DEFAULT_TABLE_PAGE_SIZE, NEW_ROW_HIGHLIGHT_CLASS, useScrollToNewRow, useTableList, useTableSort } from '@/lib/use-table-list';
-import { MapPin, Pencil, Trash2, ArchiveRestore, Building2, PoundSterling, Users } from 'lucide-react';
+import { MapPin, Pencil, Trash2, ArchiveRestore, Building2, PoundSterling, Users, FolderOpen } from 'lucide-react';
+import { EntityDocumentsPanel } from '@/components/documents/entity-documents-panel';
 import { toast } from '@/lib/toast';
 import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } from '@/lib/email-availability';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -381,6 +382,8 @@ export default function SitesPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editingSite, setEditingSite] = useState<Site | null>(null);
+  // Site documents & forms (site instructions, inductions, risk assessments…).
+  const [docsSite, setDocsSite] = useState<Site | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [search, setSearch] = useState('');
   const { sortKey, sortDir, toggleSort } = useTableSort('name');
@@ -681,6 +684,12 @@ export default function SitesPage() {
       icon: Pencil,
       onSelect: () => openEdit(site),
       disabled: !canEditSites || site.deleted_at != null,
+    },
+    {
+      label: 'Documents & forms',
+      icon: FolderOpen,
+      onSelect: () => setDocsSite(site),
+      disabled: !canModule(user, 'documents', 'view'),
     },
     {
       label: 'Restore site',
@@ -1082,6 +1091,22 @@ export default function SitesPage() {
           canDeletePermanently={canPurgeSites}
         />
       </div>
+      <Dialog open={docsSite !== null} onOpenChange={(o) => !o && setDocsSite(null)}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{docsSite?.name} — documents & forms</DialogTitle>
+          </DialogHeader>
+          {docsSite ? (
+            <EntityDocumentsPanel
+              category="site"
+              entityId={docsSite.id}
+              entityName={docsSite.name}
+              title="Site documents & forms"
+              description="Site instructions, floor plans, inductions and risk assessments for this site. Assign them to staff working here and track who has read or signed them."
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </AppShell>
     </ProtectedRoute>
   );

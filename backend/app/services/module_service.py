@@ -46,7 +46,7 @@ MODULE_SEED: tuple[tuple[str, str, str, str, int, str], ...] = (
     # not and why. Booked from the employee profile, listed on its own screen.
     ("absence", "Absence", "CalendarOff", "/absence", 14, "sectionHr"),
     ("staff_requests", "Staff requests", "ClipboardList", "/requests", 16, "sectionHr"),
-    ("documents", "Documents", "FolderOpen", "/documents", 17, "sectionHr"),
+    ("documents", "Documents & Forms", "FolderOpen", "/documents", 17, "sectionHr"),
     # Scheduling — planning who works when.
     ("rota", "Rotas & Shifts", "Calendar", "/rota", 20, "sectionScheduling"),
     ("rota_payable", "Rota — Payable amounts", "PoundSterling", "", 21, "sectionScheduling"),

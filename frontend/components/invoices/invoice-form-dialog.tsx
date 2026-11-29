@@ -385,6 +385,8 @@ export function LineItemsEditor({
       prev.map((l) => {
         if (l.key !== key) return l;
         const next = { ...l, ...patch };
+        // No hours: the line is a flat total, so there is no rate to apply.
+        if (!(parseFloat(next.hours) > 0)) next.rate = '';
         const qtyOf = (q: string) => {
           const n = parseFloat(q);
           return Number.isFinite(n) && n > 0 ? n : 1;
@@ -550,7 +552,9 @@ export function LineItemsEditor({
                   <Input
                     type="number"
                     step="0.01"
-                    placeholder="—"
+                    placeholder={parseFloat(line.hours) > 0 ? '—' : 'Add hours first'}
+                    disabled={!(parseFloat(line.hours) > 0)}
+                    title={parseFloat(line.hours) > 0 ? undefined : 'No hours: enter the total in Amount'}
                     value={line.rate}
                     onChange={(e) => setLine(line.key, { rate: e.target.value })}
                   />
@@ -603,10 +607,13 @@ export function InvoiceFormDialog({
   invoiceId = null,
   onSaved,
   onDraftSaved,
+  initialClientId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   invoiceId?: number | null;
+  /** New invoice only: start with this client chosen (e.g. handed over from Generate). */
+  initialClientId?: string;
   onSaved: (invoice: Invoice) => void;
   /** A new invoice closed part-way through was kept as a draft. */
   onDraftSaved?: (invoice: Invoice) => void;
@@ -627,6 +634,12 @@ export function InvoiceFormDialog({
   const [original, setOriginal] = useState<Invoice | null>(null);
   const [billTo, setBillTo] = useState<BillTo>('client');
   const [clientId, setClientId] = useState('');
+  useEffect(() => {
+    if (open && !isEdit && initialClientId) {
+      setBillTo('client');
+      setClientId(initialClientId);
+    }
+  }, [open, isEdit, initialClientId]);
   const [siteId, setSiteId] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(() => localDateKey());
   const [periodStart, setPeriodStart] = useState('');

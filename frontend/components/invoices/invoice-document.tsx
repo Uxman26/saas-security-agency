@@ -120,7 +120,10 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
   const meta: { label: string; value: string }[] = [
     { label: 'Invoice Number', value: invoiceLabel(invoice) },
     { label: 'Invoice Date', value: fmtLongDate(invoiceDate) },
-    { label: 'Payment Due', value: fmtLongDate(invoice.due_date) },
+    {
+      label: 'Payment Due',
+      value: invoice.due_date && invoice.due_date.slice(0, 10) === (invoiceDate || '').slice(0, 10) ? 'On Receipt' : fmtLongDate(invoice.due_date),
+    },
   ];
   // No PO given: leave the row out rather than print an empty "Purchase Order:".
   if (invoice.po_number?.trim()) meta.push({ label: 'Purchase Order', value: invoice.po_number.trim() });

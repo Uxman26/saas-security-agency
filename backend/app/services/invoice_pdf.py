@@ -269,7 +269,8 @@ def render_invoice_pdf(
     meta_rows = [
         ["Invoice Number:", invoice_no(inv)],
         ["Invoice Date:", _long_date(inv_date)],
-        ["Payment Due:", _long_date(inv.due_date)],
+        # Due the day it is dated: "On Receipt" rather than repeating the date.
+        ["Payment Due:", "On Receipt" if inv.due_date and inv.due_date == inv_date else _long_date(inv.due_date)],
     ]
     po_number = (getattr(inv, "po_number", None) or "").strip()
     if po_number:

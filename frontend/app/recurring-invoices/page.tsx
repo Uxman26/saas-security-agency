@@ -79,7 +79,7 @@ export default function RecurringInvoicesPage() {
     const hours = Number(form.hours) || 0;
     // A typed amount is the line total and wins over hours x rate (rate is optional).
     const typedAmount = form.amount.trim() ? Number(form.amount) : null;
-    const rate = typedAmount != null ? 0 : Number(form.rate) || 0;
+    const rate = typedAmount != null || !hours ? 0 : Number(form.rate) || 0;
     const amount = typedAmount ?? hours * rate;
     if (!(amount > 0)) {
       toast.error('Enter an amount (or hours and a rate)');
@@ -237,7 +237,13 @@ export default function RecurringInvoicesPage() {
                         </div>
                         <div>
                           <Label>Rate (optional)</Label>
-                          <Input type="number" value={form.rate} onChange={(e) => setForm((f) => ({ ...f, rate: e.target.value }))} />
+                          <Input
+                            type="number"
+                            value={Number(form.hours) > 0 ? form.rate : ''}
+                            disabled={!(Number(form.hours) > 0)}
+                            placeholder={Number(form.hours) > 0 ? '' : 'Add hours first'}
+                            onChange={(e) => setForm((f) => ({ ...f, rate: e.target.value }))}
+                          />
                         </div>
                         <div>
                           <Label>Amount</Label>

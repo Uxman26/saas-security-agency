@@ -107,6 +107,8 @@ def default_invoice_notes(invoice_date, due) -> str:
         lines.append(
             f"Payment is due within {term_days} day{'' if term_days == 1 else 's'} of the invoice date."
             if term_days > 0
+            else "Payment is due on receipt."
+            if term_days == 0
             else f"Payment is due by {due:%d/%m/%Y}."
         )
     elif due:
@@ -993,7 +995,12 @@ def generate_from_rota(
             raise HTTPException(status_code=404, detail="Client not found")
         sites = db.query(Site).filter(Site.company_id == company.id, Site.client_id == client_id).all()
         if not sites:
-            raise HTTPException(status_code=400, detail="No sites linked to this client")
+            # Worded like the no-shifts case so the form offers to raise the invoice from
+            # manual lines (or a custom invoice) instead of demanding a site.
+            raise HTTPException(
+                status_code=400,
+                detail="No published rota shifts found for this client: it has no sites on the rota.",
+            )
     else:
         sites = [site]
 

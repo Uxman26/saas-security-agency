@@ -40,7 +40,7 @@ export function formatDueCountdown(inv: Invoice): string {
   const today = new Date();
   today.setHours(12, 0, 0, 0);
   const days = Math.round((due.getTime() - today.getTime()) / 86400000);
-  if (days === 0) return 'Due Today';
+  if (days === 0) return isDueOnReceipt(inv) ? 'Due on Receipt' : 'Due Today';
   const count = `${Math.abs(days)} ${Math.abs(days) === 1 ? 'Day' : 'Days'}`;
   if (days >= 0) return `Due in ${count}`;
   return inv.status === 'overdue' ? `${count} Overdue` : `${count} Past Due`;
@@ -58,11 +58,15 @@ export function syncPaymentTermsNote(notes: string, invoiceDate: string, dueDate
     (new Date(`${dueDate.slice(0, 10)}T12:00:00`).getTime() - new Date(`${invoiceDate.slice(0, 10)}T12:00:00`).getTime()) /
       86400000
   );
-  if (days < 1) return notes;
-  return notes.replace(
-    /Payment is due within \d+ days? of the invoice date\./,
-    `Payment is due within ${days} day${days === 1 ? '' : 's'} of the invoice date.`
-  );
+  if (days < 0) return notes;
+  const sentence =
+    days === 0 ? 'Payment is due on receipt.' : `Payment is due within ${days} day${days === 1 ? '' : 's'} of the invoice date.`;
+  return notes.replace(/Payment is due (within \d+ days? of the invoice date|on receipt)\./, sentence);
+}
+
+/** Due the same day it is dated: shown as "On Receipt" rather than a date. */
+export function isDueOnReceipt(inv: { due_date?: string | null; invoice_date?: string | null }): boolean {
+  return !!inv.due_date && !!inv.invoice_date && inv.due_date.slice(0, 10) === inv.invoice_date.slice(0, 10);
 }
 
 export function formatDueDate(due?: string | null): string {

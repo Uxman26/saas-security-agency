@@ -180,11 +180,6 @@ function SiteForm({
           {errors.reference && <p className="text-xs text-destructive">{errors.reference.message}</p>}
         </div>
         <div className="space-y-1">
-          <Label>Staff Rate <span className="text-muted-foreground font-normal">(per hour)</span></Label>
-          <Input type="number" step="0.01" min="0" {...register('staff_hourly_rate', { valueAsNumber: true })} placeholder="e.g. 12.50" />
-          {errors.staff_hourly_rate && <p className="text-xs text-destructive">{errors.staff_hourly_rate.message}</p>}
-        </div>
-        <div className="space-y-1">
           <Label>Site Rate <span className="text-muted-foreground font-normal">(per hour)</span></Label>
           <Input type="number" step="0.01" min="0" {...register('default_hourly_rate', { valueAsNumber: true })} placeholder="e.g. 15.00" />
           {errors.default_hourly_rate && <p className="text-xs text-destructive">{errors.default_hourly_rate.message}</p>}
@@ -450,7 +445,6 @@ export default function SitesPage() {
       client_id: null,
       site_type: 1,
       default_hourly_rate: undefined,
-      staff_hourly_rate: undefined,
       contractor_id: undefined,
       color: DEFAULT_SITE_COLOR,
       create_login: false,
@@ -497,8 +491,6 @@ export default function SitesPage() {
     };
     const rate = data.default_hourly_rate;
     if (rate != null && !Number.isNaN(Number(rate))) o.default_hourly_rate = rate;
-    const staffRate = data.staff_hourly_rate;
-    if (staffRate != null && !Number.isNaN(Number(staffRate))) o.staff_hourly_rate = staffRate;
     if (data.latitude != null && !Number.isNaN(Number(data.latitude))) o.latitude = data.latitude;
     if (data.longitude != null && !Number.isNaN(Number(data.longitude))) o.longitude = data.longitude;
     if (data.geofence_radius_m != null && !Number.isNaN(Number(data.geofence_radius_m))) {
@@ -556,7 +548,6 @@ export default function SitesPage() {
       color: site.color || DEFAULT_SITE_COLOR,
       client_id: site.client_id ?? null,
       default_hourly_rate: site.default_hourly_rate ?? undefined,
-      staff_hourly_rate: site.staff_hourly_rate ?? undefined,
       address: site.address ?? '',
       assignment_instructions: site.assignment_instructions ?? '',
       town_city: site.town_city ?? '',

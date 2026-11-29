@@ -6,7 +6,8 @@ import { Input } from '@/components/ui/input';
 import { formatDateUK, localDateKey } from '@/lib/date-format';
 import { paymentTermDate } from '@/lib/invoice-utils';
 
-const PRESET_DAYS = [7, 15, 30, 45];
+/** 0 = On Receipt: due the same day as the invoice date. */
+const PRESET_DAYS = [0, 7, 14, 21, 30, 45, 60];
 
 /** Quick payment terms counted from the invoice date, plus a manual date. */
 export function DueDateField({
@@ -41,7 +42,7 @@ export function DueDateField({
                 onChange(paymentTermDate(base, days));
               }}
             >
-              {days} Days
+              {days === 0 ? 'On Receipt' : `${days} Days`}
             </Button>
           );
         })}
@@ -64,7 +65,9 @@ export function DueDateField({
           onChange={(e) => onChange(e.target.value)}
         />
       ) : value ? (
-        <p className="text-xs text-muted-foreground">Due {formatDateUK(value)}</p>
+        <p className="text-xs text-muted-foreground">
+          {presetDays === 0 ? 'Due on receipt (same day as the invoice date)' : `Due ${formatDateUK(value)}`}
+        </p>
       ) : null}
     </div>
   );

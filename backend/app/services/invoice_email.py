@@ -189,7 +189,12 @@ def render(
             f'border-radius:4px;color:{DANGER};font-size:12px;font-weight:800;letter-spacing:1.5px">{badge_text}</span></div>'
         )
     amount_label = "Amount overdue" if reminder else "Amount due"
-    due_line = f"Due {escape(_long_date(inv.due_date))}" if inv.due_date else ""
+    on_receipt = bool(inv.due_date and inv.invoice_date and inv.due_date == inv.invoice_date)
+    due_line = (
+        "Due on receipt"
+        if on_receipt and not reminder
+        else (f"Due {escape(_long_date(inv.due_date))}" if inv.due_date else "")
+    )
     due_color = DANGER if reminder else INK
 
     # ── Summary of lines and totals ──

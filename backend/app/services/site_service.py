@@ -219,6 +219,10 @@ def update_site(db: Session, site_id: int, site: SiteCreate, user_id: int) -> Si
     if cid_attr and not db.query(Client).filter(Client.id == cid_attr, Client.company_id == company.id).first():
         raise HTTPException(status_code=400, detail="Client not found")
     raw = _site_payload(site)
+    # The site form no longer has a staff rate: an edit that leaves it out keeps the
+    # stored one instead of clearing it (it still feeds rota pay).
+    if "staff_hourly_rate" not in getattr(site, "model_fields_set", set()):
+        raw.pop("staff_hourly_rate", None)
     cid = raw.pop("contractor_id", None)
     main_id = raw.pop("main_contractor_id", None)
     sub_id = raw.pop("sub_contractor_id", None)

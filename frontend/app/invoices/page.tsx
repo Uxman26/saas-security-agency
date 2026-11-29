@@ -153,6 +153,8 @@ export default function InvoicesPage() {
   const [genLines, setGenLines] = useState<FormLine[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [customOpen, setCustomOpen] = useState(false);
+  /** Client handed from Generate to Custom Invoice when there are no rota shifts to bill. */
+  const [customClientId, setCustomClientId] = useState<string | undefined>(undefined);
   // Invoice open in the shared form dialog for editing; null when closed.
   const [editInvoiceId, setEditInvoiceId] = useState<number | null>(null);
 
@@ -359,6 +361,21 @@ export default function InvoicesPage() {
           err instanceof Error ? err.message : 'No rota shifts found.',
           () => createFromManualLines(manual, forcedSite),
           { label: 'Use manual lines only', description: `Raise the invoice from your ${manual.length} manual line${manual.length === 1 ? '' : 's'}.` }
+        );
+        return;
+      }
+      // Nothing on the rota (or the client has no sites) and no manual lines: a client
+      // can still be invoiced, so hand over to Custom Invoice with the client chosen.
+      if (status === 400 && genMode === 'client' && /No published rota shifts/i.test(err instanceof Error ? err.message : '')) {
+        const cid = genClientId;
+        toast.confirm(
+          err instanceof Error ? err.message : 'No rota shifts found.',
+          () => {
+            setGenOpen(false);
+            setCustomClientId(cid);
+            setCustomOpen(true);
+          },
+          { label: 'Create custom invoice', description: 'Raise the invoice for this client with your own lines and amounts.' }
         );
         return;
       }
@@ -885,9 +902,11 @@ export default function InvoicesPage() {
                 <InvoiceFormDialog
                   open={customOpen || editInvoiceId != null}
                   invoiceId={editInvoiceId}
+                  initialClientId={customClientId}
                   onOpenChange={(o) => {
                     if (o) return;
                     setCustomOpen(false);
+                    setCustomClientId(undefined);
                     setEditInvoiceId(null);
                     if (searchParams.get('edit') || searchParams.get('custom')) router.replace('/invoices');
                   }}

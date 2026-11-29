@@ -168,7 +168,16 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { type: 'heading', text: 'Documents' },
       {
         type: 'paragraph',
-        text: 'Upload and track staff documents and expiry dates. The Dashboard and alerts panel highlight documents nearing expiry so you can renew them in time.',
+        text: 'Upload and track staff documents and expiry dates. You can attach documents (SIA licence, right to work, ID, contract…) in the Documents step while creating a staff member, or later from the profile’s Documents tab. The Dashboard and alerts panel highlight documents nearing expiry so you can renew them in time.',
+      },
+      { type: 'heading', text: 'Documents & Forms (Document Centre)' },
+      {
+        type: 'paragraph',
+        text: 'Documents & Forms is one central place for four kinds of document: Readable (view-only policies and procedures), Fillable Forms (completed and submitted online), Read & Sign (read and electronically signed, e.g. contracts and policies) and Fillable & Sign (completed and signed with a declaration, e.g. inductions and risk assessments). Each is filed under Sites, Employees, Clients or Company.',
+      },
+      {
+        type: 'paragraph',
+        text: 'Create a document from Documents & Forms, or from where it belongs: the Company page’s Documents tab, a site’s or client’s “Documents & forms” row action, or a staff profile’s Documents tab. Build forms with the form builder (required fields, steps, “show only if” conditions), assign to all staff, a role, staff at a site or named employees, then publish. Staff see assigned items in My documents and on their portal, sign with a drawn signature, and managers approve, countersign or return submissions under Pending approvals. Every signed or approved record can be downloaded as a PDF with its signature, time and IP address, and replacing a published document starts a new version.',
       },
       { type: 'heading', text: 'Contractors' },
       {

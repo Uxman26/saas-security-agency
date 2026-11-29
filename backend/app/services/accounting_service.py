@@ -758,7 +758,7 @@ def run_fixed_expenses(db: Session) -> dict:
 
 def run_recurring_invoices(db: Session) -> dict:
     import json
-    from app.models import Site, User
+    from app.models import User
     from app.schemas import InvoiceCreate, InvoiceLineBase
     from app.services import invoice_service
 
@@ -775,21 +775,17 @@ def run_recurring_invoices(db: Session) -> dict:
             lines_raw = json.loads(ri.template_json or "[]")
         except Exception:
             lines_raw = []
+        # Site is optional: a client invoice line need not name one.
         site_id = ri.site_id
-        if not site_id and ri.client_id:
-            site = db.query(Site).filter(Site.client_id == ri.client_id, Site.company_id == ri.company_id).first()
-            site_id = site.id if site else None
         lines = []
         for ln in lines_raw:
             sid = ln.get("site_id") or site_id
-            if not sid:
-                continue
             hours = float(ln.get("hours") or 0)
             rate = float(ln.get("rate") or 0)
             amount = float(ln.get("amount") or (hours * rate))
             lines.append(
                 InvoiceLineBase(
-                    site_id=int(sid),
+                    site_id=int(sid) if sid else None,
                     description=ln.get("description") or "Service",
                     hours=hours,
                     rate=rate,

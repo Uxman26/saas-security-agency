@@ -460,10 +460,12 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int) -> Invoice:
         rate = float(ld.get("rate") if isinstance(ld, dict) else ld.rate or 0)
         allowance = float(ld.get("allowance_amount") if isinstance(ld, dict) else getattr(ld, "allowance_amount", 0) or 0)
         amount_override = ld.get("amount") if isinstance(ld, dict) else getattr(ld, "amount", None)
-        if hours or rate:
+        # With a rate the line is hours x rate; without one the typed amount is the
+        # line total (most manual lines are a flat sum with no hourly rate).
+        if rate:
             amount = round(hours * rate + allowance, 2)
-        elif amount_override not in (None,):
-            amount = round(float(amount_override) + allowance, 2)
+        elif amount_override:
+            amount = round(float(amount_override), 2)
         else:
             amount = round(allowance, 2)
         if isinstance(ld, dict):
@@ -744,9 +746,10 @@ def add_invoice_line(db: Session, invoice_id: int, data: InvoiceLineBase, user_i
     hours = float(data.hours or 0)
     rate = float(data.rate or 0)
     allowance = float(data.allowance_amount or 0)
+    # No rate: the typed amount is the line total (hours may still be given for info).
     amount = round(hours * rate + allowance, 2)
-    if data.amount and hours == 0 and rate == 0:
-        amount = float(data.amount)
+    if data.amount and rate == 0:
+        amount = round(float(data.amount), 2)
     line = InvoiceLine(
         invoice_id=invoice_id,
         site_id=data.site_id,
@@ -789,10 +792,12 @@ def update_invoice_line(db: Session, invoice_id: int, line_id: int, data: Invoic
     amount_override = payload.pop("amount", None) if "amount" in payload else None
     for k, v in payload.items():
         setattr(line, k, v)
-    if amount_override is not None and float(line.hours or 0) == 0 and float(line.rate or 0) == 0:
-        line.amount = float(amount_override)
+    if amount_override is not None and float(line.rate or 0) == 0:
+        line.amount = round(float(amount_override), 2)
+    elif float(line.rate or 0) == 0 and not ({"rate", "hours", "allowance_amount"} & payload.keys()):
+        pass  # flat-amount line, amount not resent: keep it
     else:
-        line.amount = (line.hours or 0) * (line.rate or 0) + (line.allowance_amount or 0)
+        line.amount = round((line.hours or 0) * (line.rate or 0) + (line.allowance_amount or 0), 2)
     recalc_invoice_totals(db, inv)
     db.commit()
     db.refresh(line)

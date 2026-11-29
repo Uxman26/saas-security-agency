@@ -30,8 +30,8 @@ const empty = () => ({
   tax_rate: '20',
   notes: '',
   description: 'Recurring service',
-  hours: '0',
-  rate: '0',
+  hours: '',
+  rate: '',
   amount: '',
   currency: 'GBP',
 });
@@ -72,16 +72,23 @@ export default function RecurringInvoicesPage() {
     : sites;
 
   const submit = async () => {
-    if (!form.client_id || !form.site_id) {
-      toast.error('Client and site are required');
+    if (!form.client_id) {
+      toast.error('Select a client');
       return;
     }
     const hours = Number(form.hours) || 0;
-    const rate = Number(form.rate) || 0;
-    const amount = form.amount ? Number(form.amount) : hours * rate;
+    // A typed amount is the line total and wins over hours x rate (rate is optional).
+    const typedAmount = form.amount.trim() ? Number(form.amount) : null;
+    const rate = typedAmount != null ? 0 : Number(form.rate) || 0;
+    const amount = typedAmount ?? hours * rate;
+    if (!(amount > 0)) {
+      toast.error('Enter an amount (or hours and a rate)');
+      return;
+    }
+    const siteId = form.site_id ? Number(form.site_id) : undefined;
     const template = [
       {
-        site_id: Number(form.site_id),
+        ...(siteId ? { site_id: siteId } : {}),
         description: form.description || 'Service',
         hours,
         rate,
@@ -92,7 +99,7 @@ export default function RecurringInvoicesPage() {
     try {
       await api.recurringInvoices.create({
         client_id: Number(form.client_id),
-        site_id: Number(form.site_id),
+        ...(siteId ? { site_id: siteId } : {}),
         frequency: form.frequency,
         day_of_month: Number(form.day_of_month) || 1,
         start_date: form.start_date,
@@ -156,12 +163,16 @@ export default function RecurringInvoicesPage() {
                         </Select>
                       </div>
                       <div>
-                        <Label>Site</Label>
-                        <Select value={form.site_id} onValueChange={(v) => setForm((f) => ({ ...f, site_id: v }))}>
+                        <Label>Site (optional)</Label>
+                        <Select
+                          value={form.site_id || 'none'}
+                          onValueChange={(v) => setForm((f) => ({ ...f, site_id: v === 'none' ? '' : v }))}
+                        >
                           <SelectTrigger>
-                            <SelectValue placeholder="Select site" />
+                            <SelectValue placeholder="No site" />
                           </SelectTrigger>
                           <SelectContent>
+                            <SelectItem value="none">No site</SelectItem>
                             {clientSites.map((s) => (
                               <SelectItem key={s.id} value={String(s.id)}>
                                 {s.name}
@@ -225,12 +236,12 @@ export default function RecurringInvoicesPage() {
                           <Input type="number" value={form.hours} onChange={(e) => setForm((f) => ({ ...f, hours: e.target.value }))} />
                         </div>
                         <div>
-                          <Label>Rate</Label>
+                          <Label>Rate (optional)</Label>
                           <Input type="number" value={form.rate} onChange={(e) => setForm((f) => ({ ...f, rate: e.target.value }))} />
                         </div>
                         <div>
                           <Label>Amount</Label>
-                          <Input type="number" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} placeholder="auto" />
+                          <Input type="number" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} placeholder="Total" />
                         </div>
                       </div>
                       <Button onClick={submit} className="w-full">

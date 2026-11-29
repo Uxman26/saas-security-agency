@@ -130,7 +130,10 @@ export type FormLine = {
   service_detail: string;
   quantity: string;
   hours: string;
+  /** Optional. Blank / 0 means the line is a flat amount typed into `amount`. */
   rate: string;
+  /** Line total (excl. allowance) when there is no rate. */
+  amount: string;
   /** Allowances come from rota-generated lines; kept as-is and added to the amount. */
   allowance: number;
   /** Shown when the line's site has since been deleted. */
@@ -153,8 +156,9 @@ export const emptyLine = (): FormLine => ({
   service_detail: '',
   // Blank until typed: an invoice whose lines give no operatives has no Operatives column.
   quantity: '',
-  hours: '0',
-  rate: '0',
+  hours: '',
+  rate: '',
+  amount: '',
   allowance: 0,
 });
 
@@ -170,7 +174,8 @@ const fromServerLine = (l: InvoiceLine): FormLine => ({
   service_detail: l.service_detail ?? '',
   quantity: l.quantity != null ? String(l.quantity) : '',
   hours: String(l.hours ?? 0),
-  rate: String(l.rate ?? 0),
+  rate: l.rate ? String(l.rate) : '',
+  amount: l.rate ? '' : String(Math.round(((l.amount ?? 0) - (l.allowance_amount ?? 0)) * 100) / 100),
   allowance: l.allowance_amount ?? 0,
   site_name: l.site_id == null ? (l.site_name ?? undefined) : undefined,
 });
@@ -189,8 +194,11 @@ function hoursBetween(start: string, end: string): number | null {
 }
 
 /** Rounded to the penny per line, as the server stores it, so the form's totals match the invoice's. */
-export const lineAmount = (l: FormLine) =>
-  Math.round(((parseFloat(l.hours) || 0) * (parseFloat(l.rate) || 0) + (l.allowance || 0)) * 100) / 100;
+export const lineAmount = (l: FormLine) => {
+  const rate = parseFloat(l.rate) || 0;
+  const base = rate ? (parseFloat(l.hours) || 0) * rate : parseFloat(l.amount) || 0;
+  return Math.round((base + (l.allowance || 0)) * 100) / 100;
+};
 
 /** Subtotal, tax and total worked out the way the server does (VAT rounded to the penny). */
 export function invoiceTotals(lines: FormLine[], taxRate: string) {
@@ -225,11 +233,12 @@ export const isBlankLine = (l: FormLine) =>
   !l.description.trim() &&
   !l.service_detail.trim() &&
   !(parseFloat(l.hours) > 0) &&
-  !(parseFloat(l.rate) > 0);
+  !(parseFloat(l.rate) > 0) &&
+  !(parseFloat(l.amount) > 0);
 
 /** Fields compared to decide whether an existing line needs saving. */
 const lineSignature = (l: FormLine) =>
-  JSON.stringify([l.site_id, l.guard_id, l.shift_date, l.shift_start, l.shift_end, l.description, l.service_detail, l.quantity, l.hours, l.rate]);
+  JSON.stringify([l.site_id, l.guard_id, l.shift_date, l.shift_start, l.shift_end, l.description, l.service_detail, l.quantity, l.hours, l.rate, l.rate ? '' : l.amount]);
 
 /** API body for a line. `forcedSiteId` puts every line on the invoice's own site. */
 export const linePayload = (l: FormLine, forcedSiteId?: string) => {
@@ -248,7 +257,7 @@ export const linePayload = (l: FormLine, forcedSiteId?: string) => {
     hours,
     rate,
     allowance_amount: l.allowance || 0,
-    amount: hours * rate + (l.allowance || 0),
+    amount: lineAmount(l),
   };
 };
 
@@ -537,18 +546,40 @@ export function LineItemsEditor({
                   <Input type="number" step="0.01" value={line.hours} onChange={(e) => setLine(line.key, { hours: e.target.value })} />
                 </div>
                 <div className="space-y-1.5">
-                  <InvoiceFieldLabel icon={Coins}>Rate</InvoiceFieldLabel>
-                  <Input type="number" step="0.01" value={line.rate} onChange={(e) => setLine(line.key, { rate: e.target.value })} />
+                  <InvoiceFieldLabel icon={Coins}>Rate (optional)</InvoiceFieldLabel>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    placeholder="—"
+                    value={line.rate}
+                    onChange={(e) => setLine(line.key, { rate: e.target.value })}
+                  />
                 </div>
-                <div className="col-span-3 flex items-center gap-3 rounded-lg bg-primary/12 px-3 py-2 sm:col-span-1">
-                  <Calculator className="size-5 shrink-0 text-primary" />
-                  <div className="leading-tight">
-                    <div className="text-xs font-medium text-muted-foreground">
-                      Amount{line.allowance ? ` (incl. ${money(line.allowance)} allowance)` : ''}
+                {parseFloat(line.rate) ? (
+                  <div className="col-span-3 flex items-center gap-3 rounded-lg bg-primary/12 px-3 py-2 sm:col-span-1">
+                    <Calculator className="size-5 shrink-0 text-primary" />
+                    <div className="leading-tight">
+                      <div className="text-xs font-medium text-muted-foreground">
+                        Amount{line.allowance ? ` (incl. ${money(line.allowance)} allowance)` : ''}
+                      </div>
+                      <div className="text-lg font-bold tabular-nums">{money(lineAmount(line))}</div>
                     </div>
-                    <div className="text-lg font-bold tabular-nums">{money(lineAmount(line))}</div>
                   </div>
-                </div>
+                ) : (
+                  <div className="col-span-3 space-y-1.5 sm:col-span-1">
+                    <InvoiceFieldLabel icon={Calculator}>
+                      Amount{line.allowance ? ` (+ ${money(line.allowance)} allowance)` : ''}
+                    </InvoiceFieldLabel>
+                    <Input
+                      type="number"
+                      step="0.01"
+                      placeholder="Total for this line"
+                      className="font-semibold"
+                      value={line.amount}
+                      onChange={(e) => setLine(line.key, { amount: e.target.value })}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           );

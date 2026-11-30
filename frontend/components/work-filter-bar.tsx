@@ -231,13 +231,16 @@ export function WorkFilterBar({ value, onChange, options, keys = ALL_KEYS, disab
 
   // A site that is no longer under the chosen client would filter to nothing and give
   // no clue why, so changing client drops a site that does not belong to it.
+  // Not before the lists have loaded: until then every site looks unknown, and a site
+  // filter restored on return to the page was wiped on arrival.
   useEffect(() => {
+    if (options.loading) return;
     if (value.site && !siteOptions.some((o) => o.value === value.site)) {
       onChange({ ...value, site: '' });
     }
     // Only the client/site pair matters here; onChange is recreated every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value.client, value.site, siteOptions]);
+  }, [options.loading, value.client, value.site, siteOptions]);
 
   const controls: Record<WorkFilterKey, { label: string; options: Option[]; current: string; apply: (v: string) => void }> = {
     client: { label: 'All clients', options: options.clients, current: value.client, apply: (v) => set({ client: v }) },

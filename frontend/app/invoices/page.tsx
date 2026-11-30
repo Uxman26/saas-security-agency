@@ -121,6 +121,30 @@ function formatGbp(n: unknown, currency = 'GBP'): string {
   return formatInvoiceMoney(v, currency);
 }
 
+/**
+ * The list's filters, kept for the browser tab so they survive opening an invoice,
+ * creating one (which lands on the new invoice) and coming back.
+ */
+const LIST_FILTERS_KEY = 'invoices:list-filters';
+type SavedListFilters = Partial<{
+  listTab: 'unpaid' | 'draft' | 'all';
+  workFilters: WorkFilterValues;
+  dueFrom: string;
+  dueTo: string;
+  statusFilter: string;
+  search: string;
+  pageSize: number;
+  resultsView: ResultsView;
+}>;
+function readListFilters(): SavedListFilters {
+  if (typeof window === 'undefined') return {};
+  try {
+    return JSON.parse(window.sessionStorage.getItem(LIST_FILTERS_KEY) || '{}') as SavedListFilters;
+  } catch {
+    return {};
+  }
+}
+
 export default function InvoicesPage() {
   const { user } = useAuth();
   const router = useRouter();
@@ -167,16 +191,18 @@ export default function InvoicesPage() {
   const [genNarrow, setGenNarrow] = useState<WorkFilterValues>(EMPTY_WORK_FILTERS);
   const [sites, setSites] = useState<Site[]>([]);
   const [pageTab, setPageTab] = useState<'overview' | 'invoices'>('invoices');
-  const [listTab, setListTab] = useState<'unpaid' | 'draft' | 'all'>('all');
+  const [saved] = useState(readListFilters);
+  const [listTab, setListTab] = useState<'unpaid' | 'draft' | 'all'>(saved.listTab ?? 'all');
   // Client / Site / Contractor / Sub-contractor / Staff / Job title, in any combination.
   // The Client control is the old "All customers" dropdown: it now covers every site
   // assigned to that client rather than only invoices raised against the client record.
-  const [workFilters, setWorkFilters] = useState<WorkFilterValues>(EMPTY_WORK_FILTERS);
+  const [workFilters, setWorkFilters] = useState<WorkFilterValues>({ ...EMPTY_WORK_FILTERS, ...saved.workFilters });
   const filterOptions = useWorkFilterOptions();
-  const [dueFrom, setDueFrom] = useState('');
-  const [dueTo, setDueTo] = useState('');
-  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') ?? '');
-  const [search, setSearch] = useState('');
+  const [dueFrom, setDueFrom] = useState(saved.dueFrom ?? '');
+  const [dueTo, setDueTo] = useState(saved.dueTo ?? '');
+  // A ?status= link (e.g. from the dashboard) wins over the remembered filter.
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') ?? saved.statusFilter ?? '');
+  const [search, setSearch] = useState(saved.search ?? '');
   const [payInvoice, setPayInvoice] = useState<Invoice | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payDate, setPayDate] = useState('');
@@ -190,8 +216,16 @@ export default function InvoicesPage() {
   const { rowProps: hoverRowProps, preview: hoverPreview } = useInvoiceHoverPreview();
   const { sortKey, sortDir, toggleSort } = useTableSort('client');
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(DEFAULT_TABLE_PAGE_SIZE);
-  const [resultsView, setResultsView] = useState<ResultsView>('list');
+  const [pageSize, setPageSize] = useState(saved.pageSize ?? DEFAULT_TABLE_PAGE_SIZE);
+  const [resultsView, setResultsView] = useState<ResultsView>(saved.resultsView ?? 'list');
+  useEffect(() => {
+    try {
+      const value: SavedListFilters = { listTab, workFilters, dueFrom, dueTo, statusFilter, search, pageSize, resultsView };
+      window.sessionStorage.setItem(LIST_FILTERS_KEY, JSON.stringify(value));
+    } catch {
+      /* storage unavailable: filters just won't be remembered */
+    }
+  }, [listTab, workFilters, dueFrom, dueTo, statusFilter, search, pageSize, resultsView]);
 
   const clientMap = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
 
@@ -915,7 +949,14 @@ export default function InvoicesPage() {
                     Statement
                   </Link>
                 </Button>
-                <Button variant="outline" onClick={() => setCustomOpen(true)}>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    // Start on the client the list is filtered to, if any.
+                    if (workFilters.client) setCustomClientId(workFilters.client);
+                    setCustomOpen(true);
+                  }}
+                >
                   <FilePlus2 className="size-4 mr-2" />
                   Custom Invoice
                 </Button>
@@ -944,7 +985,22 @@ export default function InvoicesPage() {
                     router.push(`/invoices/${inv.id}/view`);
                   }}
                 />
-                <Button onClick={() => setGenOpen(true)}>
+                <Button
+                  onClick={() => {
+                    // Start on the client or site the list is filtered to, so raising
+                    // several invoices for one customer needs no re-picking.
+                    if (!genClientId && !genSiteId) {
+                      if (workFilters.site) {
+                        setGenMode('site');
+                        setGenSiteId(workFilters.site);
+                      } else if (workFilters.client) {
+                        setGenMode('client');
+                        setGenClientId(workFilters.client);
+                      }
+                    }
+                    setGenOpen(true);
+                  }}
+                >
                   <Zap className="size-4 mr-2" />
                   Generate Invoice
                 </Button>

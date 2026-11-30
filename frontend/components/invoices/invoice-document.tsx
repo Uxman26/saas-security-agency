@@ -125,6 +125,12 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
       value: invoice.due_date && invoice.due_date.slice(0, 10) === (invoiceDate || '').slice(0, 10) ? 'On Receipt' : fmtLongDate(invoice.due_date),
     },
   ];
+  // The billing period, short dates to fit the box; one day shows once.
+  if (invoice.period_start || invoice.period_end) {
+    const ps = formatDateUK(invoice.period_start || invoice.period_end || '');
+    const pe = formatDateUK(invoice.period_end || invoice.period_start || '');
+    if (ps) meta.splice(2, 0, { label: 'Period', value: ps === pe ? ps : `${ps} – ${pe}` });
+  }
   // No PO given: leave the row out rather than print an empty "Purchase Order:".
   if (invoice.po_number?.trim()) meta.push({ label: 'Purchase Order', value: invoice.po_number.trim() });
 

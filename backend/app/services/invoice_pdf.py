@@ -272,6 +272,11 @@ def render_invoice_pdf(
         # Due the day it is dated: "On Receipt" rather than repeating the date.
         ["Payment Due:", "On Receipt" if inv.due_date and inv.due_date == inv_date else _long_date(inv.due_date)],
     ]
+    # The billing period, after the invoice date; short dates so it fits the box.
+    ps, pe = inv.period_start or inv.period_end, inv.period_end or inv.period_start
+    if ps:
+        period = ps.strftime("%d/%m/%Y") if ps == pe else f"{ps:%d/%m/%Y} – {pe:%d/%m/%Y}"
+        meta_rows.insert(2, ["Period:", period])
     po_number = (getattr(inv, "po_number", None) or "").strip()
     if po_number:
         meta_rows.append(["Purchase Order:", po_number])

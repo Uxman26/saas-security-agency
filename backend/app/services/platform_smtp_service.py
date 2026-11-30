@@ -242,6 +242,7 @@ def send_with_config(
     body: str,
     attachments: Optional[list[tuple[str, bytes]]] = None,
     inline_images: Optional[list[tuple[str, bytes]]] = None,
+    cc: Optional[list[str]] = None,
 ) -> None:
     from app.services.phone_login import is_phone_login_email
 
@@ -256,6 +257,10 @@ def send_with_config(
     msg = MIMEMultipart()
     msg["From"] = f"{from_name} <{mail_from}>"
     msg["To"] = to_email
+    # send_message delivers to Cc addresses too.
+    cc = [c for c in (cc or []) if c and c.strip().lower() != to_email.strip().lower() and not is_phone_login_email(c)]
+    if cc:
+        msg["Cc"] = ", ".join(cc)
     msg["Subject"] = subject
     if inline_images:
         # HTML plus the images it shows by cid:, kept together so clients draw them in place.

@@ -119,6 +119,7 @@ def send_tenant_email(
     template_key: Optional[str] = None,
     attachments: Optional[list[tuple[str, bytes]]] = None,
     inline_images: Optional[list[tuple[str, bytes]]] = None,
+    cc: Optional[list[str]] = None,
 ) -> EmailLog:
     company = get_company_by_user_id(db, user_id)
     if not is_module_enabled(company, "email"):
@@ -126,5 +127,5 @@ def send_tenant_email(
     if not email_service.is_company_configured(company):
         raise HTTPException(status_code=400, detail="SMTP not configured. Add your mail server settings first.")
     return email_service.send_and_log(
-        db, company.id, to_email.strip(), subject, body, template_key, attachments, inline_images
+        db, company.id, to_email.strip(), subject, body, template_key, attachments, inline_images, cc
     )

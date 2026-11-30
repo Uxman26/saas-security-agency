@@ -15,7 +15,10 @@ export type SendDocumentRequest = {
   description: string;
   /** Prefilled address. Left blank, the server uses whatever it has on record. */
   email?: string | null;
-  send: (to: string) => Promise<{ message: string }>;
+  /** `cc` is only filled when `allowCc` is set. */
+  send: (to: string, cc: string[]) => Promise<{ message: string }>;
+  /** Show a CC box for extra addresses to copy in. */
+  allowCc?: boolean;
   /** When given, the document is previewed in the dialog and can be downloaded or printed too. */
   pdf?: { load: () => Promise<Blob>; filename: string };
   /** What is being sent, e.g. "Invoice XSBH-01 (£1,910.80)", repeated beside the address to confirm. */
@@ -26,6 +29,18 @@ export type SendDocumentRequest = {
   secondary?: { label: string; run: () => Promise<{ message: string }> };
 };
 
+const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+
+/** CC box text to a list: split on commas, semicolons or spaces, blanks and repeats dropped. */
+function parseCc(text: string): string[] {
+  const seen = new Set<string>();
+  return text
+    .split(/[,;\s]+/)
+    .map((a) => a.trim())
+    .filter((a) => a && !seen.has(a.toLowerCase()) && (seen.add(a.toLowerCase()), true))
+    .slice(0, 10);
+}
+
 /** Shows a receipt or remittance, then emails, downloads or prints it. */
 export function SendDocumentDialog({
   request,
@@ -35,6 +50,7 @@ export function SendDocumentDialog({
   onClose: () => void;
 }) {
   const [email, setEmail] = useState('');
+  const [cc, setCc] = useState('');
   const [sending, setSending] = useState(false);
   const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -42,7 +58,10 @@ export function SendDocumentDialog({
   const frameRef = useRef<HTMLIFrameElement>(null);
 
   useEffect(() => {
-    if (request) setEmail(request.email?.trim() || '');
+    if (request) {
+      setEmail(request.email?.trim() || '');
+      setCc('');
+    }
   }, [request]);
 
   useEffect(() => {
@@ -70,11 +89,18 @@ export function SendDocumentDialog({
     };
   }, [request]);
 
+  const ccList = request?.allowCc ? parseCc(cc) : [];
+  const badCc = ccList.filter((a) => !EMAIL_RE.test(a));
+
   const submit = async () => {
     if (!request || sending) return;
+    if (badCc.length) {
+      toast.error(`Check the CC address${badCc.length > 1 ? 'es' : ''}: ${badCc.join(', ')}`);
+      return;
+    }
     setSending(true);
     try {
-      const { message } = await request.send(email.trim());
+      const { message } = await request.send(email.trim(), ccList);
       toast.success(message);
       onClose();
     } catch (e) {
@@ -166,6 +192,29 @@ export function SendDocumentDialog({
             </p>
           ) : null}
         </div>
+        {request?.allowCc ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="send-document-cc">
+              CC <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Input
+              id="send-document-cc"
+              value={cc}
+              onChange={(e) => setCc(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void submit()}
+              placeholder="e.g. manager@example.com, finance@example.com"
+              aria-invalid={badCc.length > 0}
+              className={cn(badCc.length > 0 && 'border-destructive focus-visible:ring-destructive')}
+            />
+            <p className={cn('text-xs', badCc.length ? 'text-destructive' : 'text-muted-foreground')}>
+              {badCc.length
+                ? `Not a valid email: ${badCc.join(', ')}`
+                : ccList.length
+                  ? `A copy also goes to ${ccList.length} address${ccList.length > 1 ? 'es' : ''}.`
+                  : 'Separate several addresses with commas. Up to 10.'}
+            </p>
+          </div>
+        ) : null}
         <DialogFooter className="gap-2 sm:justify-between">
           {hasPdf ? (
             <div className="flex gap-2">
@@ -188,7 +237,7 @@ export function SendDocumentDialog({
                 {request.secondary.label}
               </Button>
             ) : null}
-            <Button onClick={() => void submit()} disabled={sending || (!!request?.documentLabel && !email.trim())}>
+            <Button onClick={() => void submit()} disabled={sending || badCc.length > 0 || (!!request?.documentLabel && !email.trim())}>
               <Send className="size-4" />
               {sending ? 'Sending…' : request?.sendLabel || 'Send email'}
             </Button>

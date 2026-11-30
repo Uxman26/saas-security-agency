@@ -664,8 +664,10 @@ def send_invoice(
     current_user: User = Depends(require_internal_module("invoices", "send")),
 ):
     """Email the invoice PDF to the address the user confirmed, and mark it sent."""
-    recipient = payment_documents.send_invoice_email(db, invoice_id, current_user.id, data.to)
-    return {"message": f"Invoice sent to {recipient}", "recipient": recipient}
+    cc = [str(a) for a in data.cc]
+    recipient = payment_documents.send_invoice_email(db, invoice_id, current_user.id, data.to, cc)
+    cc_note = f" (cc {len(cc)})" if cc else ""
+    return {"message": f"Invoice sent to {recipient}{cc_note}", "recipient": recipient}
 
 
 @router.post("/{invoice_id}/send-receipt")
@@ -675,8 +677,10 @@ def send_invoice_receipt(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("invoices", "send")),
 ):
-    recipient = payment_documents.send_invoice_receipt(db, invoice_id, current_user.id, data.to)
-    return {"message": f"Receipt sent to {recipient}", "recipient": recipient}
+    cc = [str(a) for a in data.cc]
+    recipient = payment_documents.send_invoice_receipt(db, invoice_id, current_user.id, data.to, cc)
+    cc_note = f" (cc {len(cc)})" if cc else ""
+    return {"message": f"Receipt sent to {recipient}{cc_note}", "recipient": recipient}
 
 
 @router.post("/{invoice_id}/lines", response_model=InvoiceLineResponse, status_code=status.HTTP_201_CREATED)

@@ -18,8 +18,9 @@ export function invoiceSendRequest(inv: Invoice, onDone: () => void): SendDocume
     documentLabel: `${label} (${formatInvoiceMoney(inv.total ?? 0, inv.currency || 'GBP')})`,
     sendLabel: 'Send',
     pdf: { load: () => api.invoices.pdf(inv.id), filename: invoiceFilename(inv) },
-    send: async (to) => {
-      const res = await api.invoices.send(inv.id, to);
+    allowCc: true,
+    send: async (to, cc) => {
+      const res = await api.invoices.send(inv.id, to, cc);
       onDone();
       return res;
     },

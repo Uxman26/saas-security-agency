@@ -43,8 +43,9 @@ def _send_with_config(
     body: str,
     attachments: Optional[list[tuple[str, bytes]]] = None,
     inline_images: Optional[list[tuple[str, bytes]]] = None,
+    cc: Optional[list[str]] = None,
 ) -> None:
-    send_with_config(cfg, to_email, subject, body, attachments, inline_images)
+    send_with_config(cfg, to_email, subject, body, attachments, inline_images, cc)
 
 
 def send_email_async(to_email: str, subject: str, body: str) -> None:
@@ -87,12 +88,13 @@ def send_company_email(
     body: str,
     attachments: Optional[list[tuple[str, bytes]]] = None,
     inline_images: Optional[list[tuple[str, bytes]]] = None,
+    cc: Optional[list[str]] = None,
 ) -> bool:
     if not to_email:
         raise HTTPException(status_code=400, detail="Recipient email is required")
     cfg = company_smtp_config(company)
     try:
-        _send_with_config(cfg, to_email, subject, body, attachments, inline_images)
+        _send_with_config(cfg, to_email, subject, body, attachments, inline_images, cc)
         return True
     except HTTPException:
         raise
@@ -111,13 +113,14 @@ def send_and_log(
     template_key: Optional[str] = None,
     attachments: Optional[list[tuple[str, bytes]]] = None,
     inline_images: Optional[list[tuple[str, bytes]]] = None,
+    cc: Optional[list[str]] = None,
 ) -> EmailLog:
     company = db.query(Company).filter(Company.id == company_id).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
     log = EmailLog(
         company_id=company_id,
-        recipient=to_email,
+        recipient=to_email + (f" (cc: {', '.join(cc)})" if cc else ""),
         subject=subject,
         template_key=template_key,
         status="pending",
@@ -125,7 +128,7 @@ def send_and_log(
     db.add(log)
     db.flush()
     try:
-        send_company_email(company, to_email, subject, body, attachments, inline_images)
+        send_company_email(company, to_email, subject, body, attachments, inline_images, cc)
         log.status = "sent"
     except HTTPException as e:
         log.status = "failed"

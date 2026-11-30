@@ -686,7 +686,8 @@ export default function InvoicesPage() {
       title: `Receipt for invoice ${invoiceLabel(inv)}`,
       description: 'Check the receipt, then email it to the customer as a PDF, download it or print it.',
       email: inv.client_email,
-      send: (to) => api.invoices.sendReceipt(inv.id, to),
+      allowCc: true,
+      send: (to, cc) => api.invoices.sendReceipt(inv.id, to, cc),
       pdf: { load: () => api.invoices.receiptPdf(inv.id), filename: invoiceFilename(inv, 'Receipt') },
     });
 

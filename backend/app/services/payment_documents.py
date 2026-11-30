@@ -293,7 +293,9 @@ def _email_body(company: Company, template_key: str, context: dict) -> str:
         raise HTTPException(status_code=400, detail="This email template is invalid. Check it in Email settings.")
 
 
-def send_invoice_receipt(db: Session, invoice_id: int, user_id: int, to: Optional[str]) -> str:
+def send_invoice_receipt(
+    db: Session, invoice_id: int, user_id: int, to: Optional[str], cc: Optional[list[str]] = None
+) -> str:
     from app.services import email_config_service, invoice_service
 
     inv = invoice_service.get_invoice(db, invoice_id, user_id)
@@ -306,14 +308,18 @@ def send_invoice_receipt(db: Session, invoice_id: int, user_id: int, to: Optiona
     body = _email_body(inv.company, "payment_receipt", {"invoice_id": invoice_no(inv), "invoice_number": invoice_no(inv), "amount": _money(received, code)})
     email_config_service.send_tenant_email(
         db, user_id, recipient, f"Payment receipt — {invoice_label(inv)}", body, "payment_receipt",
-        [(receipt_filename(inv), pdf)],
+        [(receipt_filename(inv), pdf)], None, cc,
     )
-    invoice_service.log_invoice_audit(db, inv.company_id, user_id, inv.id, "receipt_sent", {"recipient": recipient})
+    invoice_service.log_invoice_audit(
+        db, inv.company_id, user_id, inv.id, "receipt_sent", {"recipient": recipient, "cc": cc or []}
+    )
     db.commit()
     return recipient
 
 
-def send_invoice_email(db: Session, invoice_id: int, user_id: int, to: Optional[str]) -> str:
+def send_invoice_email(
+    db: Session, invoice_id: int, user_id: int, to: Optional[str], cc: Optional[list[str]] = None
+) -> str:
     """Email the invoice as a PDF to the address the user confirmed, then mark it sent.
 
     The automatic "invoice sent" email is not also sent: this one replaces it.
@@ -331,9 +337,11 @@ def send_invoice_email(db: Session, invoice_id: int, user_id: int, to: Optional[
     msg = invoice_email.build(db, inv, kind="invoice")
     email_config_service.send_tenant_email(
         db, user_id, recipient, msg["subject"], msg["html"], "invoice_sent",
-        msg["attachments"], msg["inline_images"],
+        msg["attachments"], msg["inline_images"], cc,
     )
-    invoice_service.log_invoice_audit(db, inv.company_id, user_id, inv.id, "invoice_emailed", {"recipient": recipient})
+    invoice_service.log_invoice_audit(
+        db, inv.company_id, user_id, inv.id, "invoice_emailed", {"recipient": recipient, "cc": cc or []}
+    )
     db.commit()
     if inv.status == "draft":
         invoice_service.update_invoice_status(db, inv.id, "sent", user_id, notify=False)

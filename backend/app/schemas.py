@@ -2471,11 +2471,28 @@ class SendPaymentDocumentRequest(BaseModel):
     """Who to email a receipt or remittance to. Blank uses the address on record."""
 
     to: Optional[EmailStr] = None
+    # Extra addresses copied in (invoice and receipt emails).
+    cc: list[EmailStr] = Field(default_factory=list, max_length=10)
 
     @field_validator("to", mode="before")
     @classmethod
     def _blank_is_none(cls, v):
         return v.strip() or None if isinstance(v, str) else v
+
+    @field_validator("cc", mode="before")
+    @classmethod
+    def _clean_cc(cls, v):
+        if v is None:
+            return []
+        if isinstance(v, str):
+            v = v.replace(";", ",").split(",")
+        seen, out = set(), []
+        for a in v:
+            a = (a or "").strip() if isinstance(a, str) else a
+            if a and a.lower() not in seen:
+                seen.add(a.lower())
+                out.append(a)
+        return out
 
 
 class ExpenseResponse(BaseModel):

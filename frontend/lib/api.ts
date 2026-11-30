@@ -1559,16 +1559,16 @@ export const api = {
         method: 'PATCH',
       }),
     /** Emails the invoice PDF to `to` and marks a draft as sent. */
-    send: (id: number, to: string): Promise<{ message: string; recipient: string }> =>
+    send: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
       request<{ message: string; recipient: string }>(`/invoices/${id}/send`, {
         method: 'POST',
-        body: JSON.stringify({ to: to || null }),
+        body: JSON.stringify({ to: to || null, cc }),
       }),
     receiptPdf: (id: number): Promise<Blob> => requestBlob(`/invoices/${id}/receipt/pdf`),
-    sendReceipt: (id: number, to: string): Promise<{ message: string; recipient: string }> =>
+    sendReceipt: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
       request<{ message: string; recipient: string }>(`/invoices/${id}/send-receipt`, {
         method: 'POST',
-        body: JSON.stringify({ to: to || null }),
+        body: JSON.stringify({ to: to || null, cc }),
       }),
     reminderPreview: (
       id: number

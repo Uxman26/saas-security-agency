@@ -173,7 +173,7 @@ const fromServerLine = (l: InvoiceLine): FormLine => ({
   description: l.description ?? '',
   service_detail: l.service_detail ?? '',
   quantity: l.quantity != null ? String(l.quantity) : '',
-  hours: String(l.hours ?? 0),
+  hours: l.hours ? String(l.hours) : '',
   rate: l.rate ? String(l.rate) : '',
   amount: l.rate ? '' : String(Math.round(((l.amount ?? 0) - (l.allowance_amount ?? 0)) * 100) / 100),
   allowance: l.allowance_amount ?? 0,
@@ -477,7 +477,7 @@ export function LineItemsEditor({
               >
                 {showSite ? (
                   <div className="col-span-2 space-y-1.5 sm:col-span-1">
-                    <InvoiceFieldLabel icon={MapPin}>Site</InvoiceFieldLabel>
+                    <InvoiceFieldLabel icon={MapPin}>Site (optional)</InvoiceFieldLabel>
                     <SearchableSelect
                       value={line.site_id}
                       onChange={(v) => setLine(line.key, { site_id: v })}
@@ -490,7 +490,7 @@ export function LineItemsEditor({
                   </div>
                 ) : null}
                 <div className="col-span-2 space-y-1.5 sm:col-span-1">
-                  <InvoiceFieldLabel icon={UserRound}>Staff</InvoiceFieldLabel>
+                  <InvoiceFieldLabel icon={UserRound}>Staff (optional)</InvoiceFieldLabel>
                   <SearchableSelect
                     value={line.guard_id}
                     onChange={(v) => setLine(line.key, { guard_id: v })}
@@ -544,8 +544,14 @@ export function LineItemsEditor({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <InvoiceFieldLabel icon={Clock}>Hours</InvoiceFieldLabel>
-                  <Input type="number" step="0.01" value={line.hours} onChange={(e) => setLine(line.key, { hours: e.target.value })} />
+                  <InvoiceFieldLabel icon={Clock}>Hours (optional)</InvoiceFieldLabel>
+                  <Input
+                    type="number"
+                    step="0.01"
+                    placeholder="—"
+                    value={line.hours}
+                    onChange={(e) => setLine(line.key, { hours: e.target.value })}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <InvoiceFieldLabel icon={Coins}>Rate (optional)</InvoiceFieldLabel>

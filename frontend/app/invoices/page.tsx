@@ -267,8 +267,9 @@ export default function InvoicesPage() {
     try {
       const inv = await api.invoices.create({
         ...(genMode === 'site' ? { site_id: parseInt(genSiteId, 10) } : { client_id: parseInt(genClientId, 10) }),
-        period_start: genStart,
-        period_end: genEnd,
+        // Optional: left blank, the server takes the period from the line dates.
+        period_start: genStart || genEnd || undefined,
+        period_end: genEnd || genStart || undefined,
         due_date: genDueDate || undefined,
         invoice_number: genInvoiceNumber.trim() || undefined,
         currency: genCurrency,
@@ -292,20 +293,31 @@ export default function InvoicesPage() {
   };
 
   const handleGenerate = async (force = false) => {
-    if (!genStart || !genEnd) return;
     if (genMode === 'client' && !genClientId) return;
     if (genMode === 'site' && !genSiteId) return;
-    if (genStart > genEnd) {
+    if (genStart && genEnd && genStart > genEnd) {
       toast.error('Period start cannot be after period end');
       return;
     }
     const manual = genLines.filter((l) => !isBlankLine(l));
     const forcedSite = genMode === 'site' ? genSiteId : undefined;
+    // The period is optional. With none, there are no rota shifts to pick, so the
+    // invoice is raised from the manual lines alone; one date given covers that day.
+    if (!genStart && !genEnd) {
+      if (manual.length) {
+        await createFromManualLines(manual, forcedSite);
+      } else {
+        toast.error('Enter a period to bill rota shifts, or add a manual line.');
+      }
+      return;
+    }
+    const periodStart = genStart || genEnd;
+    const periodEnd = genEnd || genStart;
     setGenLoading(true);
     try {
       let inv = await api.invoices.generate({
-        period_start: genStart,
-        period_end: genEnd,
+        period_start: periodStart,
+        period_end: periodEnd,
         ...(force ? { force: true } : {}),
         break_mode: genBreakMode,
         currency: genCurrency,
@@ -1001,11 +1013,11 @@ export default function InvoicesPage() {
                         ) : null}
                       </div>
                       <div className="space-y-1.5">
-                        <InvoiceFieldLabel icon={CalendarDays} required>Period start</InvoiceFieldLabel>
+                        <InvoiceFieldLabel icon={CalendarDays}>Period start (optional)</InvoiceFieldLabel>
                         <Input type="date" value={genStart} max={genEnd || undefined} onChange={(e) => setGenStart(e.target.value)} />
                       </div>
                       <div className="space-y-1.5">
-                        <InvoiceFieldLabel icon={CalendarDays} required>Period end</InvoiceFieldLabel>
+                        <InvoiceFieldLabel icon={CalendarDays}>Period end (optional)</InvoiceFieldLabel>
                         <Input type="date" value={genEnd} min={genStart || undefined} onChange={(e) => setGenEnd(e.target.value)} />
                       </div>
                       <div className="space-y-1.5">
@@ -1014,6 +1026,11 @@ export default function InvoicesPage() {
                       </div>
                       {genStart && genEnd && genStart > genEnd ? (
                         <p className="text-sm text-destructive sm:col-span-4">Period start cannot be after period end</p>
+                      ) : !genStart && !genEnd ? (
+                        <p className="text-xs text-muted-foreground sm:col-span-4">
+                          No period: rota shifts are not picked up, and the invoice is made from your manual lines (dated by
+                          their shift dates).
+                        </p>
                       ) : null}
                     </InvoiceFormCard>
 
@@ -1092,9 +1109,7 @@ export default function InvoicesPage() {
                       onClick={() => void handleGenerate()}
                       disabled={
                         genLoading ||
-                        !genStart ||
-                        !genEnd ||
-                        genStart > genEnd ||
+                        (!!genStart && !!genEnd && genStart > genEnd) ||
                         (genMode === 'client' && !genClientId) ||
                         (genMode === 'site' && !genSiteId)
                       }

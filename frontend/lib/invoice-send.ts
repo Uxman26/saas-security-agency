@@ -12,11 +12,11 @@ export function invoiceSendRequest(inv: Invoice, onDone: () => void): SendDocume
   const label = `Invoice ${invoiceLabel(inv)}`;
   const isDraft = inv.status === 'draft';
   return {
-    title: `Send ${label}`,
+    title: `${isDraft ? 'Send' : 'Resend'} ${label}`,
     description: `Check the invoice and the email address, then send. ${inv.bill_to_name || inv.client_name ? `Billed to ${inv.bill_to_name || inv.client_name}.` : ''}`.trim(),
     email: inv.client_email,
     documentLabel: `${label} (${formatInvoiceMoney(inv.total ?? 0, inv.currency || 'GBP')})`,
-    sendLabel: 'Send',
+    sendLabel: isDraft ? 'Send' : 'Resend',
     pdf: { load: () => api.invoices.pdf(inv.id), filename: invoiceFilename(inv) },
     allowCc: true,
     send: async (to, cc) => {

@@ -154,7 +154,7 @@ export default function InvoiceViewPage() {
                     </Button>
                     {canSendReceipt && inv.status !== 'cancelled' ? (
                       <Button variant="outline" size="sm" onClick={() => setSendRequest(invoiceSendRequest(inv, reload))}>
-                        <Send className="size-4 mr-1" /> {inv.status === 'draft' ? 'Send invoice' : 'Email invoice'}
+                        <Send className="size-4 mr-1" /> {inv.status === 'draft' ? 'Send invoice' : 'Resend invoice'}
                       </Button>
                     ) : null}
                     {(inv.amount_paid ?? 0) > 0 && canDownloadReceipt ? (

@@ -768,6 +768,13 @@ export default function InvoicesPage() {
     },
     { label: 'Download PDF', icon: Download, onSelect: () => void downloadPdf(inv) },
     {
+      // Already sent: email it again (lost email, new contact, CC someone in).
+      label: 'Resend invoice',
+      icon: Send,
+      onSelect: () => setSendRequest(invoiceSendRequest(inv, loadInvoices)),
+      disabled: !canModule(user, 'invoices', 'send') || inv.status === 'draft' || inv.status === 'cancelled',
+    },
+    {
       label: 'Record payment',
       icon: CreditCard,
       onSelect: () => openRecordPayment(inv),

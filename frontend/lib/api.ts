@@ -851,6 +851,9 @@ export const api = {
       const qs = q.toString();
       return request<import('./types').PatrolOccurrence[]>(`/patrol/occurrences${qs ? `?${qs}` : ''}`);
     },
+    deleteOccurrence: (id: number) => request<void>(`/patrol/occurrences/${id}`, { method: 'DELETE' }),
+    bulkDeleteOccurrences: (data: { ids?: number[]; status?: string; start_date?: string; end_date?: string }) =>
+      request<{ deleted: number }>('/patrol/occurrences/bulk-delete', { method: 'POST', body: JSON.stringify(data) }),
     today: (): Promise<import('./types').PatrolToday> => request('/patrol/today'),
   },
   loneWorker: {

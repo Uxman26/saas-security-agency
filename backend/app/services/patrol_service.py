@@ -895,6 +895,59 @@ def dashboard_kpis(db: Session, user: User, start: date, end: date) -> dict:
     return patrol_schedule_service.dashboard_kpis(db, company.id, start, end)
 
 
+def _occurrence_scope(db: Session, user: User):
+    from app.models import PatrolOccurrence
+
+    company = get_company_by_user_id(db, user.id)
+    q = db.query(PatrolOccurrence).filter(PatrolOccurrence.company_id == company.id)
+    allowed = _portal_route_site_ids(db, user)
+    if allowed is not None:
+        q = q.filter(PatrolOccurrence.site_id.in_(allowed or {0}))
+    return q
+
+
+def delete_occurrence(db: Session, user: User, occurrence_id: int) -> None:
+    """Remove one patrol slot from schedules and stats.
+
+    Marked ``cancelled`` rather than hard-deleted: logs/alerts reference the row, and the
+    unique (checkpoint, guard, scheduled_at) row stops the scheduler recreating the slot.
+    """
+    from app.models import PatrolOccurrence
+
+    occ = _occurrence_scope(db, user).filter(PatrolOccurrence.id == occurrence_id).first()
+    if not occ or occ.status == "cancelled":
+        raise HTTPException(status_code=404, detail="Patrol not found")
+    occ.status = "cancelled"
+    db.commit()
+
+
+def delete_occurrences(
+    db: Session,
+    user: User,
+    *,
+    ids: Optional[list[int]] = None,
+    status: Optional[str] = None,
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+) -> int:
+    from app.models import PatrolOccurrence
+
+    if not ids and not status:
+        raise HTTPException(status_code=400, detail="Give patrol ids or a status to delete")
+    q = _occurrence_scope(db, user).filter(PatrolOccurrence.status != "cancelled")
+    if ids:
+        q = q.filter(PatrolOccurrence.id.in_(ids))
+    if status:
+        q = q.filter(PatrolOccurrence.status == status)
+    if start_date:
+        q = q.filter(PatrolOccurrence.scheduled_at >= datetime.combine(start_date, time.min, tzinfo=timezone.utc))
+    if end_date:
+        q = q.filter(PatrolOccurrence.scheduled_at <= datetime.combine(end_date, time.max, tzinfo=timezone.utc))
+    n = q.update({"status": "cancelled"}, synchronize_session=False)
+    db.commit()
+    return int(n or 0)
+
+
 def list_occurrences(
     db: Session,
     user: User,

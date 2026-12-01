@@ -553,14 +553,6 @@ def _sweep_patrol_schedule_locked(db: Session) -> dict:
                 body=msg,
                 occurrence_id=occ.id,
             )
-            try:
-                from app.services import email_service
-
-                for u in _patrol_oversight_users(db, occ.company_id, limit=5):
-                    if u.email:
-                        email_service.send_email_async(u.email, "Missed patrol alert", msg)
-            except Exception:
-                pass
 
     db.commit()
     return {
@@ -619,8 +611,11 @@ def dashboard_kpis(db: Session, company_id: int, start: date, end: date) -> dict
     end_dt = datetime.combine(end, time.max, tzinfo=timezone.utc)
     rows = (
         db.query(PatrolOccurrence)
+        # Occurrences of a deleted (recycle-bin) route must not keep counting as missed.
+        .join(PatrolRoute, PatrolOccurrence.route_id == PatrolRoute.id)
         .filter(
             PatrolOccurrence.company_id == company_id,
+            PatrolRoute.deleted_at.is_(None),
             PatrolOccurrence.scheduled_at >= start_dt,
             PatrolOccurrence.scheduled_at <= end_dt,
             PatrolOccurrence.status != "cancelled",

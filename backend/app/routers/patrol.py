@@ -3,6 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile, status
 from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -265,6 +266,40 @@ def list_occurrences(
         guard_id=guard_id,
         status=status,
     )
+
+
+class PatrolOccurrenceBulkDelete(BaseModel):
+    ids: Optional[list[int]] = None
+    status: Optional[str] = None
+    start_date: Optional[date] = None
+    end_date: Optional[date] = None
+
+
+@router.delete("/occurrences/{occurrence_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_occurrence(
+    occurrence_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("patrol", "delete")),
+):
+    patrol_service.delete_occurrence(db, current_user, occurrence_id)
+    return None
+
+
+@router.post("/occurrences/bulk-delete")
+def bulk_remove_occurrences(
+    body: PatrolOccurrenceBulkDelete,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("patrol", "delete")),
+):
+    n = patrol_service.delete_occurrences(
+        db,
+        current_user,
+        ids=body.ids,
+        status=body.status,
+        start_date=body.start_date,
+        end_date=body.end_date,
+    )
+    return {"deleted": n}
 
 
 @router.get("/today", response_model=PatrolTodayResponse)

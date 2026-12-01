@@ -103,6 +103,36 @@ export default function PatrolPage() {
     });
   };
 
+  const removeOccurrence = (o: PatrolOccurrence) => {
+    toast.confirm(`Delete patrol at ${new Date(o.scheduled_at).toLocaleString()}?`, async () => {
+      try {
+        await api.patrol.deleteOccurrence(o.id);
+        toast.snack('Patrol deleted');
+        load();
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'Could not delete patrol');
+      }
+    }, {
+      label: 'Delete',
+      description: 'The patrol is removed from the schedule and no longer counts in missed / compliance figures.',
+    });
+  };
+
+  const clearMissed = () => {
+    toast.confirm(`Delete all ${kpis.missed} missed patrols from the last 7 days?`, async () => {
+      try {
+        const res = await api.patrol.bulkDeleteOccurrences({ status: 'missed', start_date: weekAgo, end_date: today });
+        toast.snack(`${res.deleted} missed patrol${res.deleted === 1 ? '' : 's'} deleted`);
+        load();
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'Could not delete missed patrols');
+      }
+    }, {
+      label: 'Delete',
+      description: 'They are removed from the dashboard, reports and compliance figures.',
+    });
+  };
+
   const create = async () => {
     if (!form.site_id || !form.name.trim()) {
       toast.warning('Site and name are required');
@@ -170,8 +200,19 @@ export default function PatrolPage() {
 
           <div className="grid lg:grid-cols-2 gap-4">
             <Card>
-              <CardHeader>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <CardTitle className="text-base">Missed by site</CardTitle>
+                {canDeleteMod && kpis.missed > 0 ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    onClick={clearMissed}
+                  >
+                    <Trash2 className="size-4 mr-1" />
+                    Clear missed
+                  </Button>
+                ) : null}
               </CardHeader>
               <CardContent className="max-h-48 overflow-auto">
                 <Table>
@@ -314,6 +355,7 @@ export default function PatrolPage() {
                       <TableHead>Point</TableHead>
                       <TableHead>Guard</TableHead>
                       <TableHead>Status</TableHead>
+                      {canDeleteMod ? <TableHead /> : null}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -325,11 +367,24 @@ export default function PatrolPage() {
                         <TableCell className="text-sm">{o.checkpoint_name}</TableCell>
                         <TableCell className="text-sm">{o.guard_name}</TableCell>
                         <TableCell className="text-xs capitalize">{statusLabel(o.status)}</TableCell>
+                        {canDeleteMod ? (
+                          <TableCell className="text-right">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => removeOccurrence(o)}
+                              title="Delete patrol"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          </TableCell>
+                        ) : null}
                       </TableRow>
                     ))}
                     {occurrences.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
+                        <TableCell colSpan={canDeleteMod ? 5 : 4} className="text-center text-muted-foreground py-8">
                           No scheduled occurrences yet. Start a session or assign staff to a site.
                         </TableCell>
                       </TableRow>

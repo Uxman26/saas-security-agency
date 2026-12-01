@@ -30,7 +30,7 @@ import { useMainContractors } from '@/hooks/use-main-contractors';
 import { useSubContractors } from '@/hooks/use-sub-contractors';
 import { useGuards } from '@/hooks/use-guards';
 import { useSites } from '@/hooks/use-sites';
-import { contractorMatcher, usedContractorOptions } from '@/lib/contractor-match';
+import { contractorMatcher } from '@/lib/contractor-match';
 import { guardFormDefaults, formToGuardPayload } from '@/lib/guard-form-map';
 import { guardCreateSchema, type GuardFormData } from '@/lib/validation';
 import { useAuth } from '@/contexts/auth-context';
@@ -156,6 +156,9 @@ const ROTA_STICKY_PUBLISH_BG = {
 // Cancelled appears once in the Status list. Whether it was paid is a second question,
 // asked underneath, because the two cancellations behave differently in payroll and the
 // planner stores them as separate statuses.
+/** Marks a filter dropdown that is narrowing the grid, so a leftover filter is easy to spot. */
+const FILTER_ACTIVE_CLS = 'border-primary bg-primary/10 font-semibold text-primary';
+
 const ATT_STATUS_OPTIONS: { value: AttStatus; label: string }[] = [
   { value: 'on_time', label: 'On time' },
   { value: 'late', label: 'Late' },
@@ -714,78 +717,49 @@ export function RotaCalendarClient() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [shiftMenu, empMenu, deleteShift]);
 
-  // Filter options are read from the rota itself, so a dropdown never offers a job title,
-  // site or period that would empty the grid.
-  const jobTitleOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const e of state.employees) {
-      const role = (e.role || '').trim();
-      if (role && !seen.has(role.toLowerCase())) seen.set(role.toLowerCase(), role);
-    }
-    return [...seen.values()].sort((a, b) => a.localeCompare(b));
-  }, [state.employees]);
-
-  const siteOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const byDay of Object.values(state.shifts)) {
-      for (const list of Object.values(byDay || {})) {
-        for (const sh of list || []) {
-          const site = (sh.site || '').trim();
-          if (site && !seen.has(site.toLowerCase())) seen.set(site.toLowerCase(), site);
-        }
-      }
-    }
-    return [...seen.values()].sort((a, b) => a.localeCompare(b));
-  }, [state.shifts]);
-
-  /**
-   * Contractors reachable from this rota: linked to a member of staff on it, or to a
-   * site it uses. Same principle as the lists above — never offer a choice that would
-   * only empty the grid.
-   */
-  const rotaContractorRows = useMemo(() => {
-    const rows: ({ contractor_id?: string | null; main_contractor_id?: number | null; sub_contractor_id?: number | null } | undefined)[] = [];
-    for (const e of state.employees) rows.push(guardById.get(e.id));
-    for (const byDay of Object.values(state.shifts)) {
-      for (const list of Object.values(byDay || {})) {
-        for (const sh of list || []) {
-          const site = siteByName.get((sh.site || '').trim().toLowerCase());
-          if (site) rows.push(site);
-        }
-      }
-    }
-    return rows;
-  }, [state.employees, state.shifts, guardById, siteByName]);
-
-  const contractorOptions = useMemo(
-    () => usedContractorOptions(mains, legacyMains, 'main', rotaContractorRows),
-    [mains, legacyMains, rotaContractorRows]
+  /** Every planner filter in one value, so the same predicate can be re-run with one of them cleared. */
+  type PlannerFilters = {
+    status: 'all' | AttStatus;
+    jobTitle: string;
+    site: string;
+    contractor: string;
+    subContractor: string;
+    type: 'all' | ShiftType;
+    search: string;
+  };
+  const filters = useMemo<PlannerFilters>(
+    () => ({
+      status: statusFilter,
+      jobTitle: jobTitleFilter,
+      site: siteFilter,
+      contractor: contractorFilter,
+      subContractor: subContractorFilter,
+      type: typeFilter,
+      search: empFilter.trim().toLowerCase(),
+    }),
+    [statusFilter, jobTitleFilter, siteFilter, contractorFilter, subContractorFilter, typeFilter, empFilter]
   );
-  const subContractorOptions = useMemo(
-    () => usedContractorOptions(subs, legacySubs, 'sub', rotaContractorRows),
-    [subs, legacySubs, rotaContractorRows]
-  );
-
-  const typeOptions = useMemo(() => {
-    const present = new Set<string>();
-    for (const byDay of Object.values(state.shifts)) {
-      for (const list of Object.values(byDay || {})) {
-        for (const sh of list || []) {
-          const t = normalizeShiftType(sh.shiftType);
-          if (t) present.add(t);
-        }
-      }
-    }
-    return SHIFT_TYPE_OPTS.filter((o) => present.has(o.value));
-  }, [state.shifts]);
 
   /** Filters that narrow which *shifts* show, as opposed to which employees. */
-  const shiftFiltersActive =
-    statusFilter !== 'all' ||
-    siteFilter !== 'all' ||
-    typeFilter !== 'all' ||
-    contractorFilter !== 'all' ||
-    subContractorFilter !== 'all';
+  const hasShiftFilters = (f: PlannerFilters) =>
+    f.status !== 'all' || f.site !== 'all' || f.type !== 'all' || f.contractor !== 'all' || f.subContractor !== 'all';
+  const shiftFiltersActive = hasShiftFilters(filters);
+
+  /** One matcher per selected contractor, built once rather than per shift. */
+  const contractorMatcherFor = useMemo(() => {
+    const cache = new Map<string, ReturnType<typeof contractorMatcher>>();
+    return (selected: string, kind: 'main' | 'sub') => {
+      const key = `${kind}:${selected}`;
+      let m = cache.get(key);
+      if (!m) {
+        m = kind === 'main'
+          ? contractorMatcher(selected, 'main', mains, legacyMains)
+          : contractorMatcher(selected, 'sub', subs, legacySubs);
+        cache.set(key, m);
+      }
+      return m;
+    };
+  }, [mains, subs, legacyMains, legacySubs]);
 
   /**
    * A contractor owns the staff member, the site, or both, so a shift counts as theirs
@@ -793,39 +767,60 @@ export function RotaCalendarClient() {
    * Invoices and the rota list. In practice: pick a contractor and you keep everything
    * their people did anywhere, plus everything anyone did on their sites.
    */
-  const matchesContractorFilters = useCallback(
-    (empId: string, siteName: string) => {
-      if (contractorFilter === 'all' && subContractorFilter === 'all') return true;
-      const guard = guardById.get(empId);
-      const site = siteByName.get((siteName || '').trim().toLowerCase());
-      const checks: [string, 'main' | 'sub', typeof mains, typeof legacyMains][] = [
-        [contractorFilter, 'main', mains, legacyMains],
-        [subContractorFilter, 'sub', subs, legacySubs],
-      ];
-      for (const [selected, kind, directory, legacy] of checks) {
-        if (selected === 'all') continue;
-        const matches = contractorMatcher(selected, kind, directory, legacy);
-        if (!matches(guard) && !matches(site)) return false;
+  const shiftPasses = useCallback(
+    (f: PlannerFilters, empId: string, dk: string, idx: number, sh: ShiftRec) => {
+      if (f.status !== 'all') {
+        const a = state.attendance[attKey(empId, dk, idx)];
+        if (!a || normalizeAttStatus(a.status) !== f.status) return false;
+      }
+      if (f.site !== 'all' && (sh.site || '').trim().toLowerCase() !== f.site.toLowerCase()) return false;
+      if (f.type !== 'all' && normalizeShiftType(sh.shiftType) !== f.type) return false;
+      if (f.contractor !== 'all' || f.subContractor !== 'all') {
+        const guard = guardById.get(empId);
+        const site = siteByName.get((sh.site || '').trim().toLowerCase());
+        for (const [selected, kind] of [[f.contractor, 'main'], [f.subContractor, 'sub']] as const) {
+          if (selected === 'all') continue;
+          const matches = contractorMatcherFor(selected, kind);
+          if (!matches(guard) && !matches(site)) return false;
+        }
       }
       return true;
     },
-    [contractorFilter, subContractorFilter, guardById, siteByName, mains, subs, legacyMains, legacySubs]
+    [state.attendance, guardById, siteByName, contractorMatcherFor]
+  );
+
+  /** Job title and name search: the filters that look at the person, not their shifts. */
+  const empPersonPasses = (f: PlannerFilters, e: { name: string; role: string }) => {
+    if (f.jobTitle !== 'all' && (e.role || '').trim().toLowerCase() !== f.jobTitle.toLowerCase()) return false;
+    if (f.search && !e.name.toLowerCase().includes(f.search) && !(e.role || '').toLowerCase().includes(f.search)) {
+      return false;
+    }
+    return true;
+  };
+
+  /** Calls `visit` for every shift that survives `f`, on staff who survive it too. */
+  const forEachPassingShift = useCallback(
+    (
+      f: PlannerFilters,
+      visit: (e: (typeof state.employees)[number], dk: string, idx: number, sh: ShiftRec) => void
+    ) => {
+      for (const e of state.employees) {
+        if (!empPersonPasses(f, e)) continue;
+        for (const dk of state.days) {
+          const list = state.shifts[e.id]?.[dk] || [];
+          for (let idx = 0; idx < list.length; idx++) {
+            if (shiftPasses(f, e.id, dk, idx, list[idx])) visit(e, dk, idx, list[idx]);
+          }
+        }
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.employees, state.days, state.shifts, shiftPasses]
   );
 
   const shiftMatchesFilters = useCallback(
-    (empId: string, dk: string, idx: number, sh: ShiftRec) => {
-      if (statusFilter !== 'all') {
-        const a = state.attendance[attKey(empId, dk, idx)];
-        if (!a || normalizeAttStatus(a.status) !== statusFilter) return false;
-      }
-      if (siteFilter !== 'all' && (sh.site || '').trim().toLowerCase() !== siteFilter.toLowerCase()) {
-        return false;
-      }
-      if (typeFilter !== 'all' && normalizeShiftType(sh.shiftType) !== typeFilter) return false;
-      if (!matchesContractorFilters(empId, sh.site || '')) return false;
-      return true;
-    },
-    [state.attendance, statusFilter, siteFilter, typeFilter, matchesContractorFilters]
+    (empId: string, dk: string, idx: number, sh: ShiftRec) => shiftPasses(filters, empId, dk, idx, sh),
+    [filters, shiftPasses]
   );
 
   /** An employee stays on the grid while at least one of their shifts survives the filters. */
@@ -843,20 +838,104 @@ export function RotaCalendarClient() {
     [state.days, state.shifts, shiftFiltersActive, shiftMatchesFilters]
   );
 
+  // Each dropdown offers only the values that still leave someone on the grid once the
+  // *other* active filters are applied (faceted filtering). Without this, picking e.g. a
+  // site and then a contractor who has nothing on that site silently empties the grid.
+  // The value currently selected is always kept so the control can show it.
+  const without = (key: keyof PlannerFilters): PlannerFilters => ({ ...filters, [key]: key === 'search' ? '' : 'all' });
+  const keepSelected = (list: string[], selected: string) =>
+    selected !== 'all' && !list.some((v) => v.toLowerCase() === selected.toLowerCase()) ? [...list, selected] : list;
+
+  const jobTitleOptions = useMemo(() => {
+    const f = without('jobTitle');
+    const seen = new Map<string, string>();
+    for (const e of state.employees) {
+      const role = (e.role || '').trim();
+      if (!role || seen.has(role.toLowerCase()) || !empPersonPasses(f, e)) continue;
+      if (hasShiftFilters(f)) {
+        let any = false;
+        for (const dk of state.days) {
+          const list = state.shifts[e.id]?.[dk] || [];
+          if (list.some((sh, idx) => shiftPasses(f, e.id, dk, idx, sh))) { any = true; break; }
+        }
+        if (!any) continue;
+      }
+      seen.set(role.toLowerCase(), role);
+    }
+    return keepSelected([...seen.values()].sort((a, b) => a.localeCompare(b)), jobTitleFilter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, state.employees, state.days, state.shifts, shiftPasses]);
+
+  const siteOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    forEachPassingShift(without('site'), (_e, _dk, _idx, sh) => {
+      const site = (sh.site || '').trim();
+      if (site && !seen.has(site.toLowerCase())) seen.set(site.toLowerCase(), site);
+    });
+    return keepSelected([...seen.values()].sort((a, b) => a.localeCompare(b)), siteFilter);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, forEachPassingShift]);
+
+  /** Contractors linked to the staff member or the site of at least one shift still in view. */
+  const contractorOptionsFor = (kind: 'main' | 'sub') => {
+    const key = kind === 'main' ? 'contractor' : 'subContractor';
+    const selected = kind === 'main' ? contractorFilter : subContractorFilter;
+    const directory = kind === 'main' ? mains : subs;
+    const rowsInView: ({ contractor_id?: string | null; main_contractor_id?: number | null; sub_contractor_id?: number | null } | undefined)[] = [];
+    forEachPassingShift(without(key), (e, _dk, _idx, sh) => {
+      rowsInView.push(guardById.get(e.id));
+      rowsInView.push(siteByName.get((sh.site || '').trim().toLowerCase()));
+    });
+    return directory.filter((c) => {
+      if (c.id === selected) return true;
+      const matches = contractorMatcherFor(c.id, kind);
+      return rowsInView.some((r) => matches(r));
+    });
+  };
+  const contractorOptions = useMemo(
+    () => contractorOptionsFor('main'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filters, forEachPassingShift, mains, guardById, siteByName, contractorMatcherFor]
+  );
+  const subContractorOptions = useMemo(
+    () => contractorOptionsFor('sub'),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filters, forEachPassingShift, subs, guardById, siteByName, contractorMatcherFor]
+  );
+
+  const typeOptions = useMemo(() => {
+    const present = new Set<string>();
+    forEachPassingShift(without('type'), (_e, _dk, _idx, sh) => {
+      const t = normalizeShiftType(sh.shiftType);
+      if (t) present.add(t);
+    });
+    if (typeFilter !== 'all') present.add(typeFilter);
+    return SHIFT_TYPE_OPTS.filter((o) => present.has(o.value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, forEachPassingShift]);
+
+  const statusOptions = useMemo(() => {
+    const present = new Set<string>();
+    forEachPassingShift(without('status'), (e, dk, idx) => {
+      const a = state.attendance[attKey(e.id, dk, idx)];
+      const st = a ? normalizeAttStatus(a.status) : null;
+      if (st) present.add(st);
+    });
+    if (statusFilter !== 'all') present.add(statusFilter);
+    return ATT_STATUS_OPTIONS.filter((o) => present.has(o.value));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, forEachPassingShift, state.attendance]);
+
   const poolById = useMemo(() => new Map(pool.map((p) => [p.id, p])), [pool]);
 
   const rows = useMemo(() => {
-    const q = empFilter.trim().toLowerCase();
-    let list = state.employees.filter((e) => empMatchesShiftFilters(e.id));
-    if (jobTitleFilter !== 'all') {
-      list = list.filter((e) => (e.role || '').trim().toLowerCase() === jobTitleFilter.toLowerCase());
-    }
-    if (q) list = list.filter((e) => e.name.toLowerCase().includes(q) || e.role.toLowerCase().includes(q));
+    const list = state.employees.filter((e) => empPersonPasses(filters, e) && empMatchesShiftFilters(e.id));
     return list.map((e) => {
       const fromPool = poolById.get(e.id);
       return fromPool?.photoUrl ? { ...e, photoUrl: fromPool.photoUrl } : e;
     });
-  }, [state.employees, empFilter, jobTitleFilter, empMatchesShiftFilters, poolById]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.employees, filters, empMatchesShiftFilters, poolById]);
 
   /** With a filter on, how many of the staff shown are booked on each day (shifts that match). */
   const bookedByDay = useMemo(() => {
@@ -2710,13 +2789,16 @@ export function RotaCalendarClient() {
             )}
           >
           <select
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0"
+            className={cn(
+              "h-8 rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0",
+              statusFilter !== 'all' && FILTER_ACTIVE_CLS
+            )}
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | AttStatus)}
             aria-label="Status"
           >
             <option value="all">Status: All</option>
-            {ATT_STATUS_OPTIONS.map((o) => (
+            {statusOptions.map((o) => (
               <option key={o.value} value={o.value}>
                 Status: {o.label}
               </option>
@@ -2724,7 +2806,10 @@ export function RotaCalendarClient() {
           </select>
           {jobTitleOptions.length > 0 ? (
             <select
-              className="h-8 max-w-[150px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none"
+              className={cn(
+              "h-8 max-w-[150px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
+              jobTitleFilter !== 'all' && FILTER_ACTIVE_CLS
+            )}
               value={jobTitleFilter}
               onChange={(e) => setJobTitleFilter(e.target.value)}
               aria-label="Job title"
@@ -2739,7 +2824,10 @@ export function RotaCalendarClient() {
           ) : null}
           {siteOptions.length > 0 ? (
             <select
-              className="h-8 max-w-[150px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none"
+              className={cn(
+              "h-8 max-w-[150px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
+              siteFilter !== 'all' && FILTER_ACTIVE_CLS
+            )}
               value={siteFilter}
               onChange={(e) => setSiteFilter(e.target.value)}
               aria-label="Site"
@@ -2754,7 +2842,10 @@ export function RotaCalendarClient() {
           ) : null}
           {contractorOptions.length > 0 ? (
             <select
-              className="h-8 max-w-[170px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none"
+              className={cn(
+              "h-8 max-w-[170px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
+              contractorFilter !== 'all' && FILTER_ACTIVE_CLS
+            )}
               value={contractorFilter}
               onChange={(e) => setContractorFilter(e.target.value)}
               aria-label="Contractor"
@@ -2769,7 +2860,10 @@ export function RotaCalendarClient() {
           ) : null}
           {subContractorOptions.length > 0 ? (
             <select
-              className="h-8 max-w-[170px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none"
+              className={cn(
+              "h-8 max-w-[170px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
+              subContractorFilter !== 'all' && FILTER_ACTIVE_CLS
+            )}
               value={subContractorFilter}
               onChange={(e) => setSubContractorFilter(e.target.value)}
               aria-label="Sub-contractor"
@@ -2784,7 +2878,10 @@ export function RotaCalendarClient() {
           ) : null}
           {typeOptions.length > 0 ? (
             <select
-              className="h-8 rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0"
+              className={cn(
+              "h-8 rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0",
+              typeFilter !== 'all' && FILTER_ACTIVE_CLS
+            )}
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as 'all' | ShiftType)}
               aria-label="Shift period"
@@ -3343,6 +3440,22 @@ export function RotaCalendarClient() {
                   </td>
                 </tr>
               ))}
+              {rows.length === 0 && state.employees.length > 0 && activeFilterCount > 0 ? (
+                <tr>
+                  <td colSpan={tableDays.length + 3 + (showPayable ? 2 : 0)} className="p-0 border-b">
+                    <div className="sticky left-0 flex w-[min(100vw-2rem,40rem)] flex-col items-start gap-2 px-4 py-8 text-sm">
+                      <p className="font-semibold">No staff match these filters</p>
+                      <p className="text-muted-foreground text-xs">
+                        None of the {state.employees.length} staff on this rota have a shift that matches every filter
+                        selected ({activeFilterCount} active). Change or clear a filter to see them again.
+                      </p>
+                      <Button size="sm" variant="outline" type="button" onClick={clearFilters}>
+                        Clear filters ({activeFilterCount})
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ) : null}
             </tbody>
             <tfoot>
               <tr className="font-extrabold text-xs">

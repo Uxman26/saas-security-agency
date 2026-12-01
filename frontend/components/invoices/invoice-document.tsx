@@ -8,6 +8,7 @@ import { hasInvoiceAccountDetails } from '@/lib/invoice-account';
 import { groupInvoiceLines } from '@/lib/invoice-lines';
 import { storageGet } from '@/lib/safe-storage';
 import { invoiceLabel } from '@/lib/invoice-utils';
+import { formatInvoiceMoney, invoiceCurrencyCode } from '@/lib/invoice-currency';
 import { PoweredByControlOps } from '@/components/invoices/powered-by';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
@@ -27,10 +28,6 @@ const DEFAULT_HEADERS = {
   rate: 'Rate',
   amount: 'Amount',
 };
-
-function fmtMoney(n: number) {
-  return `£${n.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
 
 /** "07 September 2026". Date-only values are read as calendar days, so no timezone shift. */
 function fmtLongDate(value?: string | null) {
@@ -106,6 +103,8 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
     };
   }, [invoice.company_logo_url]);
 
+  const currency = invoiceCurrencyCode(invoice.currency);
+  const fmtMoney = (n: number) => formatInvoiceMoney(n, currency);
   const dayRows = groupInvoiceLines(invoice.lines ?? []);
   const showAccountFooter = hasInvoiceAccountDetails(invoice);
   const paid = invoice.amount_paid ?? 0;
@@ -113,31 +112,43 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
   const balance = invoice.balance_due ?? Math.max(0, invoice.total - paid - credited);
   const amountDue = paid > 0 || credited > 0 ? balance : invoice.total;
   const statusStyle = STATUS_STYLES[invoice.status] || 'bg-muted text-muted-foreground print:bg-slate-200 print:text-slate-700';
-  const invoiceDate = invoice.invoice_date || invoice.created_at;
+  // A date nobody entered (the API falls back to the created date) is not printed.
+  const invoiceDate = invoice.invoice_date_blank ? null : invoice.invoice_date || null;
   // Site names only say something when the bill covers more than one site.
-  const multiSite = new Set(dayRows.flatMap((r) => r.siteNames)).size > 1;
+  const allSites = [...new Set(dayRows.flatMap((r) => r.siteNames))];
+  const multiSite = allSites.length > 1;
 
-  const meta: { label: string; value: string }[] = [
-    { label: 'Invoice Number', value: invoiceLabel(invoice) },
-    { label: 'Invoice Date', value: fmtLongDate(invoiceDate) },
-    {
-      label: 'Payment Due',
-      value: invoice.due_date && invoice.due_date.slice(0, 10) === (invoiceDate || '').slice(0, 10) ? 'On Receipt' : fmtLongDate(invoice.due_date),
-    },
-  ];
-  // The billing period, short dates to fit the box; one day shows once.
-  if (invoice.period_start || invoice.period_end) {
+  // Only fields that were filled in: a blank field leaves its label out too.
+  const meta: { label: string; value: string }[] = [{ label: 'Invoice Number', value: invoiceLabel(invoice) }];
+  if (invoiceDate) meta.push({ label: 'Invoice Date', value: fmtLongDate(invoiceDate) });
+  // The billing period, short dates to fit the box; one day shows once. A period the
+  // server filled in because none was typed stays off.
+  if ((invoice.period_start || invoice.period_end) && !invoice.period_auto) {
     const ps = formatDateUK(invoice.period_start || invoice.period_end || '');
     const pe = formatDateUK(invoice.period_end || invoice.period_start || '');
-    if (ps) meta.splice(2, 0, { label: 'Period', value: ps === pe ? ps : `${ps} – ${pe}` });
+    if (ps) meta.push({ label: 'Period', value: ps === pe ? ps : `${ps} – ${pe}` });
   }
-  // No PO given: leave the row out rather than print an empty "Purchase Order:".
+  if (invoice.due_date) {
+    meta.push({
+      label: 'Payment Due',
+      value: invoice.due_date.slice(0, 10) === (invoiceDate || '').slice(0, 10) ? 'On Receipt' : fmtLongDate(invoice.due_date),
+    });
+  }
   if (invoice.po_number?.trim()) meta.push({ label: 'Purchase Order', value: invoice.po_number.trim() });
+  // Every line on one site: name it once here, unless the bill is addressed to that site.
+  if (allSites.length === 1 && allSites[0].trim().toLowerCase() !== billName.trim().toLowerCase()) {
+    meta.push({ label: 'Site', value: allSites[0] });
+  }
+  const showVat = (invoice.tax_amount ?? 0) !== 0 || (invoice.tax_rate ?? 0) !== 0;
+  const iban = (invoice.iban ?? '').trim();
+  const swift = (invoice.swift_code ?? '').trim();
 
   // A column no line fills in (no start/end times, no operatives given) is left out
   // instead of showing a column of dashes.
   const showTiming = dayRows.some((r) => r.timings.length > 0);
   const showOperatives = dayRows.some((r) => (r.operatives ?? 0) > 0);
+  const showHours = dayRows.some((r) => r.hours > 0);
+  const showRate = dayRows.some((r) => !!r.rate);
   const columns = (
     [
       ['date', headers.date, 'text-left'],
@@ -147,7 +158,13 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
       ['rate', headers.rate, 'text-center'],
       ['amount', headers.amount, 'text-right'],
     ] as const
-  ).filter(([key]) => (key !== 'shift_timing' || showTiming) && (key !== 'operatives' || showOperatives));
+  ).filter(
+    ([key]) =>
+      (key !== 'shift_timing' || showTiming) &&
+      (key !== 'operatives' || showOperatives) &&
+      (key !== 'hours' || showHours) &&
+      (key !== 'rate' || showRate)
+  );
 
   const hasNotes = !!(invoice.notes?.trim() || invoice.rota_review?.trim());
 
@@ -243,7 +260,7 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
           </dl>
           <div className="mt-4 flex items-center justify-between gap-4 rounded-lg px-3 py-3" style={{ backgroundColor: SOFT }}>
             <span className="text-sm font-bold" style={{ color: ACCENT }}>
-              {paid > 0 || credited > 0 ? 'Balance Due (GBP):' : 'Amount Due (GBP):'}
+              {paid > 0 || credited > 0 ? `Balance Due (${currency}):` : `Amount Due (${currency}):`}
             </span>
             <span className="text-2xl font-extrabold tabular-nums" style={{ color: DARK }}>
               {fmtMoney(amountDue)}
@@ -285,29 +302,41 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
                 dayRows.map((row, idx) => {
                   const desc = row.description && row.description.trim().toLowerCase() !== DEFAULT_DESCRIPTION ? row.description : '';
                   // Timings have their own column; keep description / multi-site under Date.
+                  const service = row.serviceDetail.trim();
+                  const serviceShown =
+                    service &&
+                    ![desc, ...row.siteNames].some((v) => v.trim().toLowerCase() === service.toLowerCase())
+                      ? service
+                      : '';
                   const detail = [
                     row.shiftDate ? desc : '',
+                    serviceShown,
+                    row.staffNames.join(', '),
                     multiSite ? row.siteNames.join(', ') : '',
                   ].filter(Boolean);
-                  const timingLabel = row.timings.length ? row.timings.join(', ') : '—';
+                  const timingLabel = row.timings.join(', ');
                   return (
                     <tr key={row.key} className="border-b border-slate-200" style={{ backgroundColor: idx % 2 ? PANEL : '#fff' }}>
                       <td className="px-4 py-3.5 text-slate-800">
                         <span className={row.shiftDate ? 'whitespace-nowrap' : 'font-semibold'}>
-                          {row.shiftDate ? fmtLongDate(row.shiftDate) : row.description || row.label || '—'}
+                          {row.shiftDate ? fmtLongDate(row.shiftDate) : row.description || row.label}
                         </span>
                         {detail.length ? <span className="mt-0.5 block text-xs text-slate-500">{detail.join(' · ')}</span> : null}
                       </td>
                       {showOperatives ? (
                         <td className="px-4 py-3.5 text-center tabular-nums text-slate-800">
-                          {row.operatives != null && row.operatives > 0 ? row.operatives : '—'}
+                          {row.operatives != null && row.operatives > 0 ? row.operatives : ''}
                         </td>
                       ) : null}
                       {showTiming ? (
                         <td className="px-4 py-3.5 text-center tabular-nums whitespace-nowrap text-slate-800">{timingLabel}</td>
                       ) : null}
-                      <td className="px-4 py-3.5 text-center tabular-nums text-slate-800">{row.hours > 0 ? fmtHours(row.hours) : '—'}</td>
-                      <td className="px-4 py-3.5 text-center tabular-nums text-slate-800">{row.rate != null ? fmtMoney(row.rate) : '—'}</td>
+                      {showHours ? (
+                        <td className="px-4 py-3.5 text-center tabular-nums text-slate-800">{row.hours > 0 ? fmtHours(row.hours) : ''}</td>
+                      ) : null}
+                      {showRate ? (
+                        <td className="px-4 py-3.5 text-center tabular-nums text-slate-800">{row.rate ? fmtMoney(row.rate) : ''}</td>
+                      ) : null}
                       <td className="px-4 py-3.5 text-right tabular-nums text-slate-800">{fmtMoney(row.amount)}</td>
                     </tr>
                   );
@@ -346,13 +375,16 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
             <span className="text-slate-700">Subtotal:</span>
             <span className="font-bold tabular-nums">{fmtMoney(invoice.subtotal)}</span>
           </div>
-          <div className="flex justify-between border-b border-slate-200 py-1.5 pb-3">
-            <span className="text-slate-700">VAT {invoice.tax_rate}%:</span>
-            <span className="font-bold tabular-nums">{fmtMoney(invoice.tax_amount)}</span>
-          </div>
+          {showVat ? (
+            <div className="flex justify-between py-1.5">
+              <span className="text-slate-700">VAT {invoice.tax_rate}%:</span>
+              <span className="font-bold tabular-nums">{fmtMoney(invoice.tax_amount)}</span>
+            </div>
+          ) : null}
+          <div className="border-b border-slate-200 pb-1.5" />
           <div className="mt-3 flex items-center justify-between rounded-lg px-3 py-3" style={{ backgroundColor: SOFT }}>
             <span className="font-bold" style={{ color: ACCENT }}>
-              TOTAL DUE (GBP):
+              TOTAL DUE ({currency}):
             </span>
             <span className="text-2xl font-extrabold tabular-nums" style={{ color: DARK }}>
               {fmtMoney(invoice.total)}
@@ -404,6 +436,13 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
               ) : null}
             </div>
           </div>
+          {iban || swift ? (
+            <p className="mt-2 text-xs text-slate-500">
+              {iban ? <>IBAN: {iban}</> : null}
+              {iban && swift ? <span className="mx-2 text-slate-300">|</span> : null}
+              {swift ? <>SWIFT / BIC: {swift}</> : null}
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -425,9 +464,9 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
                 .filter((c) => c.status !== 'cancelled')
                 .map((c) => (
                   <tr key={c.id}>
-                    <td className="border border-slate-200 p-2">{c.credit_date ? formatDateUK(c.credit_date) : '—'}</td>
+                    <td className="border border-slate-200 p-2">{c.credit_date ? formatDateUK(c.credit_date) : ''}</td>
                     <td className="border border-slate-200 p-2">{c.number}</td>
-                    <td className="border border-slate-200 p-2">{c.reason || '—'}</td>
+                    <td className="border border-slate-200 p-2">{c.reason || ''}</td>
                     <td className="border border-slate-200 p-2 capitalize">{c.status}</td>
                     <td className="border border-slate-200 p-2 text-right tabular-nums">{fmtMoney(c.total)}</td>
                   </tr>

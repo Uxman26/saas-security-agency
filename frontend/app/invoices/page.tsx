@@ -779,7 +779,21 @@ export default function InvoicesPage() {
         </Button>
       );
     }
-    // Paid, cancelled, or no permission for the step above: just open it.
+    // Payment recorded in full: the next step is sending the customer their receipt.
+    if (next === 'paid' && (inv.amount_paid ?? 0) > 0 && canSendReminder) {
+      return (
+        <Button
+          variant="outline"
+          size="sm"
+          className={cn(button, 'border-emerald-200 text-emerald-700 hover:bg-emerald-50 hover:text-emerald-800 dark:border-emerald-900 dark:text-emerald-400')}
+          onClick={() => openSendReceipt(inv)}
+        >
+          <ReceiptText className="size-3.5" />
+          Send receipt
+        </Button>
+      );
+    }
+    // Cancelled, or no permission for the step above: just open it.
     return (
       <Button variant="outline" size="sm" className={button} onClick={() => router.push(`/invoices/${inv.id}/view`)}>
         <Eye className="size-3.5" />

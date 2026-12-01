@@ -357,7 +357,13 @@ def _company_bank_account(db: Session, company_id: int, account_id: int) -> Comp
     return row
 
 
-def create_invoice(db: Session, data: InvoiceCreate, user_id: int) -> Invoice:
+def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: bool = True) -> Invoice:
+    """Create an invoice.
+
+    ``fill_blanks=False`` is the custom-invoice form: what the user left empty stays empty
+    on the client-facing invoice (no default date, no standard terms, no made-up period).
+    Other callers (recurring, leads) keep the defaults.
+    """
     from datetime import date as date_cls
     from app.services import client_bank_service
 
@@ -392,6 +398,7 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int) -> Invoice:
         )
     # A custom invoice need not name a period: it then spans its lines' dates, or
     # failing those the invoice date, and either end can be given on its own.
+    period_typed = bool(payload.get("period_start") or payload.get("period_end"))
     if not payload.get("period_start") or not payload.get("period_end"):
         line_dates = []
         for ld in lines_data:
@@ -417,9 +424,10 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int) -> Invoice:
     if payload["period_start"] > payload["period_end"]:
         raise HTTPException(status_code=400, detail="Period start cannot be after period end")
     inv = Invoice(company_id=company.id, **payload)
-    if not inv.invoice_date:
+    inv.period_auto = not period_typed
+    if not inv.invoice_date and fill_blanks:
         inv.invoice_date = date_cls.today()
-    if not (inv.notes or "").strip():
+    if not (inv.notes or "").strip() and fill_blanks:
         # Same standard terms a generated invoice carries, so both look alike.
         inv.notes = default_invoice_notes(inv.invoice_date, inv.due_date)
     if not inv.subtotal and inv.total:
@@ -686,6 +694,8 @@ def update_invoice(db: Session, invoice_id: int, data: InvoiceUpdate, user_id: i
     for k, v in payload.items():
         if hasattr(inv, k):
             setattr(inv, k, v)
+    if payload.get("period_start") or payload.get("period_end"):
+        inv.period_auto = False
     if headers is not ...:
         import json
         inv.column_headers_json = json.dumps(headers) if headers is not None else None

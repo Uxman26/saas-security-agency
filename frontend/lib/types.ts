@@ -1904,6 +1904,10 @@ export interface Invoice {
   period_start: string;
   period_end: string;
   invoice_date?: string | null;
+  /** No invoice date was entered (invoice_date then holds the created date). */
+  invoice_date_blank?: boolean;
+  /** The period was filled in by the server, not typed: kept off the client-facing invoice. */
+  period_auto?: boolean;
   total: number;
   status: string;
   /** When the invoice was first sent; null for drafts. Overdue is counted from here. */

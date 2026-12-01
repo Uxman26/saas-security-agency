@@ -23,7 +23,19 @@ export type InvoiceDayRow = {
   rate: number | null;
   rateIsBlended: boolean;
   amount: number;
+  /** The "Service detail" typed on the line, if any. */
+  serviceDetail: string;
+  /** Staff named on the row; left empty past a handful (the operatives count says how many). */
+  staffNames: string[];
 };
+
+/** Staff are named on a row when there are only a few of them; a busy day shows the count. */
+const MAX_STAFF_NAMES = 3;
+
+function staffNames(group: InvoiceLine[]): string[] {
+  const names = [...new Set(group.map((l) => (l.guard_name || '').trim()).filter(Boolean))].sort();
+  return names.length > 0 && names.length <= MAX_STAFF_NAMES ? names : [];
+}
 
 function lineTiming(ln: InvoiceLine): string | null {
   if (ln.shift_timing) return ln.shift_timing;
@@ -52,6 +64,7 @@ export function groupInvoiceLines(lines: InvoiceLine[]): InvoiceDayRow[] {
         lineTiming(ln) || '',
         Number(ln.rate || 0).toFixed(4),
         ln.site_id ?? '',
+        (ln.service_detail || '').trim().toLowerCase(),
       ].join('|');
       const bucket = groups.get(key);
       if (bucket) bucket.push(ln);
@@ -91,6 +104,8 @@ export function groupInvoiceLines(lines: InvoiceLine[]): InvoiceDayRow[] {
       rate: Number(first.rate || 0),
       rateIsBlended: false,
       amount,
+      serviceDetail: (first.service_detail || '').trim(),
+      staffNames: staffNames(group),
     });
   }
 
@@ -110,6 +125,8 @@ export function groupInvoiceLines(lines: InvoiceLine[]): InvoiceDayRow[] {
       rate: ln.rate ? Number(ln.rate) : null,
       rateIsBlended: false,
       amount: ln.amount || 0,
+      serviceDetail: (ln.service_detail || '').trim(),
+      staffNames: staffNames([ln]),
     });
   }
 

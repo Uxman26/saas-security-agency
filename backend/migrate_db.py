@@ -344,6 +344,25 @@ def _ensure_invoice_currency_columns():
         logging.getLogger(__name__).exception("invoice currency columns migration failed")
 
 
+def _ensure_invoice_period_auto_column():
+    """invoices.period_auto: the period was filled in by the server, not typed by the user."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("invoices"):
+            return
+        if "period_auto" in {c["name"] for c in insp.get_columns("invoices")}:
+            return
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE invoices ADD COLUMN period_auto BOOLEAN"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("invoices.period_auto migration failed")
+
+
 def _ensure_invoice_number_and_town_columns():
     """invoices.invoice_number (manual number, optional) and clients/sites.town."""
     try:
@@ -641,6 +660,7 @@ def _run_migrations():
     _ensure_invoice_currency_columns()
     _ensure_invoice_sent_at_column()
     _ensure_invoice_number_and_town_columns()
+    _ensure_invoice_period_auto_column()
     _ensure_town_city_columns()
     _ensure_address_block_columns()
     _ensure_company_workforce_size()

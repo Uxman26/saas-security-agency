@@ -1431,6 +1431,9 @@ class Invoice(Base):
     # so a draft (never sent) can never become overdue.
     sent_at = Column(DateTime(timezone=True), nullable=True)
     currency = Column(String, default="GBP", nullable=False)
+    # True when the period was not typed in and the server filled it from the line dates /
+    # invoice date. The period is then kept for reports but left off the client-facing invoice.
+    period_auto = Column(Boolean, nullable=True)
     pdf_path = Column(String)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

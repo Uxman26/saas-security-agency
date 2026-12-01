@@ -727,9 +727,11 @@ export function InvoiceFormDialog({
           setClientId(String(inv.client_id));
           setSiteId('');
         }
-        setInvoiceDate((inv.invoice_date ?? '').slice(0, 10));
-        setPeriodStart((inv.period_start ?? '').slice(0, 10));
-        setPeriodEnd((inv.period_end ?? '').slice(0, 10));
+        // Fields left blank when the invoice was made load blank again, so saving does not
+        // turn the server's fallback (created date, line-date period) into a typed value.
+        setInvoiceDate(inv.invoice_date_blank ? '' : (inv.invoice_date ?? '').slice(0, 10));
+        setPeriodStart(inv.period_auto ? '' : (inv.period_start ?? '').slice(0, 10));
+        setPeriodEnd(inv.period_auto ? '' : (inv.period_end ?? '').slice(0, 10));
         setDueDate((inv.due_date ?? '').slice(0, 10));
         setPo(inv.po_number ?? '');
         setInvoiceNumber(inv.invoice_number ?? '');

@@ -1838,6 +1838,10 @@ class InvoiceResponse(InvoiceBase):
     created_at: datetime
     updated_at: Optional[datetime] = None
     sent_at: Optional[datetime] = None
+    # invoice_date falls back to the created date; this says none was actually entered.
+    invoice_date_blank: bool = False
+    # The period was filled in by the server, not typed: keep it off the client-facing invoice.
+    period_auto: bool = False
     # For the list's hover preview: the latest time it was emailed (invoice or reminder)
     # and the latest payment, each None when there has been none.
     last_sent_at: Optional[datetime] = None

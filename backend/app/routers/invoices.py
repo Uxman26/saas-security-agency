@@ -235,6 +235,8 @@ def _serialize_invoice(
         period_end=inv.period_end,
         invoice_date=inv.invoice_date or (inv.created_at.date() if inv.created_at else None),
         invoice_number=getattr(inv, "invoice_number", None),
+        invoice_date_blank=inv.invoice_date is None,
+        period_auto=bool(getattr(inv, "period_auto", False)),
         total=inv.total,
         status=inv.status,
         due_date=inv.due_date,
@@ -300,7 +302,7 @@ def create_invoice(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("invoices", "create")),
 ):
-    inv = invoice_service.create_invoice(db, data, current_user.id)
+    inv = invoice_service.create_invoice(db, data, current_user.id, fill_blanks=False)
     inv = invoice_service.get_invoice(db, inv.id, current_user.id)
     return _serialize_invoice(inv, True, db)
 

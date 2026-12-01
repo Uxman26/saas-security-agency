@@ -48,7 +48,8 @@ def _money(amount: float, currency: Optional[str]) -> str:
 
 
 def _method_label(method: Optional[str]) -> str:
-    return (method or "").replace("_", " ").strip().upper() or "NOT RECORDED"
+    """The payment method, or "" when none was recorded (the line is then left off)."""
+    return (method or "").replace("_", " ").strip().upper()
 
 
 def _render(d: _Document) -> bytes:
@@ -119,10 +120,13 @@ def _render(d: _Document) -> bytes:
     story.append(Paragraph(escape(d.title), title))
     story.append(Paragraph(escape(d.reference), strong))
     story.append(Spacer(1, 4))
-    story.append(Paragraph(escape(d.party_line), body))
+    # Fields that were never filled in are left out along with their labels.
+    if d.party_line.strip():
+        story.append(Paragraph(escape(d.party_line), body))
     if d.party_detail.strip():
         story.append(Paragraph(escape(d.party_detail).replace("\n", "<br/>"), small))
-    story.append(Paragraph(f"paid on {escape(_long_date(d.paid_on))}", body))
+    if d.paid_on:
+        story.append(Paragraph(f"paid on {escape(_long_date(d.paid_on))}", body))
     story.append(Spacer(1, 14))
 
     email, phone, address = _company_contact(d.company, d.admin)
@@ -136,7 +140,8 @@ def _render(d: _Document) -> bytes:
     if d.balance_text:
         story.append(Paragraph(f"Balance remaining: {escape(d.balance_text)}", body))
     story += [Spacer(1, 6), rule, Spacer(1, 10)]
-    story.append(Paragraph(f"<b>PAYMENT METHOD:</b> {escape(d.method_label)}", small))
+    if d.method_label:
+        story.append(Paragraph(f"<b>PAYMENT METHOD:</b> {escape(d.method_label)}", small))
 
     if d.table:
         rows = [
@@ -215,7 +220,7 @@ def render_invoice_receipt(db: Session, inv: Invoice) -> bytes:
     if len(payments) > 1:
         table = [["Date", "Method", "Amount"]] + [
             [
-                p.paid_at.strftime("%d/%m/%Y") if p.paid_at else "—",
+                p.paid_at.strftime("%d/%m/%Y") if p.paid_at else "",
                 _method_label(p.method).title(),
                 _money(p.amount or 0, code),
             ]
@@ -228,15 +233,19 @@ def render_invoice_receipt(db: Session, inv: Invoice) -> bytes:
             admin=admin,
             title="Payment Receipt",
             reference=invoice_label(inv),
-            party_line=f"for {_billed_party(inv)[0]}",
+            party_line=f"for {_billed_party(inv)[0]}" if _billed_party(inv)[0] != "—" else "",
             party_detail="",
             paid_on=payments[-1].paid_at,
             amount_text=f"{_money(received, code)} {code}",
             balance_text=None if fully_paid else f"{_money(balance, code)} {code}",
-            method_label=methods.pop() if len(methods) == 1 else "MULTIPLE",
+            method_label=(methods.pop() if len(methods) == 1 else ("MULTIPLE" if methods - {""} else "")),
             stamp="PAID" if fully_paid else "PART PAID",
             stamp_color=GREEN if fully_paid else AMBER,
-            closing_note=f"Thanks for your business. If you have any questions about this receipt, please contact {email}.",
+            closing_note=(
+                f"Thanks for your business. If you have any questions about this receipt, please contact {email}."
+                if email and email != "—"
+                else "Thanks for your business."
+            ),
             table=table,
         )
     )

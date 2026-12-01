@@ -9,8 +9,13 @@ from app.services.invoice_payment_service import invoice_amount_paid
 from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
 
 
-def _money(v: float) -> str:
-    return f"£{float(v):,.2f}"
+def _money(v: float, currency: Optional[str] = None) -> str:
+    from app.services.invoice_currency import INVOICE_CURRENCIES
+
+    code = (currency or "GBP").upper()
+    symbol = INVOICE_CURRENCIES.get(code, f"{code} ")
+    digits = 0 if code == "JPY" else 2
+    return f"{symbol}{float(v):,.{digits}f}"
 
 
 def company_full_address(company: Optional[Company]) -> str:
@@ -89,6 +94,15 @@ def _line_timing(ln):
     return start or end or None
 
 
+# Staff are named on a row when there are only a few of them; a busy day shows the count.
+MAX_STAFF_NAMES = 3
+
+
+def _staff_names(group) -> list:
+    names = sorted({(ln.guard.full_name or "").strip() for ln in group if getattr(ln, "guard", None) and ln.guard.full_name})
+    return names if 0 < len(names) <= MAX_STAFF_NAMES else []
+
+
 def _group_lines_by_day(lines, site_map) -> list:
     """One row per kind of shift on a day (date, description, timing, rate, site).
 
@@ -106,6 +120,7 @@ def _group_lines_by_day(lines, site_map) -> list:
                 _line_timing(ln) or "",
                 round(float(ln.rate or 0), 4),
                 ln.site_id or 0,
+                (getattr(ln, "service_detail", None) or "").strip().lower(),
             )
             groups.setdefault(key, []).append(ln)
         else:
@@ -133,6 +148,8 @@ def _group_lines_by_day(lines, site_map) -> list:
                 "amount": round(amount, 2),
                 "timing": _line_timing(first) or "—",
                 "description": (first.description or "").strip() or "Security services",
+                "service_detail": (getattr(first, "service_detail", None) or "").strip(),
+                "staff_names": _staff_names(group),
             }
         )
 
@@ -152,6 +169,8 @@ def _group_lines_by_day(lines, site_map) -> list:
                 "amount": round(float(ln.amount or 0), 2),
                 "timing": _line_timing(ln) or "—",
                 "description": label,
+                "service_detail": (getattr(ln, "service_detail", None) or "").strip(),
+                "staff_names": _staff_names([ln]),
             }
         )
     return rows
@@ -264,22 +283,45 @@ def render_invoice_pdf(
     credited = invoice_credit_applied(db, inv.id)
     balance = invoice_balance_due(db, inv)
     amount_due = balance if (paid > 0 or credited > 0) else float(inv.total or 0)
+    cur = (getattr(inv, "currency", None) or "GBP").upper()
 
-    inv_date = inv.invoice_date or (inv.created_at.date() if inv.created_at else None)
-    meta_rows = [
-        ["Invoice Number:", invoice_no(inv)],
-        ["Invoice Date:", _long_date(inv_date)],
-        # Due the day it is dated: "On Receipt" rather than repeating the date.
-        ["Payment Due:", "On Receipt" if inv.due_date and inv.due_date == inv_date else _long_date(inv.due_date)],
-    ]
-    # The billing period, after the invoice date; short dates so it fits the box.
+    def money(v) -> str:
+        return _money(v, cur)
+
+    site_ids = list({ln.site_id for ln in lines if ln.site_id})
+    site_map = {s.id: s for s in db.query(Site).filter(Site.id.in_(site_ids)).all()} if site_ids else {}
+    rows = _group_lines_by_day(lines, site_map)
+    all_sites = {n for r in rows for n in r["site_names"]}
+    multi_site = len(all_sites) > 1
+
+    # Only the fields that were filled in: a blank field leaves out its label too.
+    inv_date = inv.invoice_date
+    meta_rows = [["Invoice Number:", invoice_no(inv)]]
+    if inv_date:
+        meta_rows.append(["Invoice Date:", _long_date(inv_date)])
+    # The billing period, after the invoice date; short dates so it fits the box. A period
+    # the server filled in (none was typed) stays off the client's copy.
     ps, pe = inv.period_start or inv.period_end, inv.period_end or inv.period_start
-    if ps:
+    if ps and not getattr(inv, "period_auto", False):
         period = ps.strftime("%d/%m/%Y") if ps == pe else f"{ps:%d/%m/%Y} – {pe:%d/%m/%Y}"
-        meta_rows.insert(2, ["Period:", period])
+        meta_rows.append(["Period:", period])
+    if inv.due_date:
+        # Due the day it is dated: "On Receipt" rather than repeating the date.
+        meta_rows.append(["Payment Due:", "On Receipt" if inv.due_date == inv_date else _long_date(inv.due_date)])
     po_number = (getattr(inv, "po_number", None) or "").strip()
     if po_number:
         meta_rows.append(["Purchase Order:", po_number])
+    # Every line on one site: name it once here (several sites are named per line below),
+    # unless the bill is already addressed to that site.
+    if len(all_sites) == 1:
+        only_site = next(iter(all_sites))
+        if only_site.strip().lower() != (bill_to or "").strip().lower():
+            meta_rows.append(["Site:", only_site])
+    # Long values (a site name, a PO) wrap inside the box instead of running past it.
+    from xml.sax.saxutils import escape as _esc
+
+    meta_val = ParagraphStyle("MetaVal", parent=styles["Normal"], fontSize=8.5, leading=10.5, textColor=DARK, alignment=2)
+    meta_rows = [[k, Paragraph(_esc(str(v)), meta_val) if len(str(v)) > 24 else v] for k, v in meta_rows]
     t_meta_inner = Table(meta_rows, colWidths=[3.4 * cm, 4.6 * cm])
     t_meta_inner.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
@@ -292,8 +334,8 @@ def render_invoice_pdf(
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
     ]))
-    due_label = "Balance Due (GBP):" if (paid > 0 or credited > 0) else "Amount Due (GBP):"
-    t_due = Table([[due_label, _money(amount_due)]], colWidths=[4.0 * cm, 4.0 * cm])
+    due_label = f"Balance Due ({cur}):" if (paid > 0 or credited > 0) else f"Amount Due ({cur}):"
+    t_due = Table([[due_label, money(amount_due)]], colWidths=[4.0 * cm, 4.0 * cm])
     t_due.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), SOFT),
         ("TEXTCOLOR", (0, 0), (0, 0), ACCENT),
@@ -331,8 +373,6 @@ def render_invoice_pdf(
     story.append(Spacer(1, 18))
 
     # ── Lines: Date | Operatives | Hours | Timings | Rate | Amount ───────────────
-    site_ids = list({ln.site_id for ln in lines if ln.site_id})
-    site_map = {s.id: s for s in db.query(Site).filter(Site.id.in_(site_ids)).all()} if site_ids else {}
     cell = ParagraphStyle("Cell", parent=styles["Normal"], fontSize=8.5, leading=10.5, textColor=DARK)
     cell_bold = ParagraphStyle("CellB", parent=cell, fontName="Helvetica-Bold")
     cell_muted = ParagraphStyle("CellMuted", parent=styles["Normal"], fontSize=7, leading=9, textColor=colors.HexColor("#71717a"))
@@ -354,8 +394,6 @@ def render_invoice_pdf(
         except Exception:
             pass
 
-    rows = _group_lines_by_day(lines, site_map)
-    multi_site = len({n for r in rows for n in r["site_names"]}) > 1
     data = [[
         hdr["date"],
         hdr["operatives"],
@@ -370,22 +408,26 @@ def render_invoice_pdf(
         detail = []
         if dated and desc and desc.lower() != DEFAULT_DESCRIPTION:
             detail.append(desc)
+        if row.get("service_detail") and row["service_detail"].lower() not in {desc.lower(), *(n.lower() for n in row["site_names"])}:
+            detail.append(row["service_detail"])
+        if row.get("staff_names"):
+            detail.append(", ".join(row["staff_names"]))
         if multi_site and row["site_names"]:
             detail.append(", ".join(row["site_names"]))
-        first = [Paragraph(_long_date(row["shift_date"]) if dated else (desc or row["label"] or "—"), cell if dated else cell_bold)]
+        first = [Paragraph(_esc(_long_date(row["shift_date"]) if dated else (desc or row["label"] or "")), cell if dated else cell_bold)]
         if detail:
-            first.append(Paragraph(" · ".join(detail), cell_muted))
+            first.append(Paragraph(_esc(" · ".join(detail)), cell_muted))
         hours = float(row["hours"] or 0)
         rate = row["rate"]
         ops = int(row["operatives"] or 0)
         timing = row.get("timing") or "—"
         data.append([
             first,
-            str(ops) if ops else "—",
-            timing,
-            _hours(hours) if hours else "—",
-            _money(float(rate)) if rate is not None else "—",
-            _money(row["amount"] or 0),
+            str(ops) if ops else "",
+            "" if timing == "—" else timing,
+            _hours(hours) if hours else "",
+            money(float(rate)) if rate else "",
+            money(row["amount"] or 0),
         ])
     if len(data) == 1:
         data.append([Paragraph("No line items", cell_muted), "", "", "", "", ""])
@@ -397,6 +439,11 @@ def render_invoice_pdf(
         drop.add(1)
     if not any((r.get("timing") or "—") != "—" for r in rows):
         drop.add(2)
+    # Hours and Rate too: a bill of fixed charges has neither.
+    if not any(float(r["hours"] or 0) for r in rows):
+        drop.add(3)
+    if not any(r["rate"] for r in rows):
+        drop.add(4)
     keep = [i for i in range(6) if i not in drop]
     data = [[row[i] for i in keep] for row in data]
     spare = sum(widths[i] for i in drop)
@@ -455,7 +502,10 @@ def render_invoice_pdf(
     else:
         notes_box = ""
 
-    sums = [["Subtotal:", _money(inv.subtotal or 0)], [f"VAT {inv.tax_rate or 0:g}%:", _money(inv.tax_amount or 0)]]
+    sums = [["Subtotal:", money(inv.subtotal or 0)]]
+    # No VAT charged: leave the VAT line off rather than print "VAT 0%: £0.00".
+    if float(inv.tax_amount or 0) or float(inv.tax_rate or 0):
+        sums.append([f"VAT {inv.tax_rate or 0:g}%:", money(inv.tax_amount or 0)])
     t_sums = Table(sums, colWidths=[4.0 * cm, 3.6 * cm])
     t_sums.setStyle(TableStyle([
         ("ALIGN", (1, 0), (1, -1), "RIGHT"),
@@ -467,7 +517,7 @@ def render_invoice_pdf(
         ("LEFTPADDING", (0, 0), (-1, -1), 0),
         ("RIGHTPADDING", (0, 0), (-1, -1), 0),
     ]))
-    t_total = Table([["TOTAL DUE (GBP):", _money(inv.total or 0)]], colWidths=[3.8 * cm, 3.8 * cm])
+    t_total = Table([[f"TOTAL DUE ({cur}):", money(inv.total or 0)]], colWidths=[3.8 * cm, 3.8 * cm])
     t_total.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), SOFT),
         ("TEXTCOLOR", (0, 0), (0, 0), ACCENT),
@@ -484,10 +534,10 @@ def render_invoice_pdf(
     if paid > 0 or credited > 0:
         extra = []
         if paid > 0:
-            extra.append(["Amount paid:", _money(paid)])
+            extra.append(["Amount paid:", money(paid)])
         if credited > 0:
-            extra.append(["Credits applied:", _money(credited)])
-        extra.append(["Balance due:", _money(balance)])
+            extra.append(["Credits applied:", money(credited)])
+        extra.append(["Balance due:", money(balance)])
         t_extra = Table(extra, colWidths=[4.0 * cm, 3.6 * cm])
         t_extra.setStyle(TableStyle([
             ("ALIGN", (1, 0), (1, -1), "RIGHT"),
@@ -529,10 +579,10 @@ def render_invoice_pdf(
         for cn in credits:
             cn_data.append(
                 [
-                    cn.credit_date.strftime("%d/%m/%Y") if cn.credit_date else "—",
+                    cn.credit_date.strftime("%d/%m/%Y") if cn.credit_date else "",
                     cn.number or f"CN-{cn.id}",
-                    (cn.reason or "—")[:40],
-                    _money(cn.total or 0),
+                    (cn.reason or "")[:40],
+                    money(cn.total or 0),
                 ]
             )
         t_cn = Table(cn_data, colWidths=[3 * cm, 3 * cm, 6 * cm, 3 * cm])

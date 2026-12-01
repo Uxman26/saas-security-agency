@@ -8,13 +8,13 @@ export type IndustryKey = 'security' | 'cleaning' | 'event' | 'temporary';
 export function IndustryPageClient({ industry }: { industry: IndustryKey }) {
   const t = useTranslations(`marketing.industries.${industry}`);
 
-  const disclaimer = industry === 'security' ? t('disclaimer') : undefined;
+  const disclaimer = industry === 'security' ? (t.raw('disclaimer') as string) : undefined;
 
   return (
     <IndustryPageTemplate
       eyebrow={t('eyebrow')}
-      title={t('title')}
-      paragraph={t('paragraph')}
+      title={t.raw('title') as string}
+      paragraph={t.raw('paragraph') as string}
       cta={t('cta')}
       disclaimer={disclaimer}
       problems={t.raw('problems') as { title: string; text: string }[]}

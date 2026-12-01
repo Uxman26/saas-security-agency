@@ -7,6 +7,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { isRtl } from '@/i18n/config';
 import { SiteJsonLd } from '@/components/marketing/site-json-ld';
 import { THEME_INIT_SCRIPT } from '@/lib/user-theme';
+import { displayFont } from '@/components/marketing/landing-fonts';
 
 const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' });
 
@@ -61,7 +62,7 @@ export default async function RootLayout({
   const dir = isRtl(locale) ? 'rtl' : 'ltr';
 
   return (
-    <html lang={locale} dir={dir} className={inter.variable} suppressHydrationWarning>
+    <html lang={locale} dir={dir} className={`${inter.variable} ${displayFont.variable}`} suppressHydrationWarning>
       <head>
         {/* Apply saved theme before first paint — prevents light flash on dark refresh. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />

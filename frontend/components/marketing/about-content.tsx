@@ -1,115 +1,134 @@
 'use client';
 
-import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { Marketing3DHero, Marketing3DShell } from '@/components/marketing/marketing-3d-shell';
-import { Eyebrow, MarketingCta } from '@/components/marketing/marketing-cta';
+import { Shield, Target, Users, Layers } from 'lucide-react';
 import { RichInline } from '@/components/marketing/marketing-rich-text';
-import { MagicCard } from '@/components/ui/magic-card';
-import { SpotlightCard } from '@/components/ui/spotlight-card';
-import { BorderBeam } from '@/components/ui/border-beam';
 import { BlurFade } from '@/components/ui/blur-fade';
-import { Shield, Target, Users } from 'lucide-react';
+import { FxCanvas } from '@/components/marketing/fx/fx-canvas';
+import { SitePage, THEME_FX } from '@/components/marketing/fx/site-page';
+import { FxButton, FxKicker, ScrambleStat, WordReveal } from '@/components/marketing/fx/motion';
 
+/** About — "violet core": glass-ring orb, scroll-lit manifesto, glass value cards. */
 export function AboutContent() {
   const t = useTranslations('marketing.about');
   const tc = useTranslations('marketing.cta');
+  const fx = useTranslations('marketing.fx.about');
+  const th = useTranslations('marketing.home');
+  const stats = th.raw('globeStats') as { value: string; label: string }[];
+
+  const values = [
+    { icon: Users, title: t('whoTitle'), text: t.raw('whoText') as string },
+    { icon: Target, title: t('missionTitle'), text: t.raw('missionText') as string },
+    { icon: Shield, title: t('securityTitle'), text: t.raw('securityText') as string },
+  ];
 
   return (
-    <Marketing3DShell active="about">
-      <div className="mx-auto w-full max-w-6xl space-y-12 px-4 py-12 md:py-16">
-        <Marketing3DHero eyebrow={<Eyebrow>{t('badge')}</Eyebrow>} title={t('title')}>
-          <p className="text-base leading-relaxed text-muted-foreground md:text-lg">
-            <RichInline text={t('hero')} />
-          </p>
-          <p className="text-base leading-relaxed text-muted-foreground md:text-lg">
-            <RichInline text={t('hero2')} />
-          </p>
-        </Marketing3DHero>
+    <SitePage theme="violet" active="about" overlayNav>
+      {/* Hero: the orb */}
+      <section className="relative isolate flex min-h-[100svh] flex-col overflow-hidden">
+        <FxCanvas kind="orb" palette={THEME_FX.violet} className="absolute inset-0 -z-10" />
+        <div
+          aria-hidden
+          className="absolute inset-0 -z-20"
+          style={{ background: 'radial-gradient(ellipse 55% 55% at 68% 48%, rgba(255,119,0,0.28), transparent 70%), #060605' }}
+        />
+        <div aria-hidden className="fx-hero-fade pointer-events-none absolute inset-0 -z-10" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-t from-background from-35% via-background/70 to-transparent lg:hidden" />
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <BlurFade delay={0.08} inView>
-            <MagicCard
-              className="h-full rounded-2xl"
-              gradientFrom="#F45100"
-              gradientTo="#FF6A1F"
-              gradientColor="rgba(224,78,0,0.1)"
-              gradientOpacity={0.55}
-            >
-              <div className="p-6 md:p-7">
-                <span className="mb-4 inline-flex size-11 items-center justify-center rounded-xl bg-primary/12 ring-1 ring-primary/20">
-                  <Users className="size-5 text-primary" />
-                </span>
-                <h2 className="text-xl font-bold tracking-tight">{t('whoTitle')}</h2>
-                <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:text-[15px]">
-                  <RichInline text={t('whoText')} />
-                </p>
+        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col justify-end px-6 pb-10 pt-32 md:px-10 lg:justify-center lg:pb-16">
+          <div className="max-w-2xl">
+            <BlurFade delay={0.05}>
+              <FxKicker>{fx('kicker')}</FxKicker>
+            </BlurFade>
+            <BlurFade delay={0.12}>
+              <h1 className="text-[clamp(2.6rem,6.4vw,5.6rem)]">{t('title')}</h1>
+            </BlurFade>
+            <BlurFade delay={0.2}>
+              <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
+                <RichInline text={t.raw('hero') as string} />
+              </p>
+            </BlurFade>
+            <BlurFade delay={0.28}>
+              <div className="mt-8 flex flex-wrap gap-3">
+                <FxButton href="/book-demo">{tc('bookDemo')}</FxButton>
+                <FxButton href="/platform" variant="ghost">
+                  {tc('explorePlatform')}
+                </FxButton>
               </div>
-            </MagicCard>
-          </BlurFade>
-
-          <BlurFade delay={0.12} inView>
-            <MagicCard
-              className="h-full rounded-2xl"
-              gradientFrom="#F45100"
-              gradientTo="#FF6A1F"
-              gradientColor="rgba(224,78,0,0.1)"
-              gradientOpacity={0.55}
-            >
-              <div className="p-6 md:p-7">
-                <span className="mb-4 inline-flex size-11 items-center justify-center rounded-xl bg-primary/12 ring-1 ring-primary/20">
-                  <Target className="size-5 text-primary" />
-                </span>
-                <h2 className="text-xl font-bold tracking-tight">{t('missionTitle')}</h2>
-                <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:text-[15px]">
-                  <RichInline text={t('missionText')} />
-                </p>
-              </div>
-            </MagicCard>
-          </BlurFade>
+            </BlurFade>
+          </div>
         </div>
 
-        <div className="grid gap-4 md:grid-cols-2">
-          <BlurFade delay={0.1} inView>
-            <SpotlightCard
-              className="h-full rounded-2xl border-border/70 bg-card/80 p-6 backdrop-blur-md md:p-7 dark:border-white/10 dark:bg-[#11161D]/80"
-              spotlightColor="rgba(224, 78, 0, 0.16)"
-            >
-              <h2 className="text-xl font-bold tracking-tight">{t('audienceTitle')}</h2>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:text-[15px]">
-                <RichInline text={t('audienceText')} />
-              </p>
-            </SpotlightCard>
-          </BlurFade>
+        {/* Glass strip across the base of the orb, like the reference's "about our team" cards. */}
+        <div className="mx-auto w-full max-w-7xl px-6 pb-10 md:px-10">
+          <div className="grid gap-3 md:grid-cols-3">
+            {values.map((v, i) => (
+              <BlurFade key={v.title} delay={0.3 + i * 0.08}>
+                <div className="fx-glass h-full rounded-2xl p-5">
+                  <v.icon className="mb-3 size-5 text-primary" />
+                  <p className="font-medium">{v.title}</p>
+                </div>
+              </BlurFade>
+            ))}
+          </div>
+        </div>
+      </section>
 
-          <BlurFade delay={0.14} inView>
-            <div className="relative h-full overflow-hidden rounded-2xl border border-primary/25 bg-primary/5 p-6 md:p-7 dark:bg-primary/10">
-              <BorderBeam size={90} duration={9} colorFrom="#F45100" colorTo="#FF6A1F" borderWidth={1} />
-              <span className="relative mb-4 inline-flex size-11 items-center justify-center rounded-xl bg-primary/15 ring-1 ring-primary/25">
-                <Shield className="size-5 text-primary" />
-              </span>
-              <h2 className="relative text-xl font-bold tracking-tight">{t('securityTitle')}</h2>
-              <p className="relative mt-3 text-sm leading-relaxed text-muted-foreground md:text-[15px]">
-                <RichInline text={t('securityText')} />
-              </p>
-            </div>
-          </BlurFade>
+      {/* Manifesto: words light up as you read. */}
+      <section className="mx-auto max-w-6xl px-6 py-24 md:px-10 md:py-36">
+        <FxKicker>{fx('manifestoLabel')}</FxKicker>
+        <WordReveal
+          text={`${t.raw('hero2') as string} ${t.raw('whoText') as string}`}
+          className="text-[clamp(1.6rem,3.6vw,3rem)] font-medium leading-[1.2] tracking-[-0.02em]"
+        />
+        <div className="mt-16 grid gap-10 border-t border-border pt-10 sm:grid-cols-3">
+          {stats.map((s) => (
+            <ScrambleStat key={s.label} value={s.value} label={s.label} />
+          ))}
+        </div>
+      </section>
+
+      {/* What we stand for */}
+      <section className="relative mx-auto max-w-7xl px-6 pb-24 md:px-10 md:pb-32">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-1/3 -z-10 h-96 blur-3xl"
+          style={{ background: 'radial-gradient(ellipse at center, rgba(255,119,0,0.18), transparent 70%)' }}
+        />
+        <FxKicker>{fx('cardsLabel')}</FxKicker>
+        <div className="grid gap-4 md:grid-cols-2">
+          {[
+            { icon: Target, title: t('missionTitle'), text: t.raw('missionText') as string },
+            { icon: Layers, title: t('audienceTitle'), text: t.raw('audienceText') as string },
+            { icon: Users, title: t('whoTitle'), text: t.raw('whoText') as string },
+            { icon: Shield, title: t('securityTitle'), text: t.raw('securityText') as string },
+          ].map((c, i) => (
+            <BlurFade key={c.title} delay={0.05 + i * 0.06} inView>
+              <article className="fx-glass group h-full rounded-3xl p-7 transition-transform duration-500 hover:-translate-y-1 md:p-9">
+                <span className="mb-6 inline-flex size-12 items-center justify-center rounded-2xl bg-primary/15 ring-1 ring-primary/30">
+                  <c.icon className="size-5 text-primary" />
+                </span>
+                <h2 className="text-2xl md:text-3xl">{c.title}</h2>
+                <p className="mt-4 leading-relaxed text-muted-foreground">
+                  <RichInline text={c.text} />
+                </p>
+              </article>
+            </BlurFade>
+          ))}
         </div>
 
-        <BlurFade delay={0.12} inView>
-          <div className="relative overflow-hidden rounded-3xl border border-border/70 bg-card/60 px-6 py-12 text-center backdrop-blur-md dark:border-white/10 dark:bg-[#11161D]/60">
-            <BorderBeam size={120} duration={11} colorFrom="#F45100" colorTo="#FF6A1F" borderWidth={1.5} />
-            <div className="relative">
-              <MarketingCta href="/book-demo">{t('cta')}</MarketingCta>
-              <p className="mt-4 text-sm text-muted-foreground">
-                <Link href="/pricing" className="font-medium text-primary hover:underline">
-                  {tc('viewPricing')}
-                </Link>
-              </p>
+        <BlurFade delay={0.1} inView>
+          <div className="fx-glass mt-16 flex flex-col items-start justify-between gap-6 rounded-3xl p-8 md:flex-row md:items-center md:p-12">
+            <h2 className="max-w-xl text-3xl md:text-4xl">{t('cta')}</h2>
+            <div className="flex flex-wrap gap-3">
+              <FxButton href="/book-demo">{tc('bookDemo')}</FxButton>
+              <FxButton href="/pricing" variant="ghost">
+                {tc('viewPricing')}
+              </FxButton>
             </div>
           </div>
         </BlurFade>
-      </div>
-    </Marketing3DShell>
+      </section>
+    </SitePage>
   );
 }

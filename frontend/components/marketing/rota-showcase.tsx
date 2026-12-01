@@ -30,7 +30,7 @@ export function RotaShowcase({
   caption,
 }: Props) {
   return (
-    <section className="relative overflow-hidden border-b border-border/50 bg-background py-16 md:py-24 dark:bg-[#0F172A]">
+    <section className="relative overflow-hidden border-b border-border/50 bg-background py-16 md:py-24 dark:bg-background">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0"
@@ -110,8 +110,8 @@ export function RotaShowcase({
                   className="absolute -inset-4 rounded-3xl bg-gradient-to-br from-foreground/10 via-transparent to-[#F45100]/15 blur-2xl"
                 />
 
-                <div className="relative overflow-hidden rounded-2xl border border-border bg-[#0F172A] shadow-2xl shadow-foreground/10 ring-1 ring-foreground/5 dark:border-white/10">
-                  <div className="flex items-center gap-2 border-b border-white/10 bg-[#11161D] px-4 py-2.5">
+                <div className="relative overflow-hidden rounded-2xl border border-border bg-[#0E0D0B] shadow-2xl shadow-foreground/10 ring-1 ring-foreground/5 dark:border-white/10">
+                  <div className="flex items-center gap-2 border-b border-white/10 bg-[#15130F] px-4 py-2.5">
                     <span className="size-2.5 rounded-full bg-red-400/80" />
                     <span className="size-2.5 rounded-full bg-amber-400/80" />
                     <span className="size-2.5 rounded-full bg-emerald-400/80" />

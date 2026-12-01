@@ -25,9 +25,13 @@ const pillChrome =
 const pillCluster =
   'inline-flex h-9 items-center gap-0.5 rounded-full border border-border/80 bg-muted/70 p-1 shadow-sm backdrop-blur-md dark:border-white/12 dark:bg-[#151A22]/90';
 
-type Props = { active?: 'home' | 'about' | 'pricing' | 'platform' | 'industries' | 'help' };
+type Props = {
+  active?: 'home' | 'about' | 'pricing' | 'platform' | 'industries' | 'help';
+  /** Float over a full-bleed hero (landing page) instead of taking space in the flow. */
+  overlay?: boolean;
+};
 
-export function MarketingNav({ active }: Props) {
+export function MarketingNav({ active, overlay = false }: Props) {
   const t = useTranslations('marketing.nav');
   const [open, setOpen] = useState(false);
   const [indOpen, setIndOpen] = useState(false);
@@ -46,7 +50,14 @@ export function MarketingNav({ active }: Props) {
   );
 
   return (
-    <nav className="sticky top-0 z-50 w-full border-b border-border/50 bg-background/95 backdrop-blur-md">
+    <nav
+      className={cn(
+        'top-0 z-50 w-full backdrop-blur-md',
+        overlay
+          ? 'fixed inset-x-0 border-b border-white/[0.06] bg-[#060605]/55 backdrop-blur-xl'
+          : 'sticky border-b border-border/50 bg-background/95'
+      )}
+    >
       <div className="container mx-auto flex h-[4.25rem] items-center justify-between gap-4 px-4 md:h-[5rem]">
         <MarketingBrand size="nav" />
         <div className="hidden items-center gap-6 text-sm lg:flex">

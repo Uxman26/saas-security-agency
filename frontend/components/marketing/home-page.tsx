@@ -9,19 +9,16 @@ import { MarketingCta } from '@/components/marketing/marketing-cta';
 import { MarketingFaqAccordion } from '@/components/marketing/marketing-faq-accordion';
 import { MarketingSection, SectionHeading } from '@/components/marketing/marketing-section';
 import { RichInline } from '@/components/marketing/marketing-rich-text';
-import { SecurityHero } from '@/components/marketing/security-hero';
+import { DroneFlightHero, type FlightCopy } from '@/components/marketing/drone/drone-flight-hero';
 import { SecurityFeatureGrid, type FeatureItem } from '@/components/marketing/security-feature-grid';
 import { RotaShowcase } from '@/components/marketing/rota-showcase';
 import { PatrolShowcase } from '@/components/marketing/patrol-showcase';
-import { VisionRobotSection } from '@/components/marketing/vision-robot-section';
-import { ModulesTimelineSection } from '@/components/marketing/modules-timeline-section';
 import { IndustriesBentoSection } from '@/components/marketing/industries-bento-section';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { TextAnimate } from '@/components/ui/text-animate';
 import { BorderBeam } from '@/components/ui/border-beam';
 import { Ripple } from '@/components/ui/ripple';
 import { FlickeringGrid } from '@/components/ui/flickering-grid';
-import type { TimelineModule } from '@/components/ui/modules-timeline';
 
 type Industry = { title: string; text: string; href: string; cta: string };
 type Faq = { q: string; a: string };
@@ -43,28 +40,20 @@ export function HomePage() {
   const industries = t.raw('industries') as Industry[];
   const steps = t.raw('steps') as Step[];
   const faqs = t.raw('faqs') as Faq[];
-  const timelineModules = t.raw('timelineModules') as TimelineModule[];
+  const flight = t.raw('flight') as FlightCopy;
 
   return (
-    <div className="min-h-screen bg-background">
-      <MarketingNav active="home" />
+    // Forced dark "noir" palette: the landing is a night-time drone feed, whatever the app theme.
+    <div className="dark landing-noir min-h-screen bg-background">
+      <MarketingNav active="home" overlay />
 
-      <SecurityHero
-        status={t('globeStatus')}
-        titleLead={t('globeTitleLead')}
-        titleAccent={t('globeTitleAccent')}
-        text={t('globeText')}
+      <DroneFlightHero
+        copy={flight}
         stats={t.raw('globeStats') as { value: string; label: string }[]}
-        primaryCta={tc('bookDemo')}
-        secondaryCta={tc('explorePlatform')}
-      />
-
-      <ModulesTimelineSection
-        eyebrow={t('timelineEyebrow')}
-        title={t('timelineTitle')}
-        intro={t('timelineIntro')}
-        learnMore={t('learnMore')}
-        modules={timelineModules}
+        primaryCta={{ label: tc('bookDemo'), href: '/book-demo' }}
+        secondaryCta={{ label: tc('explorePlatform'), href: '/platform' }}
+        finalCta={{ label: tc('bookDemo'), href: '/book-demo' }}
+        finalSecondaryCta={{ label: tc('viewPricing'), href: '/pricing' }}
       />
 
       <SecurityFeatureGrid
@@ -73,12 +62,6 @@ export function HomePage() {
         intro={t('spotlightIntro')}
         features={features}
         learnMore={t('learnMore')}
-      />
-
-      <VisionRobotSection
-        eyebrow={t('visionEyebrow')}
-        quote={t('visionQuote')}
-        attribution={t('visionAttribution')}
       />
 
       <RotaShowcase
@@ -156,8 +139,8 @@ export function HomePage() {
       </MarketingSection>
 
       <IndustriesBentoSection
-        title={t('industriesTitle')}
-        intro={t('industriesIntro')}
+        title={t.raw('industriesTitle') as string}
+        intro={t.raw('industriesIntro') as string}
         industries={industries}
       />
 
@@ -166,7 +149,7 @@ export function HomePage() {
           <BlurFade delay={0.05} inView>
             <SectionHeading
               title={t('pricingTitle')}
-              subtitle={<RichInline text={t('pricingText')} />}
+              subtitle={<RichInline text={t.raw('pricingText') as string} />}
               align="center"
             />
           </BlurFade>

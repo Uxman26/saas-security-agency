@@ -1,138 +1,117 @@
 'use client';
 
-import { useMemo } from 'react';
 import { useTranslations } from 'next-intl';
-import { MarketingNav } from '@/components/marketing/marketing-nav';
-import { MarketingFooter } from '@/components/marketing/marketing-footer';
-import { Eyebrow, MarketingCta } from '@/components/marketing/marketing-cta';
-import { MarketingSection, SectionHeading } from '@/components/marketing/marketing-section';
-import { RichInline } from '@/components/marketing/marketing-rich-text';
-import SkewCards, { type SkewCardItem } from '@/components/ui/gradient-card-showcase';
-import { BlurFade } from '@/components/ui/blur-fade';
 import {
-  Users,
-  MapPin,
+  BarChart3,
   Calendar,
   FileText,
+  MapPin,
   PoundSterling,
-  Wallet,
   Receipt,
-  BarChart3,
+  Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
+import { RichInline } from '@/components/marketing/marketing-rich-text';
+import { BlurFade } from '@/components/ui/blur-fade';
+import { FxCanvas } from '@/components/marketing/fx/fx-canvas';
+import { SitePage, THEME_FX } from '@/components/marketing/fx/site-page';
+import { FxButton, FxKicker, ScrambleStat, ScrambleText, plain } from '@/components/marketing/fx/motion';
 
-const SECTION_ICONS: LucideIcon[] = [
-  Users,
-  MapPin,
-  Calendar,
-  FileText,
-  PoundSterling,
-  Wallet,
-  Receipt,
-  BarChart3,
-];
+const SECTION_ICONS: LucideIcon[] = [Users, MapPin, Calendar, FileText, PoundSterling, Wallet, Receipt, BarChart3];
 
-/** ControlOps orange-family gradients for the 3D skew showcase. */
-const GRADIENTS: Array<{ from: string; to: string }> = [
-  { from: '#F45100', to: '#FF6A1F' },
-  { from: '#FF6A1F', to: '#ffbc00' },
-  { from: '#F45100', to: '#c2410c' },
-  { from: '#f97316', to: '#F45100' },
-  { from: '#ffbc00', to: '#F45100' },
-  { from: '#ea580c', to: '#FF6A1F' },
-  { from: '#F45100', to: '#fb923c' },
-  { from: '#c2410c', to: '#ffbc00' },
-];
-
+/** Platform — "Halcyon": light tunnel hero, decoding type, editorial module index. */
 export function PlatformContent() {
   const t = useTranslations('marketing.platform');
   const tc = useTranslations('marketing.cta');
+  const fx = useTranslations('marketing.fx.platform');
   const sections = t.raw('sections') as { id: string; title: string; text: string }[];
 
-  const cards: SkewCardItem[] = useMemo(
-    () =>
-      sections.map((s, i) => {
-        const g = GRADIENTS[i % GRADIENTS.length];
-        return {
-          id: s.id,
-          title: s.title,
-          desc: s.text,
-          href: '/book-demo',
-          cta: 'Book a demo',
-          icon: SECTION_ICONS[i],
-          gradientFrom: g.from,
-          gradientTo: g.to,
-        };
-      }),
-    [sections]
-  );
-
   return (
-    <div className="min-h-screen bg-background">
-      <MarketingNav active="platform" />
-      <MarketingSection variant="hero" className="py-16 md:py-24">
-        <div className="container mx-auto px-4 max-w-4xl">
-          <BlurFade delay={0.05}>
-            <Eyebrow>{t('badge')}</Eyebrow>
-          </BlurFade>
-          <BlurFade delay={0.12}>
-            <h1 className="text-3xl md:text-5xl font-bold tracking-tight">{t('title')}</h1>
-          </BlurFade>
-          <BlurFade delay={0.2}>
-            <p className="mt-6 text-lg text-muted-foreground leading-relaxed">
-              <RichInline text={t('intro')} />
-            </p>
-          </BlurFade>
-          <BlurFade delay={0.28}>
-            <div className="mt-8 flex flex-wrap gap-4">
-              <MarketingCta href="/book-demo">{tc('bookDemo')}</MarketingCta>
-              <MarketingCta href="/pricing" variant="outline">
-                {tc('viewPricing')}
-              </MarketingCta>
-            </div>
-          </BlurFade>
-        </div>
-      </MarketingSection>
-
-      {/* 3D product capability showcase */}
-      <section className="relative overflow-hidden border-b border-border/50 bg-muted/40 py-16 md:py-24 dark:bg-[#0F172A]">
+    <SitePage theme="halcyon" active="platform" overlayNav>
+      <section className="relative isolate flex min-h-[100svh] items-end overflow-hidden">
+        <div aria-hidden className="absolute inset-0 -z-20 bg-[#060605]" />
+        <FxCanvas kind="tunnel" palette={THEME_FX.halcyon} fov={70} className="absolute inset-0 -z-10" />
         <div
-          className="pointer-events-none absolute inset-0 opacity-50 dark:opacity-70"
           aria-hidden
-          style={{
-            background:
-              'radial-gradient(ellipse 60% 50% at 15% 20%, color-mix(in oklab, #F45100 22%, transparent), transparent 55%), radial-gradient(ellipse 50% 45% at 85% 75%, color-mix(in oklab, #FF6A1F 14%, transparent), transparent 50%)',
-          }}
+          className="pointer-events-none absolute inset-0 -z-10"
+          style={{ background: 'linear-gradient(to top, #060605 4%, rgba(6,6,5,0.6) 45%, transparent 80%), linear-gradient(90deg, rgba(6,6,5,0.75), transparent 60%)' }}
         />
-        <div className="container relative z-10 mx-auto px-4">
+        <div className="mx-auto w-full max-w-7xl px-6 pb-16 pt-32 md:px-10 md:pb-24">
           <BlurFade delay={0.05}>
-            <div className="mx-auto mb-10 max-w-2xl text-center md:mb-14">
-              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#F45100] dark:text-[#FF6A1F]">
-                Product showcase
-              </p>
-              <h2 className="mt-3 text-2xl font-bold tracking-tight text-foreground md:text-4xl dark:text-white">
-                Capabilities that run every shift
-              </h2>
-              <p className="mt-3 text-sm text-muted-foreground md:text-base dark:text-white/65">
-                Hover a card to unskew the panel — workforce, sites, rotas, records, rates, payroll and billing in one animated view.
-              </p>
+            <FxKicker>{fx('kicker')}</FxKicker>
+          </BlurFade>
+          <ScrambleText
+            as="h1"
+            text={t('title')}
+            duration={1400}
+            className="block max-w-5xl text-[clamp(2rem,5.4vw,4.8rem)] text-foreground"
+          />
+          <BlurFade delay={0.3}>
+            <p className="mt-6 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+              <RichInline text={t.raw('intro') as string} />
+            </p>
+            <div className="mt-8 flex flex-wrap gap-3">
+              <FxButton href="/book-demo">{tc('bookDemo')}</FxButton>
+              <FxButton href="/pricing" variant="ghost">
+                {tc('viewPricing')}
+              </FxButton>
             </div>
           </BlurFade>
-          <SkewCards cards={cards} />
         </div>
       </section>
 
-      <MarketingSection variant="cta" border={false}>
-        <div className="container mx-auto px-4 text-center max-w-2xl">
-          <SectionHeading
-            title={t('finalTitle')}
-            subtitle={<RichInline text={t('finalText')} />}
-            align="center"
-          />
-          <MarketingCta href="/book-demo">{tc('bookDemo')}</MarketingCta>
+      {/* Module index: "Four disciplines. One studio." */}
+      <section className="mx-auto max-w-7xl px-6 py-24 md:px-10 md:py-32">
+        <FxKicker>{fx('indexLabel')}</FxKicker>
+        <h2 className="mb-14 max-w-3xl text-[clamp(1.8rem,3.8vw,3.2rem)]">{fx('indexTitle')}</h2>
+        <ol>
+          {sections.map((s, i) => {
+            const Icon = SECTION_ICONS[i] ?? Users;
+            return (
+              <li key={s.id} id={s.id} className="fx-row group scroll-mt-28">
+                <BlurFade delay={0.03 * i} inView>
+                  <div className="grid gap-4 py-8 md:grid-cols-[5rem_minmax(0,1.1fr)_minmax(0,1fr)] md:items-baseline md:gap-8 md:py-10">
+                    <span className="font-mono text-sm tabular-nums text-primary">{String(i + 1).padStart(2, '0')}</span>
+                    <h3 className="flex items-center gap-4 font-display text-xl uppercase tracking-wide transition-colors duration-300 group-hover:text-primary md:text-3xl rtl:font-sans rtl:normal-case">
+                      <Icon className="size-5 shrink-0 text-primary/70 md:size-6" />
+                      {s.title}
+                    </h3>
+                    <p className="leading-relaxed text-muted-foreground transition-colors duration-300 group-hover:text-foreground">
+                      <RichInline text={s.text} />
+                    </p>
+                  </div>
+                </BlurFade>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
+
+      {/* "Small team. Big worlds." */}
+      <section className="relative overflow-hidden border-y border-border">
+        <div
+          aria-hidden
+          className="absolute inset-0 -z-10"
+          style={{ background: 'radial-gradient(ellipse 60% 80% at 50% 120%, rgba(255,119,0,0.16), transparent 70%)' }}
+        />
+        <div className="mx-auto grid max-w-7xl gap-12 px-6 py-20 md:grid-cols-[1.1fr_2fr] md:px-10 md:py-28">
+          <h2 className="text-[clamp(1.7rem,3.2vw,2.8rem)]">{fx('statsTitle')}</h2>
+          <div className="grid gap-10 sm:grid-cols-3">
+            <ScrambleStat value={String(sections.length).padStart(2, '0')} label={fx('statModules')} />
+            <ScrambleStat value="01" label={fx('statSource')} />
+            <ScrambleStat value="24/7" label={fx('statCoverage')} />
+          </div>
         </div>
-      </MarketingSection>
-      <MarketingFooter />
-    </div>
+      </section>
+
+      <section className="mx-auto max-w-4xl px-6 py-24 text-center md:py-32">
+        <ScrambleText as="h2" text={t('finalTitle')} className="block text-[clamp(1.8rem,4vw,3.4rem)]" />
+        <p className="mx-auto mt-6 max-w-xl text-lg text-muted-foreground">{plain(t.raw('finalText') as string)}</p>
+        <div className="mt-9 flex justify-center">
+          <FxButton href="/book-demo">{tc('bookDemo')}</FxButton>
+        </div>
+      </section>
+    </SitePage>
   );
 }

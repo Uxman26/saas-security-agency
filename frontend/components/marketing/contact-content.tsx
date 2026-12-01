@@ -2,44 +2,100 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { MarketingNav } from '@/components/marketing/marketing-nav';
-import { MarketingFooter } from '@/components/marketing/marketing-footer';
-import { Eyebrow, MarketingCta } from '@/components/marketing/marketing-cta';
-import { MarketingSection } from '@/components/marketing/marketing-section';
+import { ArrowUpRight, CalendarCheck, LifeBuoy, LogIn, Mail } from 'lucide-react';
 import { RichInline } from '@/components/marketing/marketing-rich-text';
-import { Mail } from 'lucide-react';
+import { BlurFade } from '@/components/ui/blur-fade';
+import { FxCanvas } from '@/components/marketing/fx/fx-canvas';
+import { SitePage, THEME_FX } from '@/components/marketing/fx/site-page';
+import { FxKicker } from '@/components/marketing/fx/motion';
 
+const EMAIL = 'info@controlops.co.uk';
+
+/** Contact — "signal": wave field, giant type, three routes in. */
 export function ContactContent() {
   const t = useTranslations('marketing.contact');
   const tc = useTranslations('marketing.cta');
   const tn = useTranslations('marketing.nav');
+  const fx = useTranslations('marketing.fx.contact');
+
+  const routes = [
+    { href: '/book-demo', icon: CalendarCheck, title: tc('bookDemo'), text: fx('demoText'), primary: true },
+    { href: '/login', icon: LogIn, title: t('signIn'), text: fx('signInText') },
+    { href: '/help', icon: LifeBuoy, title: fx('helpTitle'), text: fx('helpText') },
+  ];
 
   return (
-    <div className="min-h-screen bg-background">
-      <MarketingNav />
-      <MarketingSection variant="hero" border={false} className="py-16 md:py-24">
-        <div className="container mx-auto px-4 max-w-2xl text-center">
-          <div className="mx-auto mb-6 flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <Mail className="size-8" />
+    <SitePage theme="signal" overlayNav>
+      <section className="relative isolate overflow-hidden">
+        <div aria-hidden className="absolute inset-0 -z-20 bg-[#060605]" />
+        <FxCanvas kind="wave" palette={THEME_FX.signal} className="absolute inset-0 -z-10" />
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 -z-10"
+          style={{ background: 'linear-gradient(to bottom, rgba(6,6,5,0.1), rgba(6,6,5,0.5) 50%, #060605 92%)' }}
+        />
+        <div className="mx-auto max-w-7xl px-6 pb-20 pt-36 md:px-10 md:pb-28 md:pt-44">
+          <BlurFade delay={0.05}>
+            <FxKicker>{t('badge')}</FxKicker>
+          </BlurFade>
+          <BlurFade delay={0.12}>
+            <h1 className="max-w-5xl text-[clamp(2.2rem,6vw,5.4rem)]">{t('title')}</h1>
+          </BlurFade>
+          <BlurFade delay={0.2}>
+            <p className="mt-7 max-w-2xl text-lg leading-relaxed text-muted-foreground">
+              <RichInline text={t.raw('intro') as string} />
+            </p>
+          </BlurFade>
+
+          <BlurFade delay={0.28}>
+            <a
+              href={`mailto:${EMAIL}`}
+              className="group mt-12 inline-flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border pb-4 transition-colors hover:border-primary"
+            >
+              <span className="inline-flex items-center gap-2 font-mono text-xs uppercase tracking-[0.24em] text-primary">
+                <Mail className="size-4" />
+                {fx('emailLabel')}
+              </span>
+              <span className="text-[clamp(1.4rem,3.6vw,2.8rem)] font-medium tracking-tight transition-colors group-hover:text-primary">
+                {EMAIL}
+              </span>
+            </a>
+          </BlurFade>
+
+          <div className="mt-16 grid gap-4 md:grid-cols-3">
+            {routes.map((r, i) => (
+              <BlurFade key={r.href} delay={0.32 + i * 0.07}>
+                <Link
+                  href={r.href}
+                  className={
+                    r.primary
+                      ? 'group flex h-full flex-col rounded-3xl bg-primary p-7 text-primary-foreground transition-transform duration-500 hover:-translate-y-1'
+                      : 'fx-glass group flex h-full flex-col rounded-3xl p-7 transition-transform duration-500 hover:-translate-y-1'
+                  }
+                >
+                  <div className="mb-10 flex items-center justify-between">
+                    <r.icon className={r.primary ? 'size-6' : 'size-6 text-primary'} />
+                    <ArrowUpRight className="size-5 transition-transform duration-500 group-hover:rotate-45 rtl:-scale-x-100" />
+                  </div>
+                  <p className="text-xl font-semibold">{r.title}</p>
+                  <p className={r.primary ? 'mt-2 text-sm opacity-80' : 'mt-2 text-sm text-muted-foreground'}>{r.text}</p>
+                </Link>
+              </BlurFade>
+            ))}
           </div>
-          <Eyebrow>{t('badge')}</Eyebrow>
-          <h1 className="text-3xl md:text-4xl font-bold">{t('title')}</h1>
-          <p className="mt-4 text-lg text-muted-foreground leading-relaxed">
-            <RichInline text={t('intro')} />
-          </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-4">
-            <MarketingCta href="/book-demo">{tc('bookDemo')}</MarketingCta>
-            <MarketingCta href="/login" variant="outline">{t('signIn')}</MarketingCta>
-          </div>
-          <p className="mt-8 text-sm text-muted-foreground">
+
+          <p className="mt-12 text-sm text-muted-foreground">
             {t('newPrefix')}{' '}
-            <Link href="/pricing" className="text-primary font-medium hover:underline">{tc('viewPricing')}</Link>
+            <Link href="/pricing" className="font-medium text-primary hover:underline">
+              {tc('viewPricing')}
+            </Link>
             {' · '}
-            <Link href="/help" className="text-primary font-medium hover:underline">{tn('help')}</Link>
+            <Link href="/help" className="font-medium text-primary hover:underline">
+              {tn('help')}
+            </Link>
           </p>
         </div>
-      </MarketingSection>
-      <MarketingFooter />
-    </div>
+      </section>
+    </SitePage>
   );
 }

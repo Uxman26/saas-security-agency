@@ -75,7 +75,7 @@ export function MarketingFooter() {
       className={cn(
         'relative overflow-hidden border-t border-border/60',
         'bg-[#F7F6F4] text-foreground',
-        'dark:border-transparent dark:bg-[#0F172A] dark:text-white'
+        'dark:border-transparent dark:bg-background dark:text-white'
       )}
     >
       <div

@@ -19,7 +19,7 @@ const ICONS = [QrCode, ScanLine, MapPinned, ClipboardCheck];
 
 export function PatrolShowcase({ eyebrow, title, text, items, cta }: Props) {
   return (
-    <section className="relative overflow-hidden border-b border-border/50 bg-background py-16 md:py-24 dark:bg-[#0F172A]">
+    <section className="relative overflow-hidden border-b border-border/50 bg-background py-16 md:py-24 dark:bg-background">
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 opacity-60"

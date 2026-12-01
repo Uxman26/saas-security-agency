@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { MarketingNav } from '@/components/marketing/marketing-nav';
-import { MarketingFooter } from '@/components/marketing/marketing-footer';
+import { SitePage } from '@/components/marketing/fx/site-page';
+import { LegalHeader } from '@/components/marketing/legal-header';
 
 type LegalKey = 'privacy' | 'terms' | 'cookies' | 'dpa' | 'accessibility' | 'security';
 
@@ -12,20 +12,16 @@ export function LegalPageClient({ page }: { page: LegalKey }) {
   const tf = useTranslations('marketing.legal');
 
   return (
-    <div className="min-h-screen bg-background">
-      <MarketingNav />
-      <article className="legal-prose container mx-auto px-4 py-12 md:py-16 max-w-3xl">
-        <header className="not-prose mb-10 border-b border-border pb-6">
-          <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-foreground">{t('title')}</h1>
-        </header>
+    <SitePage theme="graphite">
+      <LegalHeader title={t('title')} />
+      <article className="legal-prose mx-auto max-w-3xl px-6 py-12 md:px-10 md:pb-24">
         <p>{t('body')}</p>
-        <p className="not-prose mt-12 border-t border-border pt-6 text-sm text-muted-foreground">
+        <p className="not-prose mt-16 border-t border-border pt-6 text-sm text-muted-foreground">
           {tf('footerPrefix')}{' '}
           <Link href="/book-demo" className="text-primary hover:underline">{tf('footerLink')}</Link>{' '}
           {tf('footerSuffix')}
         </p>
       </article>
-      <MarketingFooter />
-    </div>
+    </SitePage>
   );
 }

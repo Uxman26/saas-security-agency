@@ -2,7 +2,6 @@
 
 import { createContext, useContext, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useTheme } from 'next-themes';
 import { MarketingNav } from '@/components/marketing/marketing-nav';
 import { MarketingFooter } from '@/components/marketing/marketing-footer';
 import {
@@ -17,7 +16,8 @@ import { MagicCard } from '@/components/ui/magic-card';
 import { SpotlightCard } from '@/components/ui/spotlight-card';
 import { BorderBeam } from '@/components/ui/border-beam';
 import { BlurFade } from '@/components/ui/blur-fade';
-import { FlickeringGrid } from '@/components/ui/flickering-grid';
+import { FxCanvas } from '@/components/marketing/fx/fx-canvas';
+import { THEME_FX } from '@/components/marketing/fx/site-page';
 import { cn } from '@/lib/utils';
 import {
   ArrowRight,
@@ -68,50 +68,42 @@ const ARTICLE_ICON: Record<string, React.ComponentType<{ className?: string }>> 
   'contact-support': Headphones,
 };
 
-/** Help Centre shell — 21st.dev 3D atmosphere (FlickeringGrid + BorderBeam + MagicCard). */
+/** Help Centre shell — "aurora" theme: wave-field backdrop, glass hero, indigo accents. */
 export function HelpShell({ children, activeSlug }: Props) {
   const [query, setQuery] = useState('');
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme !== 'light';
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-background">
-      {/* Ambient field */}
+    <div className="dark site-theme theme-aurora relative flex min-h-screen flex-col overflow-x-hidden">
+      {/* Aurora field */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 -z-10"
         style={{
-          background: isDark
-            ? 'radial-gradient(ellipse 70% 45% at 50% -5%, rgba(224,78,0,0.16), transparent 55%), radial-gradient(ellipse 40% 30% at 90% 40%, rgba(253,128,24,0.06), transparent 50%), #0F172A'
-            : 'radial-gradient(ellipse 70% 45% at 50% -5%, rgba(224,78,0,0.08), transparent 55%), radial-gradient(ellipse 40% 30% at 90% 40%, rgba(253,128,24,0.04), transparent 50%)',
+          background:
+            'radial-gradient(ellipse 70% 45% at 50% -5%, rgba(255,119,0,0.22), transparent 60%), radial-gradient(ellipse 40% 30% at 90% 35%, rgba(255,176,0,0.1), transparent 55%), #060605',
         }}
       />
-      <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[520px] overflow-hidden opacity-60 dark:opacity-40">
-        <FlickeringGrid
-          className="absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,white,transparent_75%)]"
-          squareSize={3}
-          gridGap={5}
-          color={isDark ? 'rgb(253, 128, 24)' : 'rgb(224, 78, 0)'}
-          maxOpacity={0.22}
-          flickerChance={0.18}
-        />
-      </div>
+      <FxCanvas
+        kind="wave"
+        palette={THEME_FX.aurora}
+        className="absolute inset-x-0 top-0 -z-10 h-[620px] [mask-image:linear-gradient(to_bottom,black_40%,transparent)]"
+      />
 
       <MarketingNav active="help" />
 
       <div className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-10 md:py-14">
         {/* Hero */}
         <BlurFade delay={0.04} inView>
-          <div className="relative mb-10 overflow-hidden rounded-3xl border border-border/70 bg-card/70 p-6 shadow-sm backdrop-blur-md md:p-10 dark:border-white/10 dark:bg-[#11161D]/75">
+          <div className="relative mb-10 overflow-hidden rounded-3xl fx-glass p-6 md:p-10">
             <div
               aria-hidden
               className="pointer-events-none absolute inset-0"
               style={{
                 background:
-                  'radial-gradient(ellipse 60% 80% at 0% 0%, rgba(224,78,0,0.14), transparent 55%), radial-gradient(ellipse 40% 50% at 100% 100%, oklch(0.55 0.12 66 / 0.08), transparent 50%)',
+                  'radial-gradient(ellipse 60% 80% at 0% 0%, rgba(255,119,0,0.14), transparent 55%), radial-gradient(ellipse 40% 50% at 100% 100%, rgba(255,176,0,0.1), transparent 50%)',
               }}
             />
-            <BorderBeam size={140} duration={12} colorFrom="#F45100" colorTo="#FF6A1F" borderWidth={1.5} />
+            <BorderBeam size={140} duration={12} colorFrom="#FF7700" colorTo="#FFB000" borderWidth={1.5} />
 
             <div className="relative max-w-2xl">
               <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-primary">
@@ -137,9 +129,9 @@ export function HelpShell({ children, activeSlug }: Props) {
                 <MagicCard
                   className="rounded-2xl"
                   gradientSize={240}
-                  gradientFrom="#F45100"
-                  gradientTo="#FF6A1F"
-                  gradientColor="rgba(224,78,0,0.1)"
+                  gradientFrom="#FF7700"
+                  gradientTo="#FFB000"
+                  gradientColor="rgba(255,119,0,0.1)"
                   gradientOpacity={0.55}
                 >
                   <div className="relative">
@@ -193,8 +185,8 @@ function HelpSidebar({ activeSlug }: { activeSlug?: string }) {
     <aside className="space-y-5 lg:sticky lg:top-24 lg:self-start">
       <BlurFade delay={0.08} inView>
         <SpotlightCard
-          className="rounded-2xl border-border/70 bg-card/80 p-4 backdrop-blur-md dark:border-white/10 dark:bg-[#11161D]/80"
-          spotlightColor="rgba(224, 78, 0, 0.16)"
+          className="rounded-2xl border-border/70 bg-card/80 p-4 backdrop-blur-md dark:bg-card/70"
+          spotlightColor="rgba(255,119,0,0.16)"
           size={280}
         >
           <nav aria-label="Help topics" className="relative space-y-5">
@@ -245,7 +237,7 @@ function HelpSidebar({ activeSlug }: { activeSlug?: string }) {
 
       <BlurFade delay={0.12} inView>
         <div className="relative overflow-hidden rounded-2xl border border-primary/25 bg-primary/5 p-5 dark:bg-primary/10">
-          <BorderBeam size={80} duration={8} colorFrom="#F45100" colorTo="#FF6A1F" borderWidth={1} />
+          <BorderBeam size={80} duration={8} colorFrom="#FF7700" colorTo="#FFB000" borderWidth={1} />
           <p className="relative font-semibold text-foreground">Need a walkthrough?</p>
           <p className="relative mt-1.5 text-xs leading-relaxed text-muted-foreground">
             Book a demo and we will contact you using the work email you provide.
@@ -283,9 +275,9 @@ export function HelpHubGrid() {
       <BlurFade delay={0.1} inView>
         <MagicCard
           className="rounded-2xl"
-          gradientFrom="#F45100"
-          gradientTo="#FF6A1F"
-          gradientColor="rgba(224,78,0,0.08)"
+          gradientFrom="#FF7700"
+          gradientTo="#FFB000"
+          gradientColor="rgba(255,119,0,0.08)"
         >
           <div className="p-10 text-center">
             <CircleHelp className="mx-auto size-10 text-primary/70" />
@@ -344,9 +336,9 @@ function HelpArticleCard({ article, delay = 0 }: { article: HelpArticle; delay?:
         <MagicCard
           className="h-full rounded-2xl"
           gradientSize={220}
-          gradientFrom="#F45100"
-          gradientTo="#FF6A1F"
-          gradientColor="rgba(224,78,0,0.1)"
+          gradientFrom="#FF7700"
+          gradientTo="#FFB000"
+          gradientColor="rgba(255,119,0,0.1)"
           gradientOpacity={0.55}
         >
           <div className="relative flex h-full flex-col p-5 transition-transform duration-200 group-hover:-translate-y-0.5">

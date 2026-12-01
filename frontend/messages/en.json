@@ -455,6 +455,60 @@
     "adminTeam": "Team & roles"
   },
   "marketing": {
+    "fx": {
+      "scroll": "Scroll",
+      "about": {
+        "kicker": "About ControlOps",
+        "manifestoLabel": "Why we exist",
+        "statsLabel": "At a glance",
+        "cardsLabel": "What we stand for"
+      },
+      "platform": {
+        "kicker": "Light · Motion · Control",
+        "indexLabel": "The platform",
+        "indexTitle": "Every module. One source of truth.",
+        "statsTitle": "Small team. Whole operation.",
+        "statModules": "Connected modules",
+        "statSource": "Shared source of shift data",
+        "statCoverage": "Shift coverage in view"
+      },
+      "industries": {
+        "indexLabel": "Industries we serve",
+        "bandKicker": "Not on the list?"
+      },
+      "industry": {
+        "problems": "The problem",
+        "capabilities": "The platform",
+        "workflow": "The workflow",
+        "faqs": "Questions"
+      },
+      "pricing": {
+        "bandKicker": "Not sure which plan?",
+        "bandTitle": "One platform. One standard."
+      },
+      "demo": {
+        "stepsTitle": "What happens next",
+        "steps": [
+          "Tell us how your workforce, sites and shifts run today.",
+          "We tailor the walkthrough to your operation — no generic deck.",
+          "See your own workflows live and ask anything."
+        ],
+        "formTitle": "Request your demo"
+      },
+      "contact": {
+        "emailLabel": "Email us",
+        "demoText": "A tailored walkthrough built around your sites, rotas and billing.",
+        "signInText": "Already a customer? Go straight to your control room.",
+        "helpTitle": "Help centre",
+        "helpText": "Guides for rotas, patrols, payroll, invoicing and more."
+      },
+      "legal": {
+        "kicker": "Legal"
+      },
+      "help": {
+        "kicker": "Help centre"
+      }
+    },
     "nav": {
       "product": "Product",
       "industries": "Industries",
@@ -601,6 +655,69 @@
       "cta": "See whether ControlOps fits your operation"
     },
     "home": {
+      "flight": {
+        "trust": "Built for security & facilities teams",
+        "scroll": "Scroll to fly",
+        "rec": "REC",
+        "live": "LIVE",
+        "unit": "CTRL-OPS · DRONE 02",
+        "lockGuard": "GUARD · ON PATROL",
+        "lockSite": "SITE · 4 CHECKPOINTS",
+        "lockIncident": "ALERT",
+        "lockHq": "CONTROL ROOM",
+        "guardTitle": "Guard ID · Verified",
+        "guardName": "Officer J. Mensah",
+        "guardMeta": "Booked on 18:02 · Night shift",
+        "guardBadge": "SIA LICENCE · VALID",
+        "alertTitle": "Site alert · North Gate",
+        "alertText": "Missed checkpoint — supervisor notified",
+        "nav": [
+          "Overview",
+          "Sites",
+          "Guards",
+          "Patrols",
+          "Incidents",
+          "Billing"
+        ],
+        "chapters": [
+          {
+            "kicker": "00 — Overview",
+            "title": "Eyes on",
+            "accent": "every shift",
+            "text": "The operations platform for security and facilities teams. Guards, sites, rotas, patrols, incidents and invoices — run from one control room."
+          },
+          {
+            "kicker": "01 — Sites",
+            "title": "Every site,",
+            "accent": "mapped.",
+            "text": "Client locations, contacts and default rates in one place. Know who is covering which site, on every shift."
+          },
+          {
+            "kicker": "02 — Guards",
+            "title": "Know who's",
+            "accent": "on the ground.",
+            "text": "Guard profiles, SIA licences and right-to-work with expiry alerts — plus book-on, book-off and lateness as it happens."
+          },
+          {
+            "kicker": "03 — Patrols",
+            "title": "Proof,",
+            "accent": "not promises.",
+            "text": "QR checkpoints with GPS validation. Every scan logged, every missed checkpoint flagged, every patrol reportable."
+          },
+          {
+            "kicker": "04 — Incidents",
+            "title": "Exceptions",
+            "accent": "surface first.",
+            "text": "Incidents, lone-worker check-ins and attendance gaps reach the control room with times, locations and photos."
+          },
+          {
+            "kicker": "05 — Payroll & billing",
+            "title": "From shift",
+            "accent": "to invoice.",
+            "text": "Published rota shifts become payroll-ready hours and client invoices from the same data. No spreadsheet rework."
+          }
+        ]
+      },
       "securityBadge": "Security workforce operations",
       "securityHeroTitle": "Command your guards, sites and shifts.",
       "securityHeroText": "ControlOps is the operations platform for security companies — SIA-ready guard records, multi-site coverage, live rotas, barcode patrol, incidents, payroll and client billing in one system.",

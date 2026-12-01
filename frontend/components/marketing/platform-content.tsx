@@ -15,7 +15,7 @@ import {
 import { RichInline } from '@/components/marketing/marketing-rich-text';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { FxCanvas } from '@/components/marketing/fx/fx-canvas';
-import { SitePage, THEME_FX } from '@/components/marketing/fx/site-page';
+import { SITE_DARK, SitePage, THEME_FX } from '@/components/marketing/fx/site-page';
 import { FxButton, FxKicker, ScrambleStat, ScrambleText, plain } from '@/components/marketing/fx/motion';
 
 const SECTION_ICONS: LucideIcon[] = [Users, MapPin, Calendar, FileText, PoundSterling, Wallet, Receipt, BarChart3];
@@ -29,7 +29,7 @@ export function PlatformContent() {
 
   return (
     <SitePage theme="halcyon" active="platform" overlayNav>
-      <section className="relative isolate flex min-h-[100svh] items-end overflow-hidden">
+      <section className={`${SITE_DARK} relative isolate flex min-h-[100svh] items-end overflow-hidden`}>
         <div aria-hidden className="absolute inset-0 -z-20 bg-[#060605]" />
         <FxCanvas kind="tunnel" palette={THEME_FX.halcyon} fov={70} className="absolute inset-0 -z-10" />
         <div

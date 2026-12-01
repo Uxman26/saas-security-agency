@@ -66,12 +66,12 @@ export default function BookDemoPage() {
   return (
     <SitePage theme="signal" overlayNav>
       <section className="relative isolate overflow-hidden">
-        <div aria-hidden className="absolute inset-0 -z-20 bg-[#060605]" />
+        <div aria-hidden className="absolute inset-0 -z-20 bg-background" />
         <FxCanvas kind="wave" palette={THEME_FX.signal} className="absolute inset-x-0 top-0 -z-10 h-[100svh]" />
         <div
           aria-hidden
           className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[100svh]"
-          style={{ background: 'linear-gradient(to bottom, rgba(6,6,5,0.2), rgba(6,6,5,0.65) 55%, #060605)' }}
+          style={{ background: 'linear-gradient(to bottom, color-mix(in oklab, var(--background) 20%, transparent), color-mix(in oklab, var(--background) 65%, transparent) 55%, var(--background))' }}
         />
         <div className="mx-auto grid max-w-7xl gap-12 px-6 pb-24 pt-32 md:px-10 md:pt-40 lg:grid-cols-[1fr_minmax(0,32rem)] lg:gap-20">
           <div className="lg:sticky lg:top-32 lg:self-start">

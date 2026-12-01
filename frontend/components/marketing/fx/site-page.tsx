@@ -5,8 +5,9 @@ import { MarketingFooter } from '@/components/marketing/marketing-footer';
 import { cn } from '@/lib/utils';
 
 /**
- * Every public page shares one colour palette (brand amber on near-black); the theme
- * class only changes the heading voice, and each page brings its own 3D scene.
+ * Every public page shares one colour palette (brand amber/orange) and follows the
+ * light/dark toggle; the theme class only changes the heading voice. Sections marked
+ * SITE_DARK (the glowing 3D heroes) stay dark in both modes.
  */
 export type SiteTheme = 'violet' | 'halcyon' | 'mono' | 'crimson' | 'signal' | 'aurora' | 'graphite';
 
@@ -21,6 +22,12 @@ export const THEME_FX: Record<SiteTheme, { a: string; b: string; c?: string }> =
   aurora: BRAND_FX,
   graphite: BRAND_FX,
 };
+
+/** Pins a section to the dark palette in both modes (also enables `dark:` variants). */
+export const SITE_DARK = 'dark site-dark';
+
+/** Deeper oranges for scenes drawn on the light background. */
+export const LIGHT_FX = { a: '#C94700', b: '#F45100', c: '#FF7700' };
 
 type NavActive = 'home' | 'about' | 'pricing' | 'platform' | 'industries' | 'help';
 
@@ -39,7 +46,7 @@ export function SitePage({
   children: React.ReactNode;
 }) {
   return (
-    <div className={cn('dark site-theme flex min-h-screen flex-col overflow-x-clip', `theme-${theme}`, className)}>
+    <div className={cn('site-theme flex min-h-screen flex-col overflow-x-clip', `theme-${theme}`, className)}>
       <MarketingNav active={active} overlay={overlayNav} />
       <main className="relative flex-1">{children}</main>
       <MarketingFooter />

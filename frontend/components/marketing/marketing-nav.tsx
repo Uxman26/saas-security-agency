@@ -54,7 +54,7 @@ export function MarketingNav({ active, overlay = false }: Props) {
       className={cn(
         'top-0 z-50 w-full backdrop-blur-md',
         overlay
-          ? 'fixed inset-x-0 border-b border-white/[0.06] bg-[#060605]/55 backdrop-blur-xl'
+          ? 'fixed inset-x-0 border-b border-border/60 bg-background/60 backdrop-blur-xl'
           : 'sticky border-b border-border/50 bg-background/95'
       )}
     >

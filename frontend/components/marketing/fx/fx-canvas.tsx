@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useTheme } from 'next-themes';
 import { cn } from '@/lib/utils';
 import type { Palette, SceneFactory, SceneHandle } from './run-scene';
+import { LIGHT_FX } from './site-page';
 
 export type FxKind = 'orb' | 'tunnel' | 'wire' | 'portal' | 'wave';
 
@@ -29,7 +31,9 @@ type Props = {
 export function FxCanvas({ kind, palette, className, fov }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
-  const key = `${kind}|${palette.a}|${palette.b}|${palette.c ?? ''}`;
+  // Rebuild the scene when the light/dark toggle flips.
+  const { resolvedTheme } = useTheme();
+  const key = `${kind}|${palette.a}|${palette.b}|${palette.c ?? ''}|${resolvedTheme ?? ''}`;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -41,6 +45,9 @@ export function FxCanvas({ kind, palette, className, fov }: Props) {
       (nav.hardwareConcurrency ?? 8) <= 4 ||
       (nav.deviceMemory ?? 8) <= 4;
 
+    // Inside a dark section (or dark mode) keep the glow; on the light page draw with ink.
+    const light = !host.closest('.dark');
+
     let handle: SceneHandle | null = null;
     let disposed = false;
     let visible = false;
@@ -49,7 +56,7 @@ export function FxCanvas({ kind, palette, className, fov }: Props) {
       try {
         const [{ runScene }, mod] = await Promise.all([import('./run-scene'), LOADERS[kind]()]);
         if (disposed) return;
-        handle = runScene(host, mod.default, { palette, reduceMotion, lowPower, fov });
+        handle = runScene(host, mod.default, { palette: light ? LIGHT_FX : palette, reduceMotion, lowPower, light, fov });
         handle.setActive(visible);
         requestAnimationFrame(() => !disposed && setReady(true));
       } catch {

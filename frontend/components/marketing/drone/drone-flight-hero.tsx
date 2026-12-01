@@ -309,7 +309,7 @@ export function DroneFlightHero({
   return (
     <section
       ref={sectionRef}
-      className="relative"
+      className="dark site-dark relative"
       style={{ height: `${CHAPTERS * 100}svh` }}
       aria-label={hero?.title}
     >

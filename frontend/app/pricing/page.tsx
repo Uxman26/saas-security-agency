@@ -58,7 +58,7 @@ export default function PricingPage() {
         <div
           aria-hidden
           className="absolute inset-0 -z-20"
-          style={{ background: 'radial-gradient(ellipse 60% 50% at 50% 30%, rgba(255,119,0,0.22), transparent 70%), #060605' }}
+          style={{ background: 'radial-gradient(ellipse 60% 50% at 50% 30%, rgba(255,119,0,0.22), transparent 70%), var(--background)' }}
         />
         <FxCanvas kind="portal" palette={THEME_FX.crimson} className="absolute inset-x-0 top-0 -z-10 h-[46rem]" />
         <div className="container mx-auto px-4">

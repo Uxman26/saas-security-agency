@@ -6,7 +6,7 @@
  * "build some meshes, update them per frame". Scenes render onto a transparent
  * canvas so the page's own theme background shows through.
  */
-import { Color, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { AdditiveBlending, Color, NormalBlending, PerspectiveCamera, Scene, ShaderMaterial, WebGLRenderer } from 'three';
 
 export type Palette = { a: string; b: string; c?: string };
 
@@ -25,6 +25,8 @@ export type SceneCtx = {
   dpr: number;
   lowPower: boolean;
   reduceMotion: boolean;
+  /** Drawn on the light page background: glow (additive) blending would vanish on white. */
+  light: boolean;
   colors: { a: Color; b: Color; c: Color };
 };
 
@@ -41,7 +43,7 @@ export type SceneHandle = { setActive: (on: boolean) => void; dispose: () => voi
 export function runScene(
   host: HTMLElement,
   factory: SceneFactory,
-  opts: { palette: Palette; reduceMotion: boolean; lowPower: boolean; fov?: number }
+  opts: { palette: Palette; reduceMotion: boolean; lowPower: boolean; light?: boolean; fov?: number }
 ): SceneHandle {
   const renderer = new WebGLRenderer({
     antialias: !opts.lowPower && window.devicePixelRatio < 2,
@@ -71,6 +73,7 @@ export function runScene(
     dpr: maxDpr,
     lowPower: opts.lowPower,
     reduceMotion: opts.reduceMotion,
+    light: Boolean(opts.light),
     colors: {
       a: new Color(opts.palette.a),
       b: new Color(opts.palette.b),
@@ -78,6 +81,21 @@ export function runScene(
     },
   };
   const inst = factory(ctx);
+
+  // On white, additive glow disappears. Our shaders write premultiplied colour
+  // (col * a, a), so normal blending with premultiplied alpha draws them as ink.
+  if (ctx.light) {
+    ctx.scene.traverse((o) => {
+      const mats = (o as unknown as { material?: ShaderMaterial | ShaderMaterial[] }).material;
+      (Array.isArray(mats) ? mats : mats ? [mats] : []).forEach((m) => {
+        if (m.blending === AdditiveBlending) {
+          m.blending = NormalBlending;
+          m.premultipliedAlpha = true;
+          m.needsUpdate = true;
+        }
+      });
+    });
+  }
 
   const resize = () => {
     const r = host.getBoundingClientRect();

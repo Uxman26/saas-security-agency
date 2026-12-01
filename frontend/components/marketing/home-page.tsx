@@ -43,8 +43,8 @@ export function HomePage() {
   const flight = t.raw('flight') as FlightCopy;
 
   return (
-    // Forced dark "noir" palette: the landing is a night-time drone feed, whatever the app theme.
-    <div className="dark landing-noir min-h-screen bg-background">
+    // The drone hero is always a night feed; everything below follows the light/dark toggle.
+    <div className="landing-noir min-h-screen bg-background">
       <MarketingNav active="home" overlay />
 
       <DroneFlightHero

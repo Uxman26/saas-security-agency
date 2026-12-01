@@ -73,14 +73,14 @@ export function HelpShell({ children, activeSlug }: Props) {
   const [query, setQuery] = useState('');
 
   return (
-    <div className="dark site-theme theme-aurora relative flex min-h-screen flex-col overflow-x-hidden">
+    <div className="site-theme theme-aurora relative flex min-h-screen flex-col overflow-x-hidden">
       {/* Aurora field */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 -z-10"
         style={{
           background:
-            'radial-gradient(ellipse 70% 45% at 50% -5%, rgba(255,119,0,0.22), transparent 60%), radial-gradient(ellipse 40% 30% at 90% 35%, rgba(255,176,0,0.1), transparent 55%), #060605',
+            'radial-gradient(ellipse 70% 45% at 50% -5%, rgba(255,119,0,0.22), transparent 60%), radial-gradient(ellipse 40% 30% at 90% 35%, rgba(255,176,0,0.1), transparent 55%), var(--background)',
         }}
       />
       <FxCanvas

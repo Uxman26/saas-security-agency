@@ -27,12 +27,12 @@ export function ContactContent() {
   return (
     <SitePage theme="signal" overlayNav>
       <section className="relative isolate overflow-hidden">
-        <div aria-hidden className="absolute inset-0 -z-20 bg-[#060605]" />
+        <div aria-hidden className="absolute inset-0 -z-20 bg-background" />
         <FxCanvas kind="wave" palette={THEME_FX.signal} className="absolute inset-0 -z-10" />
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0 -z-10"
-          style={{ background: 'linear-gradient(to bottom, rgba(6,6,5,0.1), rgba(6,6,5,0.5) 50%, #060605 92%)' }}
+          style={{ background: 'linear-gradient(to bottom, color-mix(in oklab, var(--background) 10%, transparent), color-mix(in oklab, var(--background) 50%, transparent) 50%, var(--background) 92%)' }}
         />
         <div className="mx-auto max-w-7xl px-6 pb-20 pt-36 md:px-10 md:pb-28 md:pt-44">
           <BlurFade delay={0.05}>

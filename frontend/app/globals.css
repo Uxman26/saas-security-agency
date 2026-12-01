@@ -1026,27 +1026,8 @@ select:-webkit-autofill {
    Scoped to the home page wrapper. Declared after `.dark` so it wins at equal
    specificity; every shadcn/marketing component below picks these up. */
 .landing-noir {
-  --background: #060605;
-  --foreground: #F5F1EA;
-  --card: #0E0D0B;
-  --card-foreground: #F5F1EA;
-  --popover: #0E0D0B;
-  --popover-foreground: #F5F1EA;
-  --primary: #FF7700;
-  --primary-foreground: #140A00;
-  --primary-hover: #FFB000;
-  --secondary: #15130F;
-  --secondary-foreground: #F5F1EA;
-  --muted: #110F0C;
-  --muted-foreground: #B9B0A3;
-  --accent: #2A1A08;
-  --accent-foreground: #FFD985;
-  --border: rgba(255, 217, 133, 0.12);
-  --input: rgba(255, 217, 133, 0.16);
-  --ring: #FFB000;
-  background: #060605;
+  background: var(--background);
   color: var(--foreground);
-  color-scheme: dark;
 }
 
 .font-display {
@@ -1140,7 +1121,6 @@ select:-webkit-autofill {
    `.site-theme.theme-*` re-skins a whole public page. Tokens first, then a
    heading voice (font/case/weight) per theme, then the shared fx primitives. */
 .site-theme {
-  --foreground: #F4F2EE;
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
   --secondary-foreground: var(--foreground);
@@ -1151,7 +1131,6 @@ select:-webkit-autofill {
   --h-lead: 1.08;
   background: var(--background);
   color: var(--foreground);
-  color-scheme: dark;
 }
 .site-theme .fx-sans-heading,
 .theme-violet, .theme-mono, .theme-crimson, .theme-aurora, .theme-graphite {
@@ -1159,16 +1138,32 @@ select:-webkit-autofill {
   --h-case: none;
 }
 
-/* One palette for every public page — the brand amber/orange on near-black, the
-   same as the home page. Themes below only change the heading voice. */
-.site-theme {
+/* One palette for every public page (brand amber/orange). Light mode is a warm
+   off-white with a deeper orange that keeps text contrast on white; dark mode is the
+   near-black drone-feed look. `.site-dark` pins a section (the 3D heroes, which only
+   glow against black) to the dark palette in both modes. */
+.site-theme, .landing-noir {
+  --background: #FAF7F2; --card: #FFFFFF; --popover: #FFFFFF; --muted: #F3EEE6; --secondary: #F1EBE2;
+  --foreground: #16120D; --muted-foreground: #5C544A;
+  --card-foreground: var(--foreground); --popover-foreground: var(--foreground); --secondary-foreground: var(--foreground);
+  --primary: #C94700; --primary-foreground: #FFFFFF; --primary-hover: #F45100;
+  --accent: #FFEBD9; --accent-foreground: #8A3300;
+  --border: rgba(22, 18, 13, 0.1); --input: rgba(22, 18, 13, 0.16); --ring: #F45100;
+  --fx-1: #C94700; --fx-2: #F45100;
+  color-scheme: light;
+}
+.dark .site-theme, .dark .landing-noir, .site-dark {
   --background: #060605; --card: #0E0D0B; --popover: #0E0D0B; --muted: #110F0C; --secondary: #15130F;
   --foreground: #F5F1EA; --muted-foreground: #B9B0A3;
+  --card-foreground: var(--foreground); --popover-foreground: var(--foreground); --secondary-foreground: var(--foreground);
   --primary: #FF7700; --primary-foreground: #140A00; --primary-hover: #FFB000;
   --accent: #2A1A08; --accent-foreground: #FFD985;
   --border: rgba(255, 217, 133, 0.12); --input: rgba(255, 217, 133, 0.16); --ring: #FFB000;
   --fx-1: #FFB000; --fx-2: #FF7700;
+  color-scheme: dark;
 }
+.site-dark { color: var(--foreground); }
+
 .theme-violet { --h-weight: 500; --h-track: -0.035em; --h-lead: 1.02; }
 .theme-mono { --h-weight: 600; --h-track: -0.045em; --h-lead: 1; }
 .theme-crimson { --h-weight: 700; --h-track: -0.04em; --h-lead: 1; }
@@ -1219,8 +1214,8 @@ select:-webkit-autofill {
   box-shadow: 0 0 0 1px color-mix(in oklab, white 25%, transparent) inset, 0 12px 40px -12px var(--fx-1);
 }
 .fx-btn-primary:hover { filter: brightness(1.1); box-shadow: 0 0 0 1px color-mix(in oklab, white 40%, transparent) inset, 0 16px 50px -10px var(--fx-1); }
-.fx-btn-ghost { border: 1px solid var(--border); background: rgba(255, 255, 255, 0.04); color: var(--foreground); backdrop-filter: blur(12px); }
-.fx-btn-ghost:hover { border-color: color-mix(in oklab, var(--fx-1) 55%, transparent); background: rgba(255, 255, 255, 0.08); }
+.fx-btn-ghost { border: 1px solid var(--border); background: color-mix(in oklab, var(--foreground) 4%, transparent); color: var(--foreground); backdrop-filter: blur(12px); }
+.fx-btn-ghost:hover { border-color: color-mix(in oklab, var(--fx-1) 55%, transparent); background: color-mix(in oklab, var(--foreground) 8%, transparent); }
 .fx-btn-light { background: #FFFFFF; color: #0A0A0A; }
 .fx-btn-light:hover { filter: brightness(0.94); }
 

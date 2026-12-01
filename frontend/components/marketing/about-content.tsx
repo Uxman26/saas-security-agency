@@ -5,7 +5,7 @@ import { Shield, Target, Users, Layers } from 'lucide-react';
 import { RichInline } from '@/components/marketing/marketing-rich-text';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { FxCanvas } from '@/components/marketing/fx/fx-canvas';
-import { SitePage, THEME_FX } from '@/components/marketing/fx/site-page';
+import { SITE_DARK, SitePage, THEME_FX } from '@/components/marketing/fx/site-page';
 import { FxButton, FxKicker, ScrambleStat, WordReveal } from '@/components/marketing/fx/motion';
 
 /** About — "violet core": glass-ring orb, scroll-lit manifesto, glass value cards. */
@@ -25,7 +25,7 @@ export function AboutContent() {
   return (
     <SitePage theme="violet" active="about" overlayNav>
       {/* Hero: the orb */}
-      <section className="relative isolate flex min-h-[100svh] flex-col overflow-hidden">
+      <section className={`${SITE_DARK} relative isolate flex min-h-[100svh] flex-col overflow-hidden`}>
         <FxCanvas kind="orb" palette={THEME_FX.violet} className="absolute inset-0 -z-10" />
         <div
           aria-hidden

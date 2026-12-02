@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Download, Loader2, Printer, Send } from 'lucide-react';
+import { Download, Loader2, Plus, Printer, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { toast } from '@/lib/toast';
 import { downloadBlob } from '@/lib/download-blob';
 import { cn } from '@/lib/utils';
@@ -15,10 +16,14 @@ export type SendDocumentRequest = {
   description: string;
   /** Prefilled address. Left blank, the server uses whatever it has on record. */
   email?: string | null;
-  /** `cc` is only filled when `allowCc` is set. */
-  send: (to: string, cc: string[]) => Promise<{ message: string }>;
-  /** Show a CC box for extra addresses to copy in. */
+  /** `cc` is only filled when `allowCc` is set; `message` only when `allowMessage` is. */
+  send: (to: string, cc: string[], message?: string) => Promise<{ message: string }>;
+  /** Show CC rows for extra addresses to copy in. */
   allowCc?: boolean;
+  /** CC addresses filled in when the dialog opens (e.g. saved on the client or site). */
+  cc?: string[];
+  /** Show a box for a personal message added to the email. */
+  allowMessage?: boolean;
   /** When given, the document is previewed in the dialog and can be downloaded or printed too. */
   pdf?: { load: () => Promise<Blob>; filename: string };
   /** What is being sent, e.g. "Invoice XSBH-01 (£1,910.80)", repeated beside the address to confirm. */
@@ -30,6 +35,7 @@ export type SendDocumentRequest = {
 };
 
 const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+const MAX_CC = 10;
 
 /** CC box text to a list: split on commas, semicolons or spaces, blanks and repeats dropped. */
 function parseCc(text: string): string[] {
@@ -38,7 +44,7 @@ function parseCc(text: string): string[] {
     .split(/[,;\s]+/)
     .map((a) => a.trim())
     .filter((a) => a && !seen.has(a.toLowerCase()) && (seen.add(a.toLowerCase()), true))
-    .slice(0, 10);
+    .slice(0, MAX_CC);
 }
 
 /** Shows a receipt or remittance, then emails, downloads or prints it. */
@@ -50,7 +56,8 @@ export function SendDocumentDialog({
   onClose: () => void;
 }) {
   const [email, setEmail] = useState('');
-  const [cc, setCc] = useState('');
+  const [ccRows, setCcRows] = useState<string[]>(['']);
+  const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [pdfBlob, setPdfBlob] = useState<Blob | null>(null);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -60,7 +67,9 @@ export function SendDocumentDialog({
   useEffect(() => {
     if (request) {
       setEmail(request.email?.trim() || '');
-      setCc('');
+      const saved = parseCc((request.cc ?? []).join(','));
+      setCcRows(saved.length ? saved : ['']);
+      setNote('');
     }
   }, [request]);
 
@@ -89,7 +98,10 @@ export function SendDocumentDialog({
     };
   }, [request]);
 
-  const ccList = request?.allowCc ? parseCc(cc) : [];
+  const ccList = request?.allowCc ? parseCc(ccRows.join(',')) : [];
+  const setCcRow = (i: number, v: string) => setCcRows((rows) => rows.map((r, j) => (j === i ? v : r)));
+  const removeCcRow = (i: number) => setCcRows((rows) => (rows.length > 1 ? rows.filter((_, j) => j !== i) : ['']));
+  const addCcRow = () => setCcRows((rows) => (rows.length < MAX_CC ? [...rows, ''] : rows));
   const badCc = ccList.filter((a) => !EMAIL_RE.test(a));
 
   const submit = async () => {
@@ -100,7 +112,7 @@ export function SendDocumentDialog({
     }
     setSending(true);
     try {
-      const { message } = await request.send(email.trim(), ccList);
+      const { message } = await request.send(email.trim(), ccList, request.allowMessage ? note.trim() : undefined);
       toast.success(message);
       onClose();
     } catch (e) {
@@ -194,25 +206,72 @@ export function SendDocumentDialog({
         </div>
         {request?.allowCc ? (
           <div className="space-y-1.5">
-            <Label htmlFor="send-document-cc">
-              CC <span className="font-normal text-muted-foreground">(optional)</span>
-            </Label>
-            <Input
-              id="send-document-cc"
-              value={cc}
-              onChange={(e) => setCc(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void submit()}
-              placeholder="e.g. manager@example.com, finance@example.com"
-              aria-invalid={badCc.length > 0}
-              className={cn(badCc.length > 0 && 'border-destructive focus-visible:ring-destructive')}
-            />
+            <div className="flex items-center justify-between">
+              <Label htmlFor="send-document-cc-0">
+                CC <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={addCcRow}
+                disabled={ccRows.length >= MAX_CC}
+              >
+                <Plus className="size-3.5" /> Add CC
+              </Button>
+            </div>
+            {ccRows.map((row, i) => {
+              const bad = parseCc(row).some((a) => !EMAIL_RE.test(a));
+              return (
+                <div key={i} className="flex items-center gap-1.5">
+                  <Input
+                    id={`send-document-cc-${i}`}
+                    value={row}
+                    onChange={(e) => setCcRow(i, e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && void submit()}
+                    placeholder="e.g. manager@example.com"
+                    aria-label={`CC address ${i + 1}`}
+                    aria-invalid={bad}
+                    className={cn(bad && 'border-destructive focus-visible:ring-destructive')}
+                  />
+                  {ccRows.length > 1 || row ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="size-8 shrink-0"
+                      onClick={() => removeCcRow(i)}
+                      aria-label={`Remove CC address ${i + 1}`}
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  ) : null}
+                </div>
+              );
+            })}
             <p className={cn('text-xs', badCc.length ? 'text-destructive' : 'text-muted-foreground')}>
               {badCc.length
                 ? `Not a valid email: ${badCc.join(', ')}`
                 : ccList.length
                   ? `A copy also goes to ${ccList.length} address${ccList.length > 1 ? 'es' : ''}.`
-                  : 'Separate several addresses with commas. Up to 10.'}
+                  : `Use Add CC for more addresses. Up to ${MAX_CC}.`}
             </p>
+          </div>
+        ) : null}
+        {request?.allowMessage ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="send-document-message">
+              Message <span className="font-normal text-muted-foreground">(optional)</span>
+            </Label>
+            <Textarea
+              id="send-document-message"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              maxLength={2000}
+              rows={3}
+              placeholder="Add a note for the client. It appears in the email above the standard text."
+            />
           </div>
         ) : null}
         <DialogFooter className="gap-2 sm:justify-between">

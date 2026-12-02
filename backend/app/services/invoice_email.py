@@ -149,6 +149,7 @@ def render(
     balance: Optional[float] = None,
     logo_src: Optional[str] = None,
     today: Optional[date] = None,
+    custom_message: Optional[str] = None,
 ) -> dict:
     """Build the email. kind is "invoice" or "reminder".
 
@@ -169,6 +170,10 @@ def render(
 
     ctx = _message_context(inv, company, amount_text)
     message = _render_message(company, "payment_reminder" if reminder else "invoice_sent", ctx)
+    if custom_message and custom_message.strip():
+        # The sender's own note, typed in the Send dialog, goes above the standard text.
+        note = escape(custom_message.strip()).replace("\r\n", "\n").replace("\n", "<br>")
+        message = f'<div style="margin:0 0 16px;white-space:normal">{note}</div>{message}'
     subject = f"Payment reminder — {invoice_label(inv)}" if reminder else invoice_label(inv)
     company_name = escape((company.name or "").strip())
 
@@ -270,7 +275,15 @@ def render(
     return {"subject": subject, "html": html, "context": ctx}
 
 
-def build(db: Session, inv: Invoice, *, kind: str, balance: Optional[float] = None, preview: bool = False) -> dict:
+def build(
+    db: Session,
+    inv: Invoice,
+    *,
+    kind: str,
+    balance: Optional[float] = None,
+    preview: bool = False,
+    custom_message: Optional[str] = None,
+) -> dict:
     """The email ready to send (or to preview): subject, html, inline logo and the PDF.
 
     For a preview the logo is a data: URL and no PDF is rendered.
@@ -283,7 +296,7 @@ def build(db: Session, inv: Invoice, *, kind: str, balance: Optional[float] = No
         src = f"data:image/png;base64,{base64.b64encode(logo).decode()}" if logo else None
     else:
         src = f"cid:{LOGO_CID}" if logo else None
-    out = render(db, inv, kind=kind, balance=balance, logo_src=src)
+    out = render(db, inv, kind=kind, balance=balance, logo_src=src, custom_message=custom_message)
     out["inline_images"] = [(LOGO_CID, logo)] if logo and not preview else []
     if not preview:
         admin = db.query(User).filter(User.id == company.admin_id).first() if company else None

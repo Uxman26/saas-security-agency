@@ -1003,6 +1003,8 @@ class Client(Base):
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False)
     name = Column(String, nullable=False)
     email = Column(String)
+    # Comma-separated addresses copied in when an invoice for this client is emailed.
+    invoice_cc_emails = Column(String, nullable=True)
     phone = Column(String)
     address = Column(String)
     town_city = Column(String)
@@ -1120,6 +1122,8 @@ class Site(Base):
     billing_postcode = Column(String)
     contact_person = Column(String)
     contact_email = Column(String)
+    # Comma-separated addresses copied in when an invoice for this site is emailed.
+    invoice_cc_emails = Column(String, nullable=True)
     contact_phone = Column(String)
     contract_start_date = Column(Date, nullable=True)
     contract_end_date = Column(Date, nullable=True)
@@ -1489,6 +1493,11 @@ class InvoiceLine(Base):
     rate = Column(Float, default=0)
     amount = Column(Float, default=0)
     allowance_amount = Column(Float, default=0)
+    # Staff name prints on the invoice only when someone picked the staff member by hand
+    # (custom / manual lines). NULL (rota lines, older lines) keeps it off.
+    show_staff = Column(Boolean, nullable=True)
+    # Unpaid break taken off a custom line's Start-End hours; display only (hours is stored).
+    break_minutes = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     invoice = relationship("Invoice", back_populates="lines")
     site = relationship("Site", back_populates="invoice_lines")

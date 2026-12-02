@@ -874,6 +874,28 @@ class GuardResponse(GuardBase):
     class Config:
         from_attributes = True
 
+_CC_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _clean_cc_emails(v):
+    """Comma/semicolon/space separated addresses -> 'a@x.com, b@y.com' (max 10), or None."""
+    if v is None:
+        return None
+    parts = v if isinstance(v, (list, tuple)) else re.split(r"[,;\s]+", str(v))
+    seen, out = set(), []
+    for a in parts:
+        a = (a or "").strip()
+        if not a or a.lower() in seen:
+            continue
+        if not _CC_EMAIL_RE.match(a):
+            raise ValueError(f"'{a}' is not a valid email address")
+        seen.add(a.lower())
+        out.append(a)
+    if len(out) > 10:
+        raise ValueError("Up to 10 CC addresses")
+    return ", ".join(out) or None
+
+
 class SiteBase(BaseModel):
     name: str
     color: Optional[str] = "#3b82f6"
@@ -892,6 +914,8 @@ class SiteBase(BaseModel):
     billing_postcode: Optional[str] = Field(default=None, max_length=20)
     contact_person: Optional[str] = None
     contact_email: Optional[EmailStr] = None
+    # Copied in on every invoice email for this site (comma-separated, max 10).
+    invoice_cc_emails: Optional[str] = None
     contact_phone: Optional[str] = None
     contract_start_date: Optional[date] = None
     contract_end_date: Optional[date] = None
@@ -928,6 +952,11 @@ class SiteCreate(SiteBase):
     login_email: Optional[EmailStr] = Field(default=None, max_length=EMAIL_MAX)
     login_full_name: Optional[str] = Field(default=None, max_length=100)
     login_password: Optional[str] = None
+
+    @field_validator("invoice_cc_emails", mode="before")
+    @classmethod
+    def _cc_emails(cls, v):
+        return _clean_cc_emails(v)
 
     @field_validator("login_password")
     @classmethod
@@ -1216,6 +1245,8 @@ class RotaSummaryRow(BaseModel):
 class ClientBase(BaseModel):
     name: str
     email: Optional[EmailStr] = None
+    # Copied in on every invoice email for this client (comma-separated, max 10).
+    invoice_cc_emails: Optional[str] = None
     phone: Optional[str] = None
     address: Optional[str] = None
     town_city: Optional[str] = None
@@ -1263,6 +1294,11 @@ class ClientCreate(ClientBase):
     # the login username, so it is required too (enforced in create_client).
     create_login: bool = False
     login_password: Optional[str] = None
+
+    @field_validator("invoice_cc_emails", mode="before")
+    @classmethod
+    def _cc_emails(cls, v):
+        return _clean_cc_emails(v)
 
     @field_validator("login_password")
     @classmethod
@@ -1749,6 +1785,7 @@ class InvoiceLineBase(BaseModel):
     rate: float = 0
     amount: float = 0
     allowance_amount: float = 0
+    break_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
 
 class InvoiceLineResponse(InvoiceLineBase):
     # None once the line's site has been permanently deleted.
@@ -1758,6 +1795,7 @@ class InvoiceLineResponse(InvoiceLineBase):
     created_at: datetime
     site_name: Optional[str] = None
     guard_name: Optional[str] = None
+    show_staff: Optional[bool] = None
     shift_timing: Optional[str] = None
 
     class Config:
@@ -1776,6 +1814,7 @@ class InvoiceLineUpdate(BaseModel):
     rate: Optional[float] = None
     allowance_amount: Optional[float] = None
     amount: Optional[float] = None
+    break_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
 
 class InvoiceBase(BaseModel):
     client_id: int
@@ -1863,6 +1902,8 @@ class InvoiceResponse(InvoiceBase):
     swift_code: Optional[str] = None
     client_bank_account_id: Optional[int] = None
     client_email: Optional[str] = None
+    # CC addresses saved on the client and billed site, prefilled when sending.
+    default_cc: list[str] = []
     client_phone: Optional[str] = None
     client_address: Optional[str] = None
     client_town: Optional[str] = None
@@ -2477,6 +2518,8 @@ class SendPaymentDocumentRequest(BaseModel):
     to: Optional[EmailStr] = None
     # Extra addresses copied in (invoice and receipt emails).
     cc: list[EmailStr] = Field(default_factory=list, max_length=10)
+    # Optional note typed when sending; shown above the standard invoice email text.
+    message: Optional[str] = Field(default=None, max_length=2000)
 
     @field_validator("to", mode="before")
     @classmethod

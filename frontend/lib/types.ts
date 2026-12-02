@@ -962,6 +962,8 @@ export interface Site {
   billing_postcode?: string | null;
   contact_person?: string;
   contact_email?: string;
+  /** Comma-separated addresses copied in on this site's invoice emails. */
+  invoice_cc_emails?: string | null;
   contact_phone?: string;
   contract_start_date?: string;
   contract_end_date?: string;
@@ -1537,6 +1539,8 @@ export interface Client {
   /** Set when the record is archived (soft deleted); null on everything live. */
   deleted_at?: string | null;
   email?: string;
+  /** Comma-separated addresses copied in on this client's invoice emails. */
+  invoice_cc_emails?: string | null;
   phone?: string;
   address?: string;
   town_city?: string | null;
@@ -1950,6 +1954,8 @@ export interface Invoice {
   payee_iban?: string | null;
   payee_swift_code?: string | null;
   client_email?: string | null;
+  /** CC addresses saved on the client and billed site; prefilled when sending. */
+  default_cc?: string[];
   client_phone?: string | null;
   client_address?: string | null;
   client_town?: string | null;
@@ -2169,6 +2175,10 @@ export interface InvoiceLine {
   created_at: string;
   site_name?: string | null;
   guard_name?: string | null;
+  /** True when the staff member was picked by hand; only then is the name printed. */
+  show_staff?: boolean | null;
+  /** Unpaid break (minutes) taken off a custom line's Start-End hours. */
+  break_minutes?: number | null;
 }
 
 export interface InvoiceAuditEntry {

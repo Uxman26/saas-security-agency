@@ -33,7 +33,10 @@ export type InvoiceDayRow = {
 const MAX_STAFF_NAMES = 3;
 
 function staffNames(group: InvoiceLine[]): string[] {
-  const names = [...new Set(group.map((l) => (l.guard_name || '').trim()).filter(Boolean))].sort();
+  // Only staff picked by hand are named; rota lines keep names off the invoice.
+  const names = [
+    ...new Set(group.filter((l) => l.show_staff).map((l) => (l.guard_name || '').trim()).filter(Boolean)),
+  ].sort();
   return names.length > 0 && names.length <= MAX_STAFF_NAMES ? names : [];
 }
 

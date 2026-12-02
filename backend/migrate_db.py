@@ -363,6 +363,33 @@ def _ensure_invoice_period_auto_column():
         logging.getLogger(__name__).exception("invoices.period_auto migration failed")
 
 
+def _ensure_invoice_cc_and_line_flags():
+    """clients/sites.invoice_cc_emails; invoice_lines.show_staff and break_minutes."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        for table, col, col_type in (
+            ("clients", "invoice_cc_emails", "VARCHAR"),
+            ("sites", "invoice_cc_emails", "VARCHAR"),
+            # NULL = hidden: existing (rota) lines stop showing staff names.
+            ("invoice_lines", "show_staff", "BOOLEAN"),
+            ("invoice_lines", "break_minutes", "INTEGER"),
+        ):
+            if not insp.has_table(table):
+                continue
+            cols = {c["name"] for c in insp.get_columns(table)}
+            if col in cols:
+                continue
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("invoice cc / line flags migration failed")
+
+
 def _ensure_invoice_number_and_town_columns():
     """invoices.invoice_number (manual number, optional) and clients/sites.town."""
     try:
@@ -661,6 +688,7 @@ def _run_migrations():
     _ensure_invoice_sent_at_column()
     _ensure_invoice_number_and_town_columns()
     _ensure_invoice_period_auto_column()
+    _ensure_invoice_cc_and_line_flags()
     _ensure_town_city_columns()
     _ensure_address_block_columns()
     _ensure_company_workforce_size()

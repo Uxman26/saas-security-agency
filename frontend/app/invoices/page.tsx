@@ -154,7 +154,8 @@ export default function InvoicesPage() {
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [genOpen, setGenOpen] = useState(false);
-  const [genMode, setGenMode] = useState<'client' | 'site'>('client');
+  // Site is the usual way to raise a rota invoice, so the dialog starts there.
+  const [genMode, setGenMode] = useState<'client' | 'site'>('site');
   const [genClientId, setGenClientId] = useState('');
   const [genSiteId, setGenSiteId] = useState('');
   const [genStart, setGenStart] = useState('');
@@ -373,6 +374,7 @@ export default function InvoicesPage() {
       setGenClientId('');
       setGenSiteId('');
       setGenNarrow(EMPTY_WORK_FILTERS);
+      setGenMode('site');
       setGenBreakMode('shift');
       setGenStart('');
       setGenEnd('');

@@ -99,7 +99,14 @@ MAX_STAFF_NAMES = 3
 
 
 def _staff_names(group) -> list:
-    names = sorted({(ln.guard.full_name or "").strip() for ln in group if getattr(ln, "guard", None) and ln.guard.full_name})
+    # Only lines where the staff member was picked by hand (rota lines keep names off).
+    names = sorted(
+        {
+            (ln.guard.full_name or "").strip()
+            for ln in group
+            if getattr(ln, "show_staff", None) and getattr(ln, "guard", None) and ln.guard.full_name
+        }
+    )
     return names if 0 < len(names) <= MAX_STAFF_NAMES else []
 
 

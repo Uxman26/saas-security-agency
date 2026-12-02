@@ -10,6 +10,7 @@ import {
   Eye,
   Clock,
   Cog,
+  Coffee,
   Coins,
   FilePlus2,
   FileText,
@@ -126,6 +127,8 @@ export type FormLine = {
   shift_date: string;
   shift_start: string;
   shift_end: string;
+  /** Unpaid break in minutes taken off Start-End; '' = without break. */
+  break_minutes: string;
   description: string;
   service_detail: string;
   quantity: string;
@@ -152,6 +155,7 @@ export const emptyLine = (): FormLine => ({
   shift_date: '',
   shift_start: '',
   shift_end: '',
+  break_minutes: '',
   description: '',
   service_detail: '',
   // Blank until typed: an invoice whose lines give no operatives has no Operatives column.
@@ -170,6 +174,7 @@ const fromServerLine = (l: InvoiceLine): FormLine => ({
   shift_date: (l.shift_date ?? '').slice(0, 10),
   shift_start: (l.shift_start ?? '').slice(0, 5),
   shift_end: (l.shift_end ?? '').slice(0, 5),
+  break_minutes: l.break_minutes ? String(l.break_minutes) : '',
   description: l.description ?? '',
   service_detail: l.service_detail ?? '',
   quantity: l.quantity != null ? String(l.quantity) : '',
@@ -180,8 +185,17 @@ const fromServerLine = (l: InvoiceLine): FormLine => ({
   site_name: l.site_id == null ? (l.site_name ?? undefined) : undefined,
 });
 
-/** Hours between two HH:MM times; an end at or before the start runs past midnight. */
-function hoursBetween(start: string, end: string): number | null {
+/** Break choices for a line; '' charges the whole Start-End time. */
+export const BREAK_OPTIONS: Option[] = [
+  { value: '', label: 'No break' },
+  ...[15, 20, 30, 45, 60, 90].map((m) => ({ value: String(m), label: `${m} mins` })),
+];
+
+/**
+ * Hours between two HH:MM times, less an unpaid break; an end at or before the start
+ * runs past midnight.
+ */
+function hoursBetween(start: string, end: string, breakMinutes = 0): number | null {
   const m = (t: string) => {
     const [h, mm] = t.split(':').map(Number);
     return Number.isFinite(h) && Number.isFinite(mm) ? h * 60 + mm : NaN;
@@ -189,7 +203,7 @@ function hoursBetween(start: string, end: string): number | null {
   const a = m(start);
   const b = m(end);
   if (!start || !end || Number.isNaN(a) || Number.isNaN(b)) return null;
-  const mins = b > a ? b - a : b + 1440 - a;
+  const mins = Math.max(0, (b > a ? b - a : b + 1440 - a) - (breakMinutes || 0));
   return Math.round((mins / 60) * 100) / 100;
 }
 
@@ -238,7 +252,7 @@ export const isBlankLine = (l: FormLine) =>
 
 /** Fields compared to decide whether an existing line needs saving. */
 const lineSignature = (l: FormLine) =>
-  JSON.stringify([l.site_id, l.guard_id, l.shift_date, l.shift_start, l.shift_end, l.description, l.service_detail, l.quantity, l.hours, l.rate, l.rate ? '' : l.amount]);
+  JSON.stringify([l.site_id, l.guard_id, l.shift_date, l.shift_start, l.shift_end, l.break_minutes, l.description, l.service_detail, l.quantity, l.hours, l.rate, l.rate ? '' : l.amount]);
 
 /** API body for a line. `forcedSiteId` puts every line on the invoice's own site. */
 export const linePayload = (l: FormLine, forcedSiteId?: string) => {
@@ -251,6 +265,7 @@ export const linePayload = (l: FormLine, forcedSiteId?: string) => {
     shift_date: l.shift_date || null,
     shift_start: l.shift_start || null,
     shift_end: l.shift_end || null,
+    break_minutes: parseInt(l.break_minutes, 10) || null,
     description: l.description.trim() || null,
     service_detail: l.service_detail.trim() || null,
     quantity: parseFloat(l.quantity) || null,
@@ -391,9 +406,10 @@ export function LineItemsEditor({
           const n = parseFloat(q);
           return Number.isFinite(n) && n > 0 ? n : 1;
         };
-        // Changing either time works the hours out (times × quantity); Hours can still be typed over.
-        if ('shift_start' in patch || 'shift_end' in patch) {
-          const h = hoursBetween(next.shift_start, next.shift_end);
+        // Changing either time or the break works the hours out ((times - break) × quantity);
+        // Hours can still be typed over.
+        if ('shift_start' in patch || 'shift_end' in patch || 'break_minutes' in patch) {
+          const h = hoursBetween(next.shift_start, next.shift_end, parseInt(next.break_minutes, 10) || 0);
           if (h != null) next.hours = String(Math.round(h * qtyOf(next.quantity) * 100) / 100);
         }
         // Quantity scales the hours: 2 × a 12-hour shift is 24 hours. An empty box is
@@ -472,7 +488,7 @@ export function LineItemsEditor({
               <div
                 className={cn(
                   'grid grid-cols-2 gap-3',
-                  showSite ? 'sm:grid-cols-[1.6fr_1.4fr_1.3fr_1fr_1fr]' : 'sm:grid-cols-[1.6fr_1.3fr_1fr_1fr]'
+                  showSite ? 'sm:grid-cols-[1.5fr_1.3fr_1.2fr_1fr_1fr_1fr]' : 'sm:grid-cols-[1.5fr_1.2fr_1fr_1fr_1fr]'
                 )}
               >
                 {showSite ? (
@@ -512,6 +528,27 @@ export function LineItemsEditor({
                 <div className="space-y-1.5">
                   <InvoiceFieldLabel icon={Clock}>End</InvoiceFieldLabel>
                   <Input type="time" value={line.shift_end} onChange={(e) => setLine(line.key, { shift_end: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <InvoiceFieldLabel icon={Coffee}>Break</InvoiceFieldLabel>
+                  <Select
+                    value={line.break_minutes || 'none'}
+                    onValueChange={(v) => setLine(line.key, { break_minutes: v === 'none' ? '' : v })}
+                  >
+                    <SelectTrigger aria-label={`Break on line ${idx + 1}`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(BREAK_OPTIONS.some((o) => o.value === line.break_minutes)
+                        ? BREAK_OPTIONS
+                        : [...BREAK_OPTIONS, { value: line.break_minutes, label: `${line.break_minutes} mins` }]
+                      ).map((o) => (
+                        <SelectItem key={o.value || 'none'} value={o.value || 'none'}>
+                          {o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -638,7 +675,7 @@ export function InvoiceFormDialog({
   const loadedBank = useRef('');
 
   const [original, setOriginal] = useState<Invoice | null>(null);
-  const [billTo, setBillTo] = useState<BillTo>('client');
+  const [billTo, setBillTo] = useState<BillTo>('site');
   const [clientId, setClientId] = useState('');
   useEffect(() => {
     if (open && !isEdit && initialClientId) {
@@ -674,7 +711,7 @@ export function InvoiceFormDialog({
   const reset = () => {
     resetSuggestion();
     setOriginal(null);
-    setBillTo('client');
+    setBillTo('site');
     setClientId('');
     setSiteId('');
     setInvoiceDate(localDateKey());

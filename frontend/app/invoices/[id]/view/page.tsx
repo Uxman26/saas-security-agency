@@ -44,6 +44,17 @@ export default function InvoiceViewPage() {
   const canDownloadReceipt = !!user && canModule(user, 'invoices', 'pdf_download');
   const canSendReceipt = !!user && canModule(user, 'invoices', 'send');
   const canEdit = !!user && canModule(user, 'invoices', 'edit');
+  // "Edit site" when the invoice is billed to a site, otherwise "Edit client".
+  const editBillTo =
+    inv && user
+      ? inv.billed_site_id != null
+        ? canModule(user, 'sites', 'edit')
+          ? { href: `/sites?edit=${inv.billed_site_id}`, label: 'Edit site' }
+          : null
+        : inv.client_id != null && canModule(user, 'clients', 'edit')
+          ? { href: `/clients?edit=${inv.client_id}`, label: 'Edit client' }
+          : null
+      : null;
   const canCreateCn = !!user && canModule(user, 'invoices', 'credit_note_create');
   const canEditCn = !!user && canModule(user, 'invoices', 'credit_note_edit');
   const canCancelCn = !!user && canModule(user, 'invoices', 'credit_note_cancel');
@@ -228,6 +239,7 @@ export default function InvoiceViewPage() {
               <InvoiceDocument
                 invoice={inv}
                 printId="invoice-print"
+                editBillTo={editBillTo}
                 editableHeaders={canEdit}
                 onHeadersChange={async (headers) => {
                   try {

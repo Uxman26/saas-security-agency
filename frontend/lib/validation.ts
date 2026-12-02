@@ -378,6 +378,20 @@ export type GuardSaveSchema = ReturnType<typeof guardSchemaRequiring>;
 /** New staff must have a mobile number and an email address. */
 export const guardCreateSchema = guardSchemaRequiring({ phone: true, email: true });
 
+/** Comma/semicolon separated CC addresses for invoice emails (blank allowed, max 10). */
+const ccEmailsSchema = z
+  .string()
+  .max(1000)
+  .optional()
+  .or(z.literal(''))
+  .refine(
+    (v) => {
+      const list = (v ?? '').split(/[,;\s]+/).filter(Boolean);
+      return list.length <= 10 && list.every((a) => /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(a));
+    },
+    { message: 'Enter valid email addresses separated by commas (up to 10)' }
+  );
+
 export const siteSchema = z
   .object({
     name: z
@@ -398,6 +412,7 @@ export const siteSchema = z
     billing_postcode: z.string().max(20).optional().or(z.literal('')),
     contact_person: z.string().max(100).optional().or(z.literal('')),
     contact_email: emailFieldSchema.optional().or(z.literal('')),
+    invoice_cc_emails: ccEmailsSchema,
     contact_phone: z.string().regex(/^[+]?[(]?[0-9]{1,4}[)]?[-\s.]?[(]?[0-9]{1,4}[)]?[-\s.]?[0-9]{1,9}$/, 'Invalid phone number').optional().or(z.literal('')),
     contract_start_date: z.string().optional().or(z.literal('')),
     contract_end_date: z.string().optional().or(z.literal('')),
@@ -468,6 +483,7 @@ export const clientSchema = z
   .object({
     name: z.string().min(2, 'Name must be at least 2 characters').max(TEXT_LIMITS.companyName),
     email: emailFieldSchema.optional().or(z.literal('')),
+    invoice_cc_emails: ccEmailsSchema,
     phone: z.string().regex(/^[+]?[(]?[0-9]{1,4}[)]?[-\s.]?[(]?[0-9]{1,4}[)]?[-\s.]?[0-9]{1,9}$/, 'Invalid phone number').optional().or(z.literal('')),
     address: z.string().max(200).optional().or(z.literal('')),
     town_city: z.string().max(200).optional().or(z.literal('')),

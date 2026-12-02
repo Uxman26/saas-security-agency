@@ -125,6 +125,17 @@ function ClientForm({
           <Input {...register('contact_person')} placeholder="Jane Doe" />
         </div>
         <div className="space-y-1 sm:col-span-2">
+          <Label>CC emails for invoices</Label>
+          <Input {...register('invoice_cc_emails')} placeholder="e.g. manager@example.com, finance@example.com" />
+          {errors.invoice_cc_emails ? (
+            <p className="text-xs text-destructive">{errors.invoice_cc_emails.message}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Copied in automatically when an invoice for this client is emailed. Separate with commas, up to 10.
+            </p>
+          )}
+        </div>
+        <div className="space-y-1 sm:col-span-2">
           <Label>Address</Label>
           <Input {...register('address')} placeholder="123 Business Park" />
         </div>
@@ -344,6 +355,7 @@ export default function ClientsPage() {
   const clientDefaults: ClientFormData = {
     name: '',
     email: '',
+    invoice_cc_emails: '',
     phone: '',
     address: '',
     town_city: '',
@@ -406,6 +418,7 @@ export default function ClientsPage() {
     editForm.reset({
       name: client.name,
       email: client.email ?? '',
+      invoice_cc_emails: client.invoice_cc_emails ?? '',
       phone: client.phone ?? '',
       address: client.address ?? '',
       town_city: client.town_city ?? '',
@@ -426,6 +439,23 @@ export default function ClientsPage() {
     });
     setEditOpen(true);
   };
+
+  // `/clients?edit=<id>` (e.g. "Edit client" on an invoice) opens that client's edit form.
+  const deepLinkDone = useRef(false);
+  useEffect(() => {
+    if (deepLinkDone.current || isLoading) return;
+    const id = new URLSearchParams(window.location.search).get('edit');
+    if (!id) {
+      deepLinkDone.current = true;
+      return;
+    }
+    const client = clients.find((x) => String(x.id) === id);
+    if (!client) return;
+    deepLinkDone.current = true;
+    openEdit(client);
+    window.history.replaceState(null, '', window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, clients]);
 
   const handleUpdate = async (data: ClientFormData) => {
     if (!editingClient) return;

@@ -92,6 +92,29 @@ def _shift_timing(ln: InvoiceLine) -> Optional[str]:
     return None
 
 
+def _split_cc(raw: Optional[str]) -> list[str]:
+    return [a.strip() for a in (raw or "").replace(";", ",").split(",") if a.strip()]
+
+
+def _default_cc(inv: Invoice, cl, bs, db: Session | None) -> list[str]:
+    """CC addresses saved on the client and the billed site, de-duplicated (max 10)."""
+    site = bs
+    if site is None and db is not None:
+        from app.models import Site
+
+        site_id = getattr(inv, "billed_site_id", None)
+        if site_id:
+            site = db.query(Site).filter(Site.id == site_id).first()
+        elif cl is None:
+            site = _bill_site(inv, db)
+    seen, out = set(), []
+    for a in _split_cc(getattr(cl, "invoice_cc_emails", None)) + _split_cc(getattr(site, "invoice_cc_emails", None)):
+        if a.lower() not in seen:
+            seen.add(a.lower())
+            out.append(a)
+    return out[:10]
+
+
 def _serialize_invoice(
     inv: Invoice,
     include_lines: bool,
@@ -122,6 +145,8 @@ def _serialize_invoice(
                     created_at=ln.created_at,
                     site_name=site.name if site else None,
                     guard_name=g.full_name if g else None,
+                    show_staff=bool(getattr(ln, "show_staff", None)),
+                    break_minutes=getattr(ln, "break_minutes", None),
                     shift_timing=_shift_timing(ln),
                 )
             )
@@ -267,6 +292,7 @@ def _serialize_invoice(
         iban=iban,
         swift_code=swift_code,
         client_email=cl.email if cl else (bs.contact_email if bs else None),
+        default_cc=_default_cc(inv, cl, bs, db),
         client_phone=cl.phone if cl else (bs.contact_phone if bs else None),
         client_address=cl.address if cl else (bs.address if bs else None),
         client_town=getattr(cl, "town_city", None) if cl else (bs.town_city if bs else None),
@@ -550,6 +576,8 @@ def update_line(
         created_at=line.created_at,
         site_name=site.name if site else None,
         guard_name=g.full_name if g else None,
+        show_staff=bool(getattr(line, "show_staff", None)),
+        break_minutes=getattr(line, "break_minutes", None),
     )
 
 
@@ -667,7 +695,9 @@ def send_invoice(
 ):
     """Email the invoice PDF to the address the user confirmed, and mark it sent."""
     cc = [str(a) for a in data.cc]
-    recipient = payment_documents.send_invoice_email(db, invoice_id, current_user.id, data.to, cc)
+    recipient = payment_documents.send_invoice_email(
+        db, invoice_id, current_user.id, data.to, cc, message=data.message
+    )
     cc_note = f" (cc {len(cc)})" if cc else ""
     return {"message": f"Invoice sent to {recipient}{cc_note}", "recipient": recipient}
 
@@ -708,6 +738,8 @@ def add_line(
         created_at=line.created_at,
         site_name=site.name if site else None,
         guard_name=g.full_name if g else None,
+        show_staff=bool(getattr(line, "show_staff", None)),
+        break_minutes=getattr(line, "break_minutes", None),
     )
 
 

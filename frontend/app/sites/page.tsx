@@ -305,6 +305,17 @@ function SiteForm({
           {errors.contact_email && <p className="text-xs text-destructive">{errors.contact_email.message}</p>}
         </div>
         <div className="space-y-1 sm:col-span-2">
+          <Label>CC emails for invoices</Label>
+          <Input {...register('invoice_cc_emails')} placeholder="e.g. manager@example.com, finance@example.com" />
+          {errors.invoice_cc_emails ? (
+            <p className="text-xs text-destructive">{errors.invoice_cc_emails.message}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Copied in automatically when an invoice for this site is emailed. Separate with commas, up to 10.
+            </p>
+          )}
+        </div>
+        <div className="space-y-1 sm:col-span-2">
           <Label>Contact Phone</Label>
           <Input {...register('contact_phone')} placeholder="+44 20 0000 0000" />
           {errors.contact_phone && <p className="text-xs text-destructive">{errors.contact_phone.message}</p>}
@@ -483,6 +494,7 @@ export default function SitesPage() {
       billing_postcode: data.billing_postcode?.trim().toUpperCase() || null,
       contact_person: data.contact_person || undefined,
       contact_email: data.contact_email || undefined,
+      invoice_cc_emails: data.invoice_cc_emails?.trim() || null,
       contact_phone: data.contact_phone || undefined,
       contract_start_date: data.contract_start_date?.trim() || undefined,
       contract_end_date: data.contract_end_date?.trim() || undefined,
@@ -560,6 +572,7 @@ export default function SitesPage() {
       billing_postcode: site.billing_postcode ?? '',
       contact_person: site.contact_person ?? '',
       contact_email: site.contact_email ?? '',
+      invoice_cc_emails: site.invoice_cc_emails ?? '',
       contact_phone: site.contact_phone ?? '',
       contract_start_date: site.contract_start_date ?? '',
       contract_end_date: site.contract_end_date ?? '',
@@ -589,6 +602,23 @@ export default function SitesPage() {
       setEditingSite(null);
     } catch (err) { console.error(err); }
   };
+
+  // `/sites?edit=<id>` (e.g. "Edit site" on an invoice) opens that site's edit form.
+  const deepLinkDone = useRef(false);
+  useEffect(() => {
+    if (deepLinkDone.current || isLoading) return;
+    const id = new URLSearchParams(window.location.search).get('edit');
+    if (!id) {
+      deepLinkDone.current = true;
+      return;
+    }
+    const site = sites.find((x) => String(x.id) === id);
+    if (!site) return;
+    deepLinkDone.current = true;
+    openEdit(site);
+    window.history.replaceState(null, '', window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoading, sites]);
 
   const handleDelete = (site: Site) => {
     setDeleteTarget({ id: site.id, name: site.name, archived: site.deleted_at != null });

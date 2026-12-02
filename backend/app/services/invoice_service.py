@@ -487,6 +487,7 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: 
             service_detail = ld.get("service_detail")
             # Left empty: operatives not given (the invoice then has no Operatives column).
             quantity = ld.get("quantity") or None
+            break_minutes = ld.get("break_minutes")
         else:
             guard_id = ld.guard_id
             shift_date = ld.shift_date
@@ -495,6 +496,7 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: 
             description = ld.description
             service_detail = ld.service_detail
             quantity = ld.quantity or None
+            break_minutes = getattr(ld, "break_minutes", None)
         assert_owned_by_company(db, Guard, guard_id, company.id, field_name="guard_id")
         db.add(
             InvoiceLine(
@@ -511,6 +513,9 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: 
                 rate=rate,
                 amount=amount,
                 allowance_amount=allowance,
+                # Staff picked by hand on a custom line: print their name.
+                show_staff=True if guard_id else None,
+                break_minutes=break_minutes or None,
             )
         )
     recalc_invoice_totals(db, inv)
@@ -776,6 +781,9 @@ def add_invoice_line(db: Session, invoice_id: int, data: InvoiceLineBase, user_i
         rate=rate,
         amount=amount,
         allowance_amount=allowance,
+        # Manual line with staff picked by hand: print their name.
+        show_staff=True if data.guard_id else None,
+        break_minutes=getattr(data, "break_minutes", None) or None,
     )
     db.add(line)
     recalc_invoice_totals(db, inv)
@@ -802,6 +810,10 @@ def update_invoice_line(db: Session, invoice_id: int, line_id: int, data: Invoic
         _assert_site_matches_client(site, inv.client_id)
     assert_owned_by_company(db, Guard, payload.get("guard_id"), company.id, field_name="guard_id")
     amount_override = payload.pop("amount", None) if "amount" in payload else None
+    # Picking (or changing) the staff member by hand makes the name print; clearing hides it.
+    # Resending the same guard (e.g. editing a rota line) leaves show_staff as it was.
+    if "guard_id" in payload and payload["guard_id"] != line.guard_id:
+        line.show_staff = True if payload["guard_id"] else None
     for k, v in payload.items():
         setattr(line, k, v)
     if amount_override is not None and float(line.rate or 0) == 0:
@@ -1367,6 +1379,8 @@ def duplicate_invoice(db: Session, invoice_id: int, user_id: int) -> Invoice:
                 rate=ln.rate,
                 amount=ln.amount,
                 allowance_amount=ln.allowance_amount or 0,
+                show_staff=getattr(ln, "show_staff", None),
+                break_minutes=getattr(ln, "break_minutes", None),
             )
         )
     db.flush()

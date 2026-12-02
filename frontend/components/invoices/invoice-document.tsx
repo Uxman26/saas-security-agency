@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Globe, Mail, MapPin, Phone } from 'lucide-react';
+import Link from 'next/link';
+import { Globe, Mail, MapPin, Pencil, Phone } from 'lucide-react';
 import type { Invoice } from '@/lib/types';
 import { formatDateUK } from '@/lib/date-format';
 import { hasInvoiceAccountDetails } from '@/lib/invoice-account';
@@ -59,9 +60,11 @@ type Props = {
   printId?: string;
   editableHeaders?: boolean;
   onHeadersChange?: (headers: typeof DEFAULT_HEADERS) => void;
+  /** On-screen link under "Bill to" to edit the client or site billed (never printed). */
+  editBillTo?: { href: string; label: string } | null;
 };
 
-export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHeaders, onHeadersChange }: Props) {
+export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHeaders, onHeadersChange, editBillTo }: Props) {
   const [logoSrc, setLogoSrc] = useState<string | null>(null);
   const [headers, setHeaders] = useState({ ...DEFAULT_HEADERS, ...(invoice.column_headers || {}) });
   // Registered company name / billing address when the server worked them out.
@@ -246,6 +249,14 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
                 </p>
               ) : null}
             </div>
+          ) : null}
+          {editBillTo ? (
+            <Link
+              href={editBillTo.href}
+              className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline print:hidden"
+            >
+              <Pencil className="size-3.5" /> {editBillTo.label}
+            </Link>
           ) : null}
         </div>
 

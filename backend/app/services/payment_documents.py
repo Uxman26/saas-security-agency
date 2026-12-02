@@ -327,7 +327,12 @@ def send_invoice_receipt(
 
 
 def send_invoice_email(
-    db: Session, invoice_id: int, user_id: int, to: Optional[str], cc: Optional[list[str]] = None
+    db: Session,
+    invoice_id: int,
+    user_id: int,
+    to: Optional[str],
+    cc: Optional[list[str]] = None,
+    message: Optional[str] = None,
 ) -> str:
     """Email the invoice as a PDF to the address the user confirmed, then mark it sent.
 
@@ -343,14 +348,16 @@ def send_invoice_email(
         raise HTTPException(status_code=400, detail="There is no email address on record. Enter one to send the invoice.")
     from app.services import invoice_email
 
-    msg = invoice_email.build(db, inv, kind="invoice")
+    custom_message = (message or "").strip() or None
+    msg = invoice_email.build(db, inv, kind="invoice", custom_message=custom_message)
     email_config_service.send_tenant_email(
         db, user_id, recipient, msg["subject"], msg["html"], "invoice_sent",
         msg["attachments"], msg["inline_images"], cc,
     )
-    invoice_service.log_invoice_audit(
-        db, inv.company_id, user_id, inv.id, "invoice_emailed", {"recipient": recipient, "cc": cc or []}
-    )
+    audit = {"recipient": recipient, "cc": cc or []}
+    if custom_message:
+        audit["message"] = custom_message
+    invoice_service.log_invoice_audit(db, inv.company_id, user_id, inv.id, "invoice_emailed", audit)
     db.commit()
     if inv.status == "draft":
         invoice_service.update_invoice_status(db, inv.id, "sent", user_id, notify=False)

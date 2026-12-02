@@ -19,8 +19,11 @@ export function invoiceSendRequest(inv: Invoice, onDone: () => void): SendDocume
     sendLabel: isDraft ? 'Send' : 'Resend',
     pdf: { load: () => api.invoices.pdf(inv.id), filename: invoiceFilename(inv) },
     allowCc: true,
-    send: async (to, cc) => {
-      const res = await api.invoices.send(inv.id, to, cc);
+    // CC addresses saved on the client / site, filled in ready to send.
+    cc: inv.default_cc ?? [],
+    allowMessage: true,
+    send: async (to, cc, message) => {
+      const res = await api.invoices.send(inv.id, to, cc, message);
       onDone();
       return res;
     },

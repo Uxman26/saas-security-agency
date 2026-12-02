@@ -214,7 +214,7 @@ export default function InvoicesPage() {
   const [payLoading, setPayLoading] = useState(false);
   const [reminderInvoice, setReminderInvoice] = useState<Invoice | null>(null);
   const { rowProps: hoverRowProps, preview: hoverPreview } = useInvoiceHoverPreview();
-  const { sortKey, sortDir, toggleSort } = useTableSort('client');
+  const { sortKey, sortDir, toggleSort } = useTableSort('id', 'desc'); // newest invoices first
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(saved.pageSize ?? DEFAULT_TABLE_PAGE_SIZE);
   const [resultsView, setResultsView] = useState<ResultsView>(saved.resultsView ?? 'list');

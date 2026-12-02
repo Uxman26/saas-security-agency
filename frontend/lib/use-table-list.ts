@@ -7,9 +7,9 @@ export const DEFAULT_TABLE_PAGE_SIZE = 25;
 
 export const TABLE_PAGE_SIZES = [10, 25, 50, 100] as const;
 
-export function useTableSort(initialKey: string | null = null) {
+export function useTableSort(initialKey: string | null = null, initialDir: SortDir = 'asc') {
   const [sortKey, setSortKey] = useState<string | null>(initialKey);
-  const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [sortDir, setSortDir] = useState<SortDir>(initialDir);
   const toggleSort = useCallback((key: string) => {
     setSortKey((prev) => {
       if (prev !== key) {

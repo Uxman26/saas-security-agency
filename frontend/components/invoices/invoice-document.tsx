@@ -452,7 +452,11 @@ export function InvoiceDocument({
                   return (
                     <Fragment key={row.key}>
                       <tr
-                        className={hasText ? "" : "border-b border-slate-200"}
+                        className={
+                          hasText
+                            ? "[&>td]:pb-1"
+                            : "border-b border-slate-200"
+                        }
                       >
                         {showDate ? (
                           <td className="whitespace-nowrap px-4 py-3.5 text-slate-800">
@@ -487,30 +491,21 @@ export function InvoiceDocument({
                       </tr>
                       {hasText ? (
                         <tr className="border-b border-slate-200">
+                          {/* One compact line under the figures: the description, then its
+                              details (service, staff, site) in grey; it wraps only when long. */}
                           <td
                             colSpan={columns.length}
-                            className="px-2 pb-4 pt-0"
+                            className="px-4 pb-3 pt-0 text-[13px] leading-snug [overflow-wrap:anywhere]"
                           >
-                            <div
-                              className="rounded-lg px-3.5 py-3 text-sm text-slate-800 [overflow-wrap:anywhere]"
-                              style={{ backgroundColor: PANEL }}
-                            >
-                              <p
-                                className="mb-1 text-xs font-semibold uppercase tracking-wider"
-                                style={{ color: BRAND }}
-                              >
-                                {headers.description?.trim() ||
-                                  DEFAULT_HEADERS.description}
-                              </p>
-                              {desc ? (
-                                <p className="whitespace-pre-line">{desc}</p>
-                              ) : null}
-                              {detail.length ? (
-                                <p className="mt-1 text-xs text-slate-500">
-                                  {detail.join(" · ")}
-                                </p>
-                              ) : null}
-                            </div>
+                            {desc ? (
+                              <span className="whitespace-pre-line text-slate-700">{desc}</span>
+                            ) : null}
+                            {detail.length ? (
+                              <span className="text-xs text-slate-500">
+                                {desc ? " · " : ""}
+                                {detail.join(" · ")}
+                              </span>
+                            ) : null}
                           </td>
                         </tr>
                       ) : null}

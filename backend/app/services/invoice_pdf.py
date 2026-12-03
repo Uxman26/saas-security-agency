@@ -150,15 +150,15 @@ def _group_lines_by_day(lines, site_map) -> list:
         day = first.shift_date
         hours = sum(float(l.hours or 0) for l in group)
         amount = sum(float(l.amount or 0) for l in group)
-        guards = len({l.guard_id for l in group if l.guard_id})
-        # Staff assigned, else the Qty typed in; neither means operatives were not given.
+        # Operatives is the Qty typed in: left blank (or 0), none are shown, even with staff
+        # picked. Mirrors groupInvoiceLines() in lib/invoice-lines.ts.
         qty = sum(float(l.quantity) for l in group if l.quantity)
         rows.append(
             {
                 "shift_date": day,
                 "label": day.strftime("%d/%m/%Y"),
                 "site_names": sorted({site_map[l.site_id].name for l in group if l.site_id in site_map}),
-                "operatives": int(max(guards, qty)),
+                "operatives": int(qty),
                 "hours": round(hours, 2),
                 "rate": float(first.rate or 0),
                 "rate_is_blended": False,
@@ -179,7 +179,7 @@ def _group_lines_by_day(lines, site_map) -> list:
                 "label": label,
                 "site_names": [site_map[ln.site_id].name] if ln.site_id in site_map else [],
                 # A hand-entered line's Qty is the number of staff; a bare allowance has none.
-                "operatives": (1 if ln.guard_id else int(float(ln.quantity or 0))) if (ln.hours or ln.rate) else 0,
+                "operatives": int(float(ln.quantity or 0)) if (ln.hours or ln.rate) else 0,
                 "hours": round(float(ln.hours or 0), 2),
                 "rate": float(ln.rate) if ln.rate else None,
                 "rate_is_blended": False,
@@ -413,9 +413,9 @@ def render_invoice_pdf(
             pass
 
     # Columns: Date | Operatives | Timings | Hours | Rate | Amount. A line's description is
-    # not a column: it sits in a panel under that line's figures, across the full width.
+    # not a column: it sits on a compact line under that line's figures, across the full width.
     data = [[hdr["date"], hdr["operatives"], hdr["shift_timing"], hdr["hours"], hdr["rate"], hdr["amount"]]]
-    desc_lbl = ParagraphStyle("DescLbl", parent=cell, fontSize=7, leading=9, fontName="Helvetica-Bold", textColor=BRAND)
+    desc_line = ParagraphStyle("DescLine", parent=cell, fontSize=8, leading=10, textColor=colors.HexColor("#3f3f46"))
     panels = {}  # data row index -> the description panel's content
     for row in rows:
         dated = row.get("shift_date") is not None
@@ -442,12 +442,11 @@ def render_invoice_pdf(
             money(row["amount"] or 0),
         ])
         if desc or detail:
-            content = [Paragraph(_esc(hdr["description"]), desc_lbl), Spacer(1, 2)]
-            if desc:
-                content.append(Paragraph(_esc(desc).replace("\n", "<br/>"), cell))
+            # One compact line under the figures: the description, then its details in grey.
+            text = _esc(desc).replace("\n", "<br/>") if desc else ""
             if detail:
-                content.append(Paragraph(_esc(" · ".join(detail)), cell_muted))
-            panels[len(data) - 1] = content
+                text += ('<font color="#71717a" size="7.5">%s%s</font>' % (" · " if desc else "", _esc(" · ".join(detail))))
+            panels[len(data) - 1] = Paragraph(text, desc_line)
     no_lines = len(data) == 1
     if no_lines:
         data.append([Paragraph("No line items", cell_muted), "", "", "", "", ""])
@@ -481,26 +480,16 @@ def render_invoice_pdf(
     for idx in range(1, len(data)):
         out.append([data[idx][i] for i in keep])
         if idx in panels:
-            panel = Table([[panels[idx]]], colWidths=[sum(col_widths) - 0.4 * cm])
-            panel.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, -1), PANEL),
-                ("LEFTPADDING", (0, 0), (-1, -1), 9),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 9),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-            ]))
-            out.append([panel] + [""] * (ncols - 1))
+            out.append([panels[idx]] + [""] * (ncols - 1))
             r = len(out) - 1
             style_cmds += [
                 ("SPAN", (0, r), (-1, r)),
-                ("LEFTPADDING", (0, r), (-1, r), 0.2 * cm),
-                ("RIGHTPADDING", (0, r), (-1, r), 0.2 * cm),
                 ("TOPPADDING", (0, r), (-1, r), 0),
-                ("BOTTOMPADDING", (0, r), (-1, r), 10),
+                ("BOTTOMPADDING", (0, r), (-1, r), 8),
                 ("ALIGN", (0, r), (-1, r), "LEFT"),
             ]
             # The figures and their panel read as one item: no rule between them.
-            style_cmds.append(("BOTTOMPADDING", (0, r - 1), (-1, r - 1), 6))
+            style_cmds.append(("BOTTOMPADDING", (0, r - 1), (-1, r - 1), 3))
         line_end_rows.append(len(out) - 1)
     data = out
     first_is_date = 0 in keep

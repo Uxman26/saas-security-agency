@@ -152,9 +152,24 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
   const showOperatives = dayRows.some((r) => (r.operatives ?? 0) > 0);
   const showHours = dayRows.some((r) => r.hours > 0);
   const showRate = dayRows.some((r) => !!r.rate);
+  // Date and Description are separate columns: each shows only when some line fills it in.
+  const rowText = (row: (typeof dayRows)[number]) => {
+    const desc = row.description && row.description.trim().toLowerCase() !== DEFAULT_DESCRIPTION ? row.description.trim() : '';
+    const service = row.serviceDetail.trim();
+    const serviceShown =
+      service && ![desc, ...row.siteNames].some((v) => v.trim().toLowerCase() === service.toLowerCase()) ? service : '';
+    const detail = [serviceShown, row.staffNames.join(', '), multiSite ? row.siteNames.join(', ') : ''].filter(Boolean);
+    return { desc, detail };
+  };
+  const showDate = dayRows.some((r) => !!r.shiftDate);
+  const showDescription = dayRows.some((r) => {
+    const t = rowText(r);
+    return !!t.desc || t.detail.length > 0;
+  });
   const columns = (
     [
       ['date', headers.date, 'text-left'],
+      ['description', headers.description, 'text-left'],
       ['operatives', headers.operatives, 'text-center'],
       ['shift_timing', headers.shift_timing, 'text-center'],
       ['hours', headers.hours, 'text-center'],
@@ -163,6 +178,8 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
     ] as const
   ).filter(
     ([key]) =>
+      (key !== 'date' || showDate) &&
+      (key !== 'description' || showDescription) &&
       (key !== 'shift_timing' || showTiming) &&
       (key !== 'operatives' || showOperatives) &&
       (key !== 'hours' || showHours) &&
@@ -311,29 +328,19 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
                 </tr>
               ) : (
                 dayRows.map((row, idx) => {
-                  const desc = row.description && row.description.trim().toLowerCase() !== DEFAULT_DESCRIPTION ? row.description : '';
-                  // Timings have their own column; keep description / multi-site under Date.
-                  const service = row.serviceDetail.trim();
-                  const serviceShown =
-                    service &&
-                    ![desc, ...row.siteNames].some((v) => v.trim().toLowerCase() === service.toLowerCase())
-                      ? service
-                      : '';
-                  const detail = [
-                    row.shiftDate ? desc : '',
-                    serviceShown,
-                    row.staffNames.join(', '),
-                    multiSite ? row.siteNames.join(', ') : '',
-                  ].filter(Boolean);
+                  const { desc, detail } = rowText(row);
                   const timingLabel = row.timings.join(', ');
                   return (
                     <tr key={row.key} className="border-b border-slate-200" style={{ backgroundColor: idx % 2 ? PANEL : '#fff' }}>
-                      <td className="px-4 py-3.5 text-slate-800">
-                        <span className={row.shiftDate ? 'whitespace-nowrap' : 'font-semibold'}>
-                          {row.shiftDate ? fmtLongDate(row.shiftDate) : row.description || row.label}
-                        </span>
-                        {detail.length ? <span className="mt-0.5 block text-xs text-slate-500">{detail.join(' · ')}</span> : null}
-                      </td>
+                      {showDate ? (
+                        <td className="whitespace-nowrap px-4 py-3.5 text-slate-800">{row.shiftDate ? fmtLongDate(row.shiftDate) : ''}</td>
+                      ) : null}
+                      {showDescription ? (
+                        <td className="px-4 py-3.5 text-slate-800">
+                          {desc ? <span className="block">{desc}</span> : null}
+                          {detail.length ? <span className="mt-0.5 block text-xs text-slate-500">{detail.join(' · ')}</span> : null}
+                        </td>
+                      ) : null}
                       {showOperatives ? (
                         <td className="px-4 py-3.5 text-center tabular-nums text-slate-800">
                           {row.operatives != null && row.operatives > 0 ? row.operatives : ''}

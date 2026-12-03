@@ -385,6 +385,7 @@ def render_invoice_pdf(
     cell_muted = ParagraphStyle("CellMuted", parent=styles["Normal"], fontSize=7, leading=9, textColor=colors.HexColor("#71717a"))
     hdr = {
         "date": "DATE",
+        "description": "DESCRIPTION",
         "operatives": "OPERATIVES",
         "hours": "HOURS",
         "shift_timing": "TIMINGS",
@@ -403,33 +404,40 @@ def render_invoice_pdf(
 
     data = [[
         hdr["date"],
+        hdr["description"],
         hdr["operatives"],
         hdr["shift_timing"],
         hdr["hours"],
         hdr["rate"],
         hdr["amount"],
     ]]
+    any_desc = False
     for row in rows:
         dated = row.get("shift_date") is not None
         desc = (row.get("description") or "").strip()
+        if desc.lower() == DEFAULT_DESCRIPTION:
+            desc = ""
         detail = []
-        if dated and desc and desc.lower() != DEFAULT_DESCRIPTION:
-            detail.append(desc)
         if row.get("service_detail") and row["service_detail"].lower() not in {desc.lower(), *(n.lower() for n in row["site_names"])}:
             detail.append(row["service_detail"])
         if row.get("staff_names"):
             detail.append(", ".join(row["staff_names"]))
         if multi_site and row["site_names"]:
             detail.append(", ".join(row["site_names"]))
-        first = [Paragraph(_esc(_long_date(row["shift_date"]) if dated else (desc or row["label"] or "")), cell if dated else cell_bold)]
+        desc_cell = []
+        if desc:
+            desc_cell.append(Paragraph(_esc(desc), cell))
         if detail:
-            first.append(Paragraph(_esc(" · ".join(detail)), cell_muted))
+            desc_cell.append(Paragraph(_esc(" · ".join(detail)), cell_muted))
+        if desc_cell:
+            any_desc = True
         hours = float(row["hours"] or 0)
         rate = row["rate"]
         ops = int(row["operatives"] or 0)
         timing = row.get("timing") or "—"
         data.append([
-            first,
+            Paragraph(_esc(_long_date(row["shift_date"])), cell) if dated else "",
+            desc_cell or "",
             str(ops) if ops else "",
             "" if timing == "—" else timing,
             _hours(hours) if hours else "",
@@ -437,28 +445,35 @@ def render_invoice_pdf(
             money(row["amount"] or 0),
         ])
     if len(data) == 1:
-        data.append([Paragraph("No line items", cell_muted), "", "", "", "", ""])
-    # Columns: Date | Operatives | Timings | Hours | Rate | Amount. A column no line
-    # fills in (no start/end times, no operatives given) is left out, not shown as dashes.
-    widths = [4.6, 2.4, 3.0, 2.2, 2.6, 3.2]
+        data.append(["", Paragraph("No line items", cell_muted), "", "", "", "", ""])
+        any_desc = True
+    # Columns: Date | Description | Operatives | Timings | Hours | Rate | Amount. A column
+    # no line fills in (no date, no description, no times...) is left out entirely.
+    widths = [3.2, 4.4, 2.2, 2.8, 1.8, 2.2, 2.6]
     drop = set()
-    if not any(int(r["operatives"] or 0) for r in rows):
+    if not any(r.get("shift_date") is not None for r in rows):
+        drop.add(0)
+    if not any_desc:
         drop.add(1)
-    if not any((r.get("timing") or "—") != "—" for r in rows):
+    if not any(int(r["operatives"] or 0) for r in rows):
         drop.add(2)
+    if not any((r.get("timing") or "—") != "—" for r in rows):
+        drop.add(3)
     # Hours and Rate too: a bill of fixed charges has neither.
     if not any(float(r["hours"] or 0) for r in rows):
-        drop.add(3)
-    if not any(r["rate"] for r in rows):
         drop.add(4)
-    keep = [i for i in range(6) if i not in drop]
+    if not any(r["rate"] for r in rows):
+        drop.add(5)
+    keep = [i for i in range(7) if i not in drop]
     data = [[row[i] for i in keep] for row in data]
     spare = sum(widths[i] for i in drop)
     kept = [widths[i] for i in keep]
-    # Give the freed width to Date and Amount.
+    # Give the freed width to the first (text) column and Amount.
     kept[0] += spare * 0.6
     kept[-1] += spare * 0.4
     col_widths = [w * cm for w in kept]
+    # Date and Description (whichever are kept) read left; the figures are centred.
+    text_cols = max(1, sum(1 for i in keep if i in (0, 1)))
     t_lines = Table(data, colWidths=col_widths, repeatRows=1)
     style_cmds = [
         ("BACKGROUND", (0, 0), (-1, 0), BRAND),
@@ -466,7 +481,7 @@ def render_invoice_pdf(
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 8.5),
         ("TEXTCOLOR", (1, 1), (-1, -1), DARK),
-        ("ALIGN", (1, 0), (-2, -1), "CENTER"),
+        ("ALIGN", (text_cols, 0), (-2, -1), "CENTER"),
         ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),
         ("LINEBELOW", (0, 1), (-1, -1), 0.4, LINE),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),

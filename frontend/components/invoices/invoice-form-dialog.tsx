@@ -29,6 +29,7 @@ import {
   Trash2,
   UserRound,
   Users,
+  X,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -53,6 +54,46 @@ import type { Client, ClientBankAccount, CompanyBankAccount, CompanyProfile, Gua
  * sequence — XAEL007 after XAEL006. A number the user typed is left alone; one this hook
  * filled in is replaced when the customer changes. Returns the last number used.
  */
+
+/**
+ * A date / time box with a clear (×) button. Safari draws an empty date or time box
+ * with today's date / a time in grey, so it looks filled in; the × (and the box going
+ * back to that grey look) is the way to remove a value picked by mistake.
+ */
+function ClearableInput({
+  type,
+  value,
+  onChange,
+  label,
+}: {
+  type: 'date' | 'time';
+  value: string;
+  onChange: (v: string) => void;
+  label: string;
+}) {
+  return (
+    <div className="relative">
+      <Input
+        type={type}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={value ? 'pr-8' : 'pr-8 text-muted-foreground/60'}
+      />
+      {value ? (
+        <button
+          type="button"
+          onClick={() => onChange('')}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          aria-label={`Clear ${label}`}
+          title={`Clear ${label}`}
+        >
+          <X className="size-3.5" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 export function useNextInvoiceNumber({
   enabled,
   clientId,
@@ -519,15 +560,16 @@ export function LineItemsEditor({
                 </div>
                 <div className="col-span-2 space-y-1.5 sm:col-span-1">
                   <InvoiceFieldLabel icon={CalendarDays}>Shift date</InvoiceFieldLabel>
-                  <Input type="date" value={line.shift_date} onChange={(e) => setLine(line.key, { shift_date: e.target.value })} />
+                  <ClearableInput type="date" value={line.shift_date} onChange={(v) => setLine(line.key, { shift_date: v })} label="date" />
+                  {!line.shift_date ? <p className="text-[11px] text-muted-foreground">No date: none is shown on the invoice</p> : null}
                 </div>
                 <div className="space-y-1.5">
                   <InvoiceFieldLabel icon={Clock}>Start</InvoiceFieldLabel>
-                  <Input type="time" value={line.shift_start} onChange={(e) => setLine(line.key, { shift_start: e.target.value })} />
+                  <ClearableInput type="time" value={line.shift_start} onChange={(v) => setLine(line.key, { shift_start: v })} label="start time" />
                 </div>
                 <div className="space-y-1.5">
                   <InvoiceFieldLabel icon={Clock}>End</InvoiceFieldLabel>
-                  <Input type="time" value={line.shift_end} onChange={(e) => setLine(line.key, { shift_end: e.target.value })} />
+                  <ClearableInput type="time" value={line.shift_end} onChange={(v) => setLine(line.key, { shift_end: v })} label="end time" />
                 </div>
                 <div className="space-y-1.5">
                   <InvoiceFieldLabel icon={Coffee}>Break</InvoiceFieldLabel>

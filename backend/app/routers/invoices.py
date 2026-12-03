@@ -155,6 +155,9 @@ def _serialize_invoice(
     if recipients is None and db is not None and include_lines:
         recipients = _last_recipients(db, [inv.id]).get(inv.id)
     last_to, last_cc = recipients if recipients else (None, [])
+    rota_generated = False
+    if db is not None and include_lines:
+        rota_generated = invoice_service.rota_generation_meta(db, inv.company_id, inv.id) is not None
     lines_out: list[InvoiceLineResponse] = []
     if include_lines:
         for ln in sorted(inv.lines, key=lambda x: (x.shift_date is None, x.shift_date or date.min, x.id)):
@@ -329,6 +332,7 @@ def _serialize_invoice(
         default_cc=_default_cc(inv, cl, bs, db),
         last_sent_to=last_to,
         last_sent_cc=last_cc,
+        rota_generated=rota_generated,
         client_phone=cl.phone if cl else (bs.contact_phone if bs else None),
         client_address=cl.address if cl else (bs.address if bs else None),
         client_town=getattr(cl, "town_city", None) if cl else (bs.town_city if bs else None),
@@ -410,6 +414,24 @@ def generate_invoice(
         due_date=due_date,
         invoice_number=invoice_number,
     )
+    inv = invoice_service.get_invoice(db, inv.id, current_user.id)
+    return _serialize_invoice(inv, True, db)
+
+
+class RegenerateRequest(BaseModel):
+    period_start: date
+    period_end: date
+
+
+@router.post("/{invoice_id}/regenerate", response_model=InvoiceResponse)
+def regenerate_invoice(
+    invoice_id: int,
+    body: RegenerateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "generate")),
+):
+    """Rebuild a rota-generated invoice's rota lines for a new period (hand-added lines stay)."""
+    inv = invoice_service.regenerate_from_rota(db, invoice_id, current_user.id, body.period_start, body.period_end)
     inv = invoice_service.get_invoice(db, inv.id, current_user.id)
     return _serialize_invoice(inv, True, db)
 

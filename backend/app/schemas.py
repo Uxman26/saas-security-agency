@@ -1925,6 +1925,8 @@ class InvoiceResponse(InvoiceBase):
     # Where this invoice was last emailed (To and CC), so a receipt goes to the same people.
     last_sent_to: Optional[str] = None
     last_sent_cc: list[str] = []
+    # Generated from the rota, so the lines can be re-generated for a new period.
+    rota_generated: bool = False
     client_phone: Optional[str] = None
     client_address: Optional[str] = None
     client_town: Optional[str] = None

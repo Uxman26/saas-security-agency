@@ -1554,6 +1554,9 @@ export const api = {
       if (params.invoice_number?.trim()) q.append('invoice_number', params.invoice_number.trim());
       return request<Invoice>(`/invoices/generate?${q.toString()}`, { method: 'POST' });
     },
+    /** Rebuild a rota-generated invoice's rota lines for a new period; hand-added lines stay. */
+    regenerate: (id: number, body: { period_start: string; period_end: string }): Promise<Invoice> =>
+      request<Invoice>(`/invoices/${id}/regenerate`, { method: 'POST', body: JSON.stringify(body) }),
     revertPayments: (id: number): Promise<Invoice> =>
       request<Invoice>(`/invoices/${id}/revert-payments`, { method: 'POST' }),
     /** `notify: false` changes the status without the automatic email / SMS to the client. */

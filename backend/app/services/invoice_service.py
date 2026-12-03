@@ -967,6 +967,66 @@ def _rota_invoice_shift_lines(
     return lines
 
 
+def _add_rota_lines(db: Session, company_id: int, inv: Invoice, details: list, sites: list, client, allowance_inv: list) -> None:
+    """Add the billed shifts (and standing invoice allowances) to an invoice, one line per
+    shift. Shared by generating an invoice and re-generating one for a new period."""
+    anchor_site_id = sites[0].id
+    special_dates = special_date_set(db, company_id)
+    double_client = bool(getattr(client, "double_rate_special_days", False))
+    for d in details:
+        r = float(
+            resolve_billing_rate(
+                db, company_id, d["guard_id"], d["site_id"], d["shift_type"], d["date"]
+            )
+            or 0
+        )
+        if r < 0 or r > 10_000:
+            r = 0.0
+        if double_client and d["date"] in special_dates:
+            r = r * 2.0
+        hours = float(d["hours"] or 0)
+        if hours < 0 or hours > 24 * 14:
+            continue
+        amt = round(hours * r, 2)
+        shift_label = SHIFT_TYPE_LABELS.get(d["shift_type"], "Shift")
+        if double_client and d["date"] in special_dates:
+            shift_label = f"{shift_label} (special day, double rate)"
+        site_row = next((s for s in sites if s.id == d["site_id"]), None)
+        db.add(
+            InvoiceLine(
+                invoice_id=inv.id,
+                site_id=d["site_id"],
+                guard_id=d["guard_id"],
+                shift_date=d["date"],
+                shift_start=d.get("shift_start"),
+                shift_end=d.get("shift_end"),
+                description=shift_label,
+                service_detail=site_row.name if site_row else None,
+                quantity=1,
+                hours=hours,
+                rate=r,
+                amount=amt,
+                allowance_amount=0,
+            )
+        )
+    for al in allowance_inv:
+        db.add(
+            InvoiceLine(
+                invoice_id=inv.id,
+                site_id=anchor_site_id,
+                guard_id=None,
+                shift_date=None,
+                # Named, so a nil-hours nil-rate line on the bill explains itself instead
+                # of reading as a broken shift.
+                description=f"Allowance: {al.name}",
+                hours=0,
+                rate=0,
+                amount=al.amount,
+                allowance_amount=al.amount,
+            )
+        )
+
+
 def generate_from_rota(
     db: Session,
     period_start: date,
@@ -1125,61 +1185,7 @@ def generate_from_rota(
         client_bank_service.apply_account_to_invoice(db, inv, account=None, company=company)
     db.add(inv)
     db.flush()
-    anchor_site_id = sites[0].id
-    special_dates = special_date_set(db, company.id)
-    double_client = bool(getattr(client, "double_rate_special_days", False))
-    for d in details:
-        r = float(
-            resolve_billing_rate(
-                db, company.id, d["guard_id"], d["site_id"], d["shift_type"], d["date"]
-            )
-            or 0
-        )
-        if r < 0 or r > 10_000:
-            r = 0.0
-        if double_client and d["date"] in special_dates:
-            r = r * 2.0
-        hours = float(d["hours"] or 0)
-        if hours < 0 or hours > 24 * 14:
-            continue
-        amt = round(hours * r, 2)
-        shift_label = SHIFT_TYPE_LABELS.get(d["shift_type"], "Shift")
-        if double_client and d["date"] in special_dates:
-            shift_label = f"{shift_label} (special day, double rate)"
-        site_row = next((s for s in sites if s.id == d["site_id"]), None)
-        db.add(
-            InvoiceLine(
-                invoice_id=inv.id,
-                site_id=d["site_id"],
-                guard_id=d["guard_id"],
-                shift_date=d["date"],
-                shift_start=d.get("shift_start"),
-                shift_end=d.get("shift_end"),
-                description=shift_label,
-                service_detail=site_row.name if site_row else None,
-                quantity=1,
-                hours=hours,
-                rate=r,
-                amount=amt,
-                allowance_amount=0,
-            )
-        )
-    for al in allowance_inv:
-        db.add(
-            InvoiceLine(
-                invoice_id=inv.id,
-                site_id=anchor_site_id,
-                guard_id=None,
-                shift_date=None,
-                # Named, so a nil-hours nil-rate line on the bill explains itself instead
-                # of reading as a broken shift.
-                description=f"Allowance: {al.name}",
-                hours=0,
-                rate=0,
-                amount=al.amount,
-                allowance_amount=al.amount,
-            )
-        )
+    _add_rota_lines(db, company.id, inv, details, sites, client, allowance_inv)
     recalc_invoice_totals(db, inv)
     db.commit()
     db.refresh(inv)
@@ -1215,6 +1221,151 @@ def generate_from_rota(
 
 # Backward-compatible alias — generation no longer reads Assignment rows.
 generate_from_assignments = generate_from_rota
+
+
+def _is_rota_line(ln: InvoiceLine) -> bool:
+    """A line generation wrote: a rota shift (staff and date, not picked by hand) or a
+    standing invoice allowance. Lines typed in by hand are anything else."""
+    if ln.guard_id and ln.shift_date and not ln.show_staff:
+        return True
+    return (
+        not ln.guard_id
+        and not ln.shift_date
+        and float(ln.allowance_amount or 0) > 0
+        and (ln.description or "").startswith("Allowance: ")
+    )
+
+
+def rota_generation_meta(db: Session, company_id: int, invoice_id: int) -> Optional[Dict[str, Any]]:
+    """How an invoice was generated from the rota (client/site, filters, break mode), or
+    None for an invoice that was not generated."""
+    row = (
+        db.query(AuditLog)
+        .filter(
+            AuditLog.company_id == company_id,
+            AuditLog.entity_type == "invoice",
+            AuditLog.entity_id == invoice_id,
+            AuditLog.action == "invoice_generated",
+        )
+        .order_by(AuditLog.id.desc())
+        .first()
+    )
+    if not row:
+        return None
+    try:
+        meta = json.loads(row.meta) if isinstance(row.meta, str) else (row.meta or {})
+    except (TypeError, ValueError):
+        meta = {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def regenerate_from_rota(db: Session, invoice_id: int, user_id: int, period_start: date, period_end: date) -> Invoice:
+    """Rebuild a generated invoice's rota lines for a new period.
+
+    Uses the same client or site, filters and break setting it was first generated with.
+    Only the lines generation wrote (rota shifts and standing allowances) are replaced;
+    lines typed in by hand stay, as do the number, customer, notes, PO, bank and VAT.
+    """
+    inv = get_invoice(db, invoice_id, user_id)
+    company = get_company_by_user_id(db, user_id)
+    meta = rota_generation_meta(db, company.id, inv.id)
+    if meta is None:
+        raise HTTPException(status_code=400, detail="This invoice was not generated from the rota, so it cannot be re-generated.")
+    if period_start > period_end:
+        raise HTTPException(status_code=400, detail="Period start cannot be after period end")
+    if inv.status == "cancelled":
+        raise HTTPException(status_code=400, detail="A cancelled invoice cannot be re-generated.")
+    # Money already taken against the old figures would no longer match the bill.
+    if db.query(Payment.id).filter(Payment.invoice_id == inv.id, Payment.deleted_at.is_(None)).first():
+        raise HTTPException(status_code=400, detail="This invoice has payments recorded. Revert the payments before re-generating it.")
+    if db.query(CreditNote.id).filter(CreditNote.invoice_id == inv.id, CreditNote.deleted_at.is_(None)).first():
+        raise HTTPException(status_code=400, detail="This invoice has a credit note. Remove the credit note before re-generating it.")
+
+    site_id = meta.get("site_id") or None
+    client_id = meta.get("client_id") or inv.client_id
+    site = None
+    if site_id:
+        site = db.query(Site).filter(Site.id == site_id, Site.company_id == company.id).first()
+        if not site:
+            raise HTTPException(status_code=404, detail="The site this invoice was generated for no longer exists.")
+        sites = [site]
+        client_id = site.client_id
+    else:
+        sites = db.query(Site).filter(Site.company_id == company.id, Site.client_id == client_id).all() if client_id else []
+        if not sites:
+            raise HTTPException(status_code=400, detail="No published rota shifts found for this client: it has no sites on the rota.")
+    client = db.query(Client).filter(Client.id == client_id, Client.company_id == company.id).first() if client_id else None
+
+    filters = meta.get("filters") or {}
+    scope = resolve_work_scope(
+        db,
+        company.id,
+        contractor_id=filters.get("contractor_id"),
+        sub_contractor_id=filters.get("sub_contractor_id"),
+        guard_id=int(filters["guard_id"]) if filters.get("guard_id") else None,
+        job_title=filters.get("job_title"),
+    )
+    break_mode = (meta.get("break_mode") or "shift").strip().lower()
+    if break_mode not in INVOICE_BREAK_MODES:
+        break_mode = "shift"
+    details = _rota_invoice_shift_lines(
+        db,
+        company.id,
+        period_start,
+        period_end,
+        client_id=client_id,
+        site_id=site_id,
+        scope=scope,
+        break_mode=break_mode,
+    )
+    if not details:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"No published rota shifts found for {'this site' if client is None else 'this client'} "
+                f"from {period_start:%d/%m/%Y} to {period_end:%d/%m/%Y}. Nothing was changed."
+            ),
+        )
+
+    old_period = (inv.period_start, inv.period_end)
+    removed = 0
+    for ln in list(inv.lines):
+        if _is_rota_line(ln):
+            db.delete(ln)
+            removed += 1
+    db.flush()
+    allowance_inv = db.query(Allowance).filter(Allowance.company_id == company.id, Allowance.in_invoice == True).all()
+    _add_rota_lines(db, company.id, inv, details, sites, client, allowance_inv)
+    inv.period_start = period_start
+    inv.period_end = period_end
+    inv.period_auto = False
+    db.flush()
+    db.expire(inv, ["lines"])
+    recalc_invoice_totals(db, inv)
+    # An issued invoice's ledger entry carries its old total: post it again.
+    if inv.status != "draft":
+        from app.services import accounting_service
+
+        if accounting_service.unpost(db, company.id, "invoice", inv.id):
+            accounting_service.post_invoice_issued(db, company.id, inv)
+    db.commit()
+    db.refresh(inv)
+    log_invoice_audit(
+        db,
+        company.id,
+        user_id,
+        inv.id,
+        "invoice_regenerated",
+        {
+            "from_period": [str(old_period[0]) if old_period[0] else None, str(old_period[1]) if old_period[1] else None],
+            "period_start": str(period_start),
+            "period_end": str(period_end),
+            "lines_replaced": removed,
+            "lines_added": len(details),
+        },
+    )
+    db.commit()
+    return inv
 
 
 def update_invoice_status(db: Session, invoice_id: int, status: str, user_id: int, notify: bool = True) -> Invoice:

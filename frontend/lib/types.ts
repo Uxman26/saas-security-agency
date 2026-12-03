@@ -1976,6 +1976,8 @@ export interface Invoice {
   /** Where the invoice was last emailed (To and CC); a receipt goes to the same people. */
   last_sent_to?: string | null;
   last_sent_cc?: string[];
+  /** Generated from the rota: its lines can be re-generated for a new period. */
+  rota_generated?: boolean;
   client_phone?: string | null;
   client_address?: string | null;
   client_town?: string | null;

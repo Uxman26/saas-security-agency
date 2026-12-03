@@ -30,6 +30,7 @@ import {
   UserRound,
   Users,
   X,
+  RefreshCw,
 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -709,6 +710,9 @@ export function InvoiceFormDialog({
   /** Closing a started invoice asks whether to keep it as a draft. */
   const [askDraft, setAskDraft] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
+  /** Re-generating a rota invoice's lines for a changed period. */
+  const [askRegen, setAskRegen] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
@@ -1005,6 +1009,42 @@ export function InvoiceFormDialog({
     else setAskDraft(false);
   };
 
+  const ukDate = (iso: string) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '');
+  // A rota-generated invoice whose period was changed here can rebuild its lines from the rota.
+  const periodChanged =
+    isEdit &&
+    !!original?.rota_generated &&
+    !!periodStart &&
+    !!periodEnd &&
+    (periodStart !== (original.period_start ?? '').slice(0, 10) || periodEnd !== (original.period_end ?? '').slice(0, 10));
+
+  const regenerate = async () => {
+    if (!original) return;
+    if (periodStart > periodEnd) {
+      toast.error('Period start is after period end');
+      return;
+    }
+    setRegenerating(true);
+    try {
+      const inv = await api.invoices.regenerate(original.id, { period_start: periodStart, period_end: periodEnd });
+      const formLines = (inv.lines ?? []).map(fromServerLine);
+      // Lines typed in here but not saved yet are kept below the re-generated ones.
+      const unsaved = lines.filter((l) => l.id == null && !isBlankLine(l));
+      setOriginal(inv);
+      originalSigs.current = new Map(formLines.map((l) => [l.id as number, lineSignature(l)]));
+      const next = [...formLines, ...unsaved];
+      setLines(next.length ? next : [emptyLine()]);
+      setPeriodStart((inv.period_start ?? '').slice(0, 10));
+      setPeriodEnd((inv.period_end ?? '').slice(0, 10));
+      setAskRegen(false);
+      toast.success(`Re-generated from the rota for ${ukDate(periodStart)} – ${ukDate(periodEnd)}: ${formLines.length} lines`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Re-generate failed');
+    } finally {
+      setRegenerating(false);
+    }
+  };
+
   const handleCreate = async () => {
     const chosen = lines.filter((l) => !isBlankLine(l));
     if (chosen.length === 0) {
@@ -1283,6 +1323,18 @@ export function InvoiceFormDialog({
                 <Eye className="size-4 mr-2" />
                 Preview Invoice
               </Button>
+              {periodChanged ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 border-primary text-base text-primary shadow-sm hover:text-primary sm:w-56"
+                  onClick={() => setAskRegen(true)}
+                  disabled={loadingInvoice || regenerating || saving}
+                >
+                  <RefreshCw className={`size-4 mr-2 ${regenerating ? 'animate-spin' : ''}`} />
+                  Re-generate
+                </Button>
+              ) : null}
               <Button className="h-11 flex-1 text-base shadow-sm" onClick={() => void submit()} disabled={!canSubmit}>
                 <Send className="size-4 mr-2" />
                 {saving ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save Invoice' : 'Create Invoice'}
@@ -1291,6 +1343,26 @@ export function InvoiceFormDialog({
           </div>
         )}
       </DialogContent>
+      <Dialog open={askRegen} onOpenChange={(o) => !regenerating && setAskRegen(o)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Re-generate from the rota?</DialogTitle>
+            <DialogDescription>
+              The rota shifts on this invoice are replaced with the published shifts from {ukDate(periodStart)} to{' '}
+              {ukDate(periodEnd)}. Lines you added by hand stay, and so do the invoice number, notes and other details.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setAskRegen(false)} disabled={regenerating}>
+              Cancel
+            </Button>
+            <Button onClick={() => void regenerate()} disabled={regenerating}>
+              <RefreshCw className={`size-4 mr-2 ${regenerating ? 'animate-spin' : ''}`} />
+              {regenerating ? 'Re-generating…' : 'Re-generate'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={askDraft} onOpenChange={(o) => !savingDraft && setAskDraft(o)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

@@ -115,12 +115,46 @@ def _default_cc(inv: Invoice, cl, bs, db: Session | None) -> list[str]:
     return out[:10]
 
 
+def _last_recipients(db: Session, ids: list[int]) -> dict[int, tuple[str, list[str]]]:
+    """Per invoice, the To and CC of the latest email of the invoice itself (from the audit log)."""
+    if not ids:
+        return {}
+    import json
+
+    rows = (
+        db.query(AuditLog.entity_id, AuditLog.meta)
+        .filter(
+            AuditLog.entity_type == "invoice",
+            AuditLog.entity_id.in_(ids),
+            AuditLog.action == "invoice_emailed",
+        )
+        .order_by(AuditLog.created_at.asc(), AuditLog.id.asc())
+        .all()
+    )
+    out: dict[int, tuple[str, list[str]]] = {}
+    for entity_id, meta in rows:
+        try:
+            data = json.loads(meta) if meta else {}
+        except Exception:
+            continue
+        to = (data.get("recipient") or "").strip() if isinstance(data, dict) else ""
+        if to:
+            cc = [str(a).strip() for a in (data.get("cc") or []) if str(a).strip()]
+            out[entity_id] = (to, cc[:10])  # later rows overwrite: the newest wins
+    return out
+
+
 def _serialize_invoice(
     inv: Invoice,
     include_lines: bool,
     db: Session | None = None,
     settlements: tuple[float, float] | None = None,
+    recipients: tuple[str, list[str]] | None = None,
 ) -> InvoiceResponse:
+    # The list passes these in (one batched query); a single invoice looks them up here.
+    if recipients is None and db is not None and include_lines:
+        recipients = _last_recipients(db, [inv.id]).get(inv.id)
+    last_to, last_cc = recipients if recipients else (None, [])
     lines_out: list[InvoiceLineResponse] = []
     if include_lines:
         for ln in sorted(inv.lines, key=lambda x: (x.shift_date is None, x.shift_date or date.min, x.id)):
@@ -293,6 +327,8 @@ def _serialize_invoice(
         swift_code=swift_code,
         client_email=cl.email if cl else (bs.contact_email if bs else None),
         default_cc=_default_cc(inv, cl, bs, db),
+        last_sent_to=last_to,
+        last_sent_cc=last_cc,
         client_phone=cl.phone if cl else (bs.contact_phone if bs else None),
         client_address=cl.address if cl else (bs.address if bs else None),
         client_town=getattr(cl, "town_city", None) if cl else (bs.town_city if bs else None),
@@ -479,9 +515,19 @@ def list_invoices(
     ids = [inv.id for inv in rows]
     settlements = batch_invoice_settlements(db, ids)
     last_sent, last_paid = _last_activity(db, ids)
+    recipients = _last_recipients(db, ids)
+    # The list skips the billed-site lookup; load those sites in one go so a site-billed
+    # invoice still carries the site's email (send / receipt dialogs prefill from it).
+    from app.models import Site
+
+    site_ids = {i.billed_site_id for i in rows if getattr(i, "billed_site_id", None)}
+    sites = {s.id: s for s in db.query(Site).filter(Site.id.in_(site_ids)).all()} if site_ids else {}
     out = []
     for inv in rows:
-        item = _serialize_invoice(inv, False, db, settlements=settlements.get(inv.id))
+        item = _serialize_invoice(inv, False, db, settlements=settlements.get(inv.id), recipients=recipients.get(inv.id))
+        site = sites.get(getattr(inv, "billed_site_id", None))
+        if site is not None and not item.client_email:
+            item.client_email = site.contact_email
         item.last_sent_at = last_sent.get(inv.id) or inv.sent_at
         item.last_paid_at = last_paid.get(inv.id)
         out.append(item)

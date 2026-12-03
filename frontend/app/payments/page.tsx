@@ -35,6 +35,7 @@ import { canModule } from '@/lib/permissions';
 import { formatDateUK, localDateKey } from '@/lib/date-format';
 import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
 import { invoiceFilename, invoiceLabel } from '@/lib/invoice-utils';
+import { receiptSendRequest } from '@/lib/invoice-send';
 
 
 export default function PaymentsPage() {
@@ -692,14 +693,7 @@ export default function PaymentsPage() {
                                     size="sm"
                                     title="Send receipt"
                                     onClick={() =>
-                                      setSendRequest({
-                                        title: `Receipt for invoice ${inv ? invoiceLabel(inv) : `#${p.invoice_id}`}`,
-                                        description: 'Check the receipt, then email it to the customer as a PDF, download it or print it.',
-                                        email: inv?.client_email,
-                                        allowCc: true,
-      send: (to, cc) => api.invoices.sendReceipt(p.invoice_id!, to, cc),
-                                        pdf: { load: () => api.invoices.receiptPdf(p.invoice_id!), filename: inv ? invoiceFilename(inv, 'Receipt') : `Receipt-${p.invoice_id}.pdf` },
-                                      })
+                                      setSendRequest(receiptSendRequest(inv ?? undefined, p.invoice_id!))
                                     }
                                   >
                                     <Send className="size-4" />

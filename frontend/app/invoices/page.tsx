@@ -26,7 +26,7 @@ import { downloadBlob } from '@/lib/download-blob';
 import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
 import { ReminderPreviewDialog } from '@/components/invoices/reminder-preview-dialog';
 import { useInvoiceHoverPreview } from '@/components/invoices/invoice-hover-preview';
-import { invoiceSendRequest } from '@/lib/invoice-send';
+import { invoiceSendRequest, receiptSendRequest } from '@/lib/invoice-send';
 import { formatDateUK, localDateKey, localDateOffset } from '@/lib/date-format';
 import { formatMoney } from '@/lib/rota-shifts-utils';
 import { formatInvoiceMoney, invoiceCurrencyCode } from '@/lib/invoice-currency';
@@ -730,14 +730,7 @@ export default function InvoicesPage() {
   const canRecordPayment = canModule(user, 'payments', 'create');
 
   const openSendReceipt = (inv: Invoice) =>
-    setSendRequest({
-      title: `Receipt for invoice ${invoiceLabel(inv)}`,
-      description: 'Check the receipt, then email it to the customer as a PDF, download it or print it.',
-      email: inv.client_email,
-      allowCc: true,
-      send: (to, cc) => api.invoices.sendReceipt(inv.id, to, cc),
-      pdf: { load: () => api.invoices.receiptPdf(inv.id), filename: invoiceFilename(inv, 'Receipt') },
-    });
+    setSendRequest(receiptSendRequest(inv, inv.id));
 
   const downloadReceipt = async (inv: Invoice) => {
     try {

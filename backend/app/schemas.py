@@ -1904,6 +1904,9 @@ class InvoiceResponse(InvoiceBase):
     client_email: Optional[str] = None
     # CC addresses saved on the client and billed site, prefilled when sending.
     default_cc: list[str] = []
+    # Where this invoice was last emailed (To and CC), so a receipt goes to the same people.
+    last_sent_to: Optional[str] = None
+    last_sent_cc: list[str] = []
     client_phone: Optional[str] = None
     client_address: Optional[str] = None
     client_town: Optional[str] = None

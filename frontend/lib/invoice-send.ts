@@ -40,3 +40,23 @@ export function invoiceSendRequest(inv: Invoice, onDone: () => void): SendDocume
       : undefined,
   };
 }
+
+/**
+ * The "send receipt" dialog, addressed to whoever the invoice itself was last emailed to
+ * (To and CC), falling back to the client's address and saved CCs if it never was.
+ */
+export function receiptSendRequest(inv: Invoice | undefined, invoiceId: number): SendDocumentRequest {
+  const sentCc = inv?.last_sent_cc ?? [];
+  return {
+    title: `Receipt for invoice ${inv ? invoiceLabel(inv) : `#${invoiceId}`}`,
+    description: 'Check the receipt, then email it to the customer as a PDF, download it or print it.',
+    email: inv?.last_sent_to || inv?.client_email,
+    allowCc: true,
+    cc: inv?.last_sent_to ? sentCc : (inv?.default_cc ?? []),
+    send: (to, cc) => api.invoices.sendReceipt(invoiceId, to, cc),
+    pdf: {
+      load: () => api.invoices.receiptPdf(invoiceId),
+      filename: inv ? invoiceFilename(inv, 'Receipt') : `Receipt-${invoiceId}.pdf`,
+    },
+  };
+}

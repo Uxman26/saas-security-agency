@@ -1956,6 +1956,9 @@ export interface Invoice {
   client_email?: string | null;
   /** CC addresses saved on the client and billed site; prefilled when sending. */
   default_cc?: string[];
+  /** Where the invoice was last emailed (To and CC); a receipt goes to the same people. */
+  last_sent_to?: string | null;
+  last_sent_cc?: string[];
   client_phone?: string | null;
   client_address?: string | null;
   client_town?: string | null;

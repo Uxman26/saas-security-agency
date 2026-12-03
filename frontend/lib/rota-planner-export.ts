@@ -1,4 +1,5 @@
 import { api } from '@/lib/api';
+import { downloadBlob } from '@/lib/download-blob';
 import {
   attKey,
   attStatusLabel,
@@ -25,14 +26,6 @@ function rotaFilename(state: RotaJsState, ext: string, who?: string) {
   return `${person}${safe(state.rotaName || 'rota')}_${from}_${to}.${ext}`;
 }
 
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 export function downloadPlannerRotaCsv(
   state: RotaJsState,

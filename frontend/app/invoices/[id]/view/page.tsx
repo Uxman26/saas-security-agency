@@ -2,7 +2,7 @@
 
 import { downloadBlob } from '@/lib/download-blob';
 import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
-import { invoiceSendRequest } from '@/lib/invoice-send';
+import { invoiceSendRequest, receiptSendRequest } from '@/lib/invoice-send';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -178,14 +178,7 @@ export default function InvoiceViewPage() {
                         variant="outline"
                         size="sm"
                         onClick={() =>
-                          setSendRequest({
-                            title: `Receipt for invoice ${invoiceLabel(inv)}`,
-                            description: 'Check the receipt, then email it to the customer as a PDF, download it or print it.',
-                            email: inv.client_email,
-                            allowCc: true,
-      send: (to, cc) => api.invoices.sendReceipt(inv.id, to, cc),
-                            pdf: { load: () => api.invoices.receiptPdf(inv.id), filename: invoiceFilename(inv, 'Receipt') },
-                          })
+                          setSendRequest(receiptSendRequest(inv, inv.id))
                         }
                       >
                         <Send className="size-4 mr-1" /> Send receipt

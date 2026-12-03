@@ -31,7 +31,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -706,6 +706,9 @@ export function InvoiceFormDialog({
   const isEdit = invoiceId != null;
   const [loadingInvoice, setLoadingInvoice] = useState(false);
   const [saving, setSaving] = useState(false);
+  /** Closing a started invoice asks whether to keep it as a draft. */
+  const [askDraft, setAskDraft] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
@@ -931,20 +934,25 @@ export function InvoiceFormDialog({
   };
 
   /**
-   * Closing a new invoice that already has a customer keeps it as a draft instead of
-   * losing what was typed. Without a client or site there is nothing it could belong to.
+   * A new invoice with a customer and something typed can be kept as a draft. Closing one
+   * asks first (save as draft / discard); nothing is saved without the user choosing it.
    */
-  const saveDraftOnClose = async () => {
+  const draftWorthy = () => {
     const target = billTo === 'client' ? clientId : siteId;
-    if (isEdit || saving || !target) return;
+    if (isEdit || saving || !target) return false;
     const chosen = lines.filter((l) => !isBlankLine(l));
-    const touched =
-      chosen.length > 0 || !!periodStart || !!periodEnd || !!po.trim() || !!notes.trim() || !!rotaReview.trim() || !!invoiceNumber.trim();
-    if (!touched) return;
+    return (
+      chosen.length > 0 || !!periodStart || !!periodEnd || !!po.trim() || !!notes.trim() || !!rotaReview.trim() || !!invoiceNumber.trim()
+    );
+  };
+
+  /** Saves the form as a draft; false if it could not be saved (the form stays open). */
+  const saveDraft = async (): Promise<boolean> => {
     if (periodStart && periodEnd && periodStart > periodEnd) {
       toast.error('Draft not saved: period start is after period end');
-      return;
+      return false;
     }
+    const chosen = lines.filter((l) => !isBlankLine(l));
     try {
       const inv = await api.invoices.create({
         ...(billTo === 'site' ? { site_id: parseInt(siteId, 10) } : { client_id: parseInt(clientId, 10) }),
@@ -964,15 +972,37 @@ export function InvoiceFormDialog({
       });
       toast.success(`Invoice ${invoiceLabel(inv)} saved as a draft`);
       onDraftSaved?.(inv);
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? `Draft not saved: ${err.message}` : 'Draft not saved');
+      return false;
     }
   };
 
+  const finishClose = () => {
+    setAskDraft(false);
+    onOpenChange(false);
+    reset();
+  };
+
   const close = (o: boolean) => {
-    if (!o) void saveDraftOnClose();
-    onOpenChange(o);
-    if (!o) reset();
+    if (o) {
+      onOpenChange(true);
+      return;
+    }
+    if (draftWorthy()) {
+      setAskDraft(true);
+      return;
+    }
+    finishClose();
+  };
+
+  const saveDraftAndClose = async () => {
+    setSavingDraft(true);
+    const ok = await saveDraft();
+    setSavingDraft(false);
+    if (ok) finishClose();
+    else setAskDraft(false);
   };
 
   const handleCreate = async () => {
@@ -1261,6 +1291,29 @@ export function InvoiceFormDialog({
           </div>
         )}
       </DialogContent>
+      <Dialog open={askDraft} onOpenChange={(o) => !savingDraft && setAskDraft(o)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Save this invoice as a draft?</DialogTitle>
+            <DialogDescription>
+              Save it as a draft to finish later, or discard it. A discarded invoice is not saved anywhere.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button variant="ghost" onClick={() => setAskDraft(false)} disabled={savingDraft}>
+              Keep editing
+            </Button>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
+              <Button variant="outline" className="text-destructive hover:text-destructive" onClick={finishClose} disabled={savingDraft}>
+                Discard
+              </Button>
+              <Button onClick={() => void saveDraftAndClose()} disabled={savingDraft}>
+                {savingDraft ? 'Saving…' : 'Save as draft'}
+              </Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
         <DialogContent className={INVOICE_DIALOG_CONTENT_CLASS}>
           <InvoiceDialogHeader icon={Eye} title="Invoice preview" description="How the invoice will look once saved. Nothing has been saved yet." />

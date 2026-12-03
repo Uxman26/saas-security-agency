@@ -459,7 +459,8 @@ def render_invoice_pdf(
         any_desc = True
     # Columns: Date | Description | Operatives | Timings | Hours | Rate | Amount. A column
     # no line fills in (no date, no description, no times...) is left out entirely.
-    widths = [3.2, 4.4, 2.2, 2.8, 1.8, 2.2, 2.6]
+    # Date is wide enough for "30 September 2026" on one line.
+    widths = [3.6, 4.0, 2.2, 2.8, 1.8, 2.2, 2.6]
     drop = set()
     if not any(r.get("shift_date") is not None for r in rows):
         drop.add(0)
@@ -478,9 +479,10 @@ def render_invoice_pdf(
     data = [[row[i] for i in keep] for row in data]
     spare = sum(widths[i] for i in drop)
     kept = [widths[i] for i in keep]
-    # Give the freed width to the first (text) column and Amount.
-    kept[0] += spare * 0.6
-    kept[-1] += spare * 0.4
+    # The freed width goes to the text: Description when it is kept, else the first column.
+    # The figures then stay evenly spaced at the right instead of a gap opening before Amount.
+    grow = keep.index(1) if 1 in keep else 0
+    kept[grow] += spare
     col_widths = [w * cm for w in kept]
     # Date and Description (whichever are kept) read left; the figures are centred.
     text_cols = max(1, sum(1 for i in keep if i in (0, 1)))

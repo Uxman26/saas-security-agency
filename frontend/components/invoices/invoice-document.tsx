@@ -309,11 +309,13 @@ export function InvoiceDocument({ invoice, printId = 'invoice-print', editableHe
                       <input
                         className={`w-full bg-transparent uppercase outline-none placeholder:text-white/70 ${align}`}
                         value={label}
+                        placeholder={DEFAULT_HEADERS[key]}
                         onChange={(e) => setHeaders({ ...headers, [key]: e.target.value })}
                         onBlur={(e) => onHeadersChange({ ...headers, [key]: e.target.value })}
                       />
                     ) : (
-                      label
+                      // A title cleared to blank prints the standard one, as the PDF does.
+                      label?.trim() || DEFAULT_HEADERS[key]
                     )}
                   </th>
                 ))}

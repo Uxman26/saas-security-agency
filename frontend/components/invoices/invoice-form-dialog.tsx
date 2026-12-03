@@ -45,7 +45,7 @@ import { cn } from '@/lib/utils';
 import { localDateKey } from '@/lib/date-format';
 import { invoiceLabel, syncPaymentTermsNote } from '@/lib/invoice-utils';
 import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
-import { addressLines } from '@/lib/address';
+import { CLIENT_BILLING_KEYS, SITE_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
 import type { Client, ClientBankAccount, CompanyBankAccount, CompanyProfile, Guard, Invoice, InvoiceLine, Site } from '@/lib/types';
 
 /**
@@ -1344,10 +1344,12 @@ function buildPreviewInvoice({
   const subtotal = Math.round(previewLines.reduce((n, l) => n + l.amount, 0) * 100) / 100;
   const tax = Math.round(subtotal * fields.tax_rate) / 100;
   const companyAddress = (() => {
-    const a = (profile?.address || '').trim();
-    const pc = (profile?.postcode || '').trim();
-    if (pc && !a.replace(/\s/g, '').toUpperCase().includes(pc.replace(/\s/g, '').toUpperCase())) return a ? `${a}, ${pc}` : pc;
-    return a;
+    // One part per line, like the PDF: first line ... country.
+    const v = readAddress(profile, STD_ADDRESS_KEYS);
+    const a = v.line1.trim();
+    const pc = v.postcode.trim();
+    const dupPostcode = pc && a.replace(/\s/g, '').toUpperCase().includes(pc.replace(/\s/g, '').toUpperCase());
+    return formatAddress({ ...v, postcode: dupPostcode ? '' : pc });
   })();
   // Who it is billed to: the client, else the site standing in for one.
   const billBase = original && !customerChanged
@@ -1389,14 +1391,14 @@ function buildPreviewInvoice({
             site?.billing_name?.trim() || client?.billing_name?.trim() || client?.name || site?.name || null,
           bill_to_address:
             (site
-              ? addressLines(site.invoice_address, site.billing_town_city, site.billing_county, site.billing_postcode)
+              ? formatAddress(readAddress(site, SITE_BILLING_KEYS))
               : '') ||
             (client
-              ? addressLines(client.billing_address, client.billing_town_city, client.billing_county, client.billing_postcode)
+              ? formatAddress(readAddress(client, CLIENT_BILLING_KEYS))
               : '') ||
             (client
-              ? addressLines(client.address, client.town_city, client.county, client.postcode)
-              : addressLines(site?.address, site?.town_city, site?.county, site?.postcode)),
+              ? formatAddress(readAddress(client, STD_ADDRESS_KEYS))
+              : formatAddress(readAddress(site, STD_ADDRESS_KEYS))),
         };
   const bill = { ...billBase, ...billTo };
   const bank = account

@@ -55,7 +55,9 @@ import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
-import { addressLines } from '@/lib/address';
+import { CLIENT_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
+import { FormAddressFields } from '@/components/address-fields';
+import { DEFAULT_COUNTRY } from '@/lib/countries';
 import { BulkExportButton, BulkImportButton } from '@/components/bulk-io-dialog';
 type ClientFormData = z.output<typeof clientSchema>;
 type RenewFormData = z.output<typeof clientRenewSchema>;
@@ -135,21 +137,8 @@ function ClientForm({
             </p>
           )}
         </div>
-        <div className="space-y-1 sm:col-span-2">
-          <Label>Address</Label>
-          <Input {...register('address')} placeholder="123 Business Park" />
-        </div>
-        <div className="space-y-1">
-          <Label>Town/City</Label>
-          <Input {...register('town_city')} maxLength={200} placeholder="e.g. London" />
-        </div>
-        <div className="space-y-1">
-          <Label>County</Label>
-          <Input {...register('county')} maxLength={100} placeholder="e.g. Middlesex" />
-        </div>
-        <div className="space-y-1">
-          <Label>Postcode</Label>
-          <Input {...register('postcode')} placeholder="e.g. E15 2AB" />
+        <div className="sm:col-span-2">
+          <FormAddressFields form={form} keys={STD_ADDRESS_KEYS} idPrefix="client" />
         </div>
         <div className="sm:col-span-2 border-t pt-3">
           <p className="text-sm font-semibold">Registered company / billing details</p>
@@ -162,28 +151,9 @@ function ClientForm({
           <Input {...register('billing_name')} placeholder="e.g. ABC Holdings Limited" />
           {errors.billing_name && <p className="text-xs text-destructive">{errors.billing_name.message}</p>}
         </div>
-        <div className="space-y-1 sm:col-span-2">
-          <Label>Registered / billing address</Label>
-          <textarea
-            {...register('billing_address')}
-            rows={2}
-            placeholder={'e.g. Beldham House\nParr Road'}
-            className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          {errors.billing_address && <p className="text-xs text-destructive">{errors.billing_address.message}</p>}
-        </div>
-        <div className="space-y-1">
-          <Label>Billing town/city</Label>
-          <Input {...register('billing_town_city')} maxLength={200} placeholder="e.g. Stanmore" />
-        </div>
-        <div className="space-y-1">
-          <Label>Billing county</Label>
-          <Input {...register('billing_county')} maxLength={100} placeholder="e.g. Middlesex" />
-        </div>
-        <div className="space-y-1">
-          <Label>Billing postcode</Label>
-          <Input {...register('billing_postcode')} maxLength={20} placeholder="e.g. HA7 1NP" />
-          {errors.billing_postcode && <p className="text-xs text-destructive">{errors.billing_postcode.message}</p>}
+        <div className="sm:col-span-2 space-y-2">
+          <Label className="text-sm font-medium">Registered / billing address</Label>
+          <FormAddressFields form={form} keys={CLIENT_BILLING_KEYS} idPrefix="client-billing" />
         </div>
         <div className="space-y-1">
           <Label>Contract start</Label>
@@ -280,15 +250,11 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
     ['Contact person', client.contact_person || '—'],
     ['Email', client.email || '—'],
     ['Phone', client.phone || '—'],
-    ['Address', client.address || '—'],
-    ['Town/City', client.town_city || '—'],
-    ['County', client.county || '—'],
-    ['Postcode', client.postcode || '—'],
+    ['Address', formatAddress(readAddress(client, STD_ADDRESS_KEYS)) || '—'],
     ['Registered company name', client.billing_name || '—'],
     [
       'Billing address',
-      addressLines(client.billing_address, client.billing_town_city, client.billing_county, client.billing_postcode) ||
-        '—',
+      formatAddress(readAddress(client, CLIENT_BILLING_KEYS)) || '—',
     ],
     ['Contract start', client.contract_start_date || '—'],
     ['Contract end', client.contract_end_date || '—'],
@@ -361,6 +327,10 @@ export default function ClientsPage() {
     town_city: '',
     county: '',
     postcode: '',
+    address_line_2: '',
+    country: DEFAULT_COUNTRY,
+    billing_address_line_2: '',
+    billing_country: '',
     billing_name: '',
     billing_address: '',
     billing_town_city: '',
@@ -424,6 +394,10 @@ export default function ClientsPage() {
       town_city: client.town_city ?? '',
       county: client.county ?? '',
       postcode: client.postcode ?? '',
+      address_line_2: client.address_line_2 ?? '',
+      country: client.country ?? '',
+      billing_address_line_2: client.billing_address_line_2 ?? '',
+      billing_country: client.billing_country ?? '',
       billing_name: client.billing_name ?? '',
       billing_address: client.billing_address ?? '',
       billing_town_city: client.billing_town_city ?? '',
@@ -802,7 +776,7 @@ export default function ClientsPage() {
                           {client.deleted_at ? <Pill tone="muted">Archived</Pill> : null}
                         </div>
                         <p className="mt-2 truncate text-xs text-muted-foreground">
-                          {[client.address, client.town_city, client.county, client.postcode].filter(Boolean).join(', ') || 'No address'}
+                          {formatAddress(readAddress(client, STD_ADDRESS_KEYS)).split('\n').join(', ') || 'No address'}
                         </p>
                       </div>
                     );

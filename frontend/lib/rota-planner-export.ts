@@ -104,16 +104,3 @@ export async function downloadPlannerRotaPdf(state: RotaJsState, who?: string) {
   return true;
 }
 
-/** The rota PDF with only one employee's row: their own shifts, for them to keep. */
-export async function downloadEmployeeRotaPdf(state: RotaJsState, empId: string) {
-  const emp = state.employees.find((e) => e.id === empId);
-  if (!emp || !state.days.length) return false;
-  const prefix = `${empId}:`;
-  const only: RotaJsState = {
-    ...state,
-    employees: [emp],
-    shifts: { [empId]: state.shifts[empId] ?? {} },
-    attendance: Object.fromEntries(Object.entries(state.attendance).filter(([k]) => k.startsWith(prefix))),
-  };
-  return downloadPlannerRotaPdf(only, emp.name);
-}

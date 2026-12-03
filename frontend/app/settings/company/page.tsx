@@ -12,6 +12,8 @@ import { Label } from '@/components/ui/label';
 import { PasswordInput } from '@/components/ui/password-input';
 import { api } from '@/lib/api';
 import type { CompanyProfile } from '@/lib/types';
+import { AddressFields } from '@/components/address-fields';
+import { EMPTY_ADDRESS, STD_ADDRESS_KEYS, readAddress, writeAddress, type AddressValue } from '@/lib/address';
 import { Building2, Upload, User as UserIcon, Wallet } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/contexts/auth-context';
@@ -114,8 +116,7 @@ export default function CompanySettingsPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [address, setAddress] = useState('');
-  const [postcode, setPostcode] = useState('');
+  const [address, setAddress] = useState<AddressValue>(EMPTY_ADDRESS);
   const [registrationNumber, setRegistrationNumber] = useState('');
   const [vatNumber, setVatNumber] = useState('');
   const [website, setWebsite] = useState('');
@@ -131,8 +132,7 @@ export default function CompanySettingsPage() {
         setName(p.name);
         setEmail(p.email ?? '');
         setPhone(p.phone ?? '');
-        setAddress(p.address ?? '');
-        setPostcode(p.postcode ?? '');
+        setAddress(readAddress(p, STD_ADDRESS_KEYS));
         setRegistrationNumber(p.registration_number ?? '');
         setVatNumber(p.vat_number ?? '');
         setWebsite(p.website ?? '');
@@ -151,8 +151,7 @@ export default function CompanySettingsPage() {
         name: name.trim(),
         email: email.trim() || undefined,
         phone: phone.trim() || undefined,
-        address: address.trim() || undefined,
-        postcode: postcode.trim() || undefined,
+        ...writeAddress(address, STD_ADDRESS_KEYS),
         registration_number: registrationNumber.trim() || undefined,
         vat_number: vatNumber.trim() || undefined,
         website: website.trim() || undefined,
@@ -376,18 +375,8 @@ export default function CompanySettingsPage() {
                   <Label>Website</Label>
                   <Input type="url" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="https://www.company.com" />
                 </div>
-                <div className="space-y-1">
-                  <Label>Postcode</Label>
-                  <Input value={postcode} onChange={(e) => setPostcode(e.target.value)} placeholder="e.g. E15 2AB" />
-                </div>
-                <div className="space-y-1 sm:col-span-2 lg:col-span-3">
-                  <Label>Address</Label>
-                  <textarea
-                    className="w-full min-h-[80px] rounded-md border border-input bg-background px-3 py-2 text-sm"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Street, city"
-                  />
+                <div className="sm:col-span-2 lg:col-span-3">
+                  <AddressFields value={address} onChange={setAddress} idPrefix="company" />
                 </div>
                 <div className="space-y-1">
                   <Label>Company registration number</Label>

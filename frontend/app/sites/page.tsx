@@ -52,6 +52,9 @@ import { DEFAULT_SITE_COLOR, SiteColorPicker } from '@/components/site-color-pic
 import { useAuth } from '@/contexts/auth-context';
 import { canModule, isPortalRole } from '@/lib/permissions';
 import { BulkExportButton, BulkImportButton } from '@/components/bulk-io-dialog';
+import { FormAddressFields } from '@/components/address-fields';
+import { SITE_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
+import { DEFAULT_COUNTRY } from '@/lib/countries';
 
 function SiteForm({
   form,
@@ -196,10 +199,8 @@ function SiteForm({
           <Label>Site colour</Label>
           <SiteColorPicker value={color} onChange={(c) => setValue('color', c)} />
         </div>
-        <div className="space-y-1 sm:col-span-2">
-          <Label>Address</Label>
-          <Input {...register('address')} placeholder="123 High Street" />
-          {errors.address && <p className="text-xs text-destructive">{errors.address.message}</p>}
+        <div className="sm:col-span-2">
+          <FormAddressFields form={form} keys={STD_ADDRESS_KEYS} idPrefix="site" required />
         </div>
         <div className="space-y-1 sm:col-span-2">
           <Label>Site Assignment Instructions</Label>
@@ -210,20 +211,6 @@ function SiteForm({
           />
           <p className="text-xs text-muted-foreground">Use bullets and sub-points. Staff see these on mobile and must confirm they have read them.</p>
           {errors.assignment_instructions && <p className="text-xs text-destructive">{errors.assignment_instructions.message}</p>}
-        </div>
-        <div className="space-y-1">
-          <Label>Town/City</Label>
-          <Input {...register('town_city')} maxLength={200} placeholder="e.g. London" />
-          {errors.town_city && <p className="text-xs text-destructive">{errors.town_city.message}</p>}
-        </div>
-        <div className="space-y-1">
-          <Label>County</Label>
-          <Input {...register('county')} maxLength={100} placeholder="e.g. Middlesex" />
-        </div>
-        <div className="space-y-1">
-          <Label>Postcode <span className="text-destructive">*</span></Label>
-          <Input {...register('postcode')} placeholder="e.g. E15 2AB" />
-          {errors.postcode && <p className="text-xs text-destructive">{errors.postcode.message}</p>}
         </div>
         <div className="sm:col-span-2 border-t pt-3">
           <p className="text-sm font-semibold">Registered company / billing details</p>
@@ -237,28 +224,9 @@ function SiteForm({
           <Input {...register('billing_name')} placeholder="e.g. ABC Holdings Limited" />
           {errors.billing_name && <p className="text-xs text-destructive">{errors.billing_name.message}</p>}
         </div>
-        <div className="space-y-1 sm:col-span-2">
-          <Label>Registered / billing address</Label>
-          <textarea
-            {...register('invoice_address')}
-            rows={2}
-            placeholder={'e.g. Beldham House\nParr Road'}
-            className="flex w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          {errors.invoice_address && <p className="text-xs text-destructive">{errors.invoice_address.message}</p>}
-        </div>
-        <div className="space-y-1">
-          <Label>Billing town/city</Label>
-          <Input {...register('billing_town_city')} maxLength={200} placeholder="e.g. Stanmore" />
-        </div>
-        <div className="space-y-1">
-          <Label>Billing county</Label>
-          <Input {...register('billing_county')} maxLength={100} placeholder="e.g. Middlesex" />
-        </div>
-        <div className="space-y-1">
-          <Label>Billing postcode</Label>
-          <Input {...register('billing_postcode')} maxLength={20} placeholder="e.g. HA7 1NP" />
-          {errors.billing_postcode && <p className="text-xs text-destructive">{errors.billing_postcode.message}</p>}
+        <div className="sm:col-span-2 space-y-2">
+          <Label className="text-sm font-medium">Registered / billing address</Label>
+          <FormAddressFields form={form} keys={SITE_BILLING_KEYS} idPrefix="site-billing" />
         </div>
         <div className="space-y-1">
           <Label>Latitude</Label>
@@ -458,6 +426,7 @@ export default function SitesPage() {
       default_hourly_rate: undefined,
       contractor_id: undefined,
       color: DEFAULT_SITE_COLOR,
+      country: DEFAULT_COUNTRY,
       create_login: false,
       login_email: '',
       login_full_name: '',
@@ -486,7 +455,11 @@ export default function SitesPage() {
       assignment_instructions: data.assignment_instructions?.trim() || undefined,
       town_city: data.town_city?.trim() || null,
       county: data.county?.trim() || null,
-      postcode: data.postcode || undefined,
+      postcode: data.postcode?.trim().toUpperCase() || undefined,
+      address_line_2: data.address_line_2?.trim() || null,
+      country: data.country?.trim() || null,
+      billing_address_line_2: data.billing_address_line_2?.trim() || null,
+      billing_country: data.billing_country?.trim() || null,
       billing_name: data.billing_name?.trim() || null,
       invoice_address: data.invoice_address?.trim() || null,
       billing_town_city: data.billing_town_city?.trim() || null,
@@ -565,6 +538,10 @@ export default function SitesPage() {
       town_city: site.town_city ?? '',
       county: site.county ?? '',
       postcode: site.postcode ?? '',
+      address_line_2: site.address_line_2 ?? '',
+      country: site.country ?? '',
+      billing_address_line_2: site.billing_address_line_2 ?? '',
+      billing_country: site.billing_country ?? '',
       billing_name: site.billing_name ?? '',
       invoice_address: site.invoice_address ?? '',
       billing_town_city: site.billing_town_city ?? '',
@@ -908,7 +885,7 @@ export default function SitesPage() {
                         ) : null}
                       </div>
                       <p className="mt-2 truncate text-xs text-muted-foreground">
-                        {[site.address, site.town_city, site.county, site.postcode].filter(Boolean).join(', ') || 'No address'}
+                        {formatAddress(readAddress(site, STD_ADDRESS_KEYS)).split('\n').join(', ') || 'No address'}
                       </p>
                     </div>
                   ))}
@@ -1004,7 +981,7 @@ export default function SitesPage() {
                           <TableCell className="whitespace-nowrap font-medium">
                             {site.default_hourly_rate != null ? `£${Number(site.default_hourly_rate).toFixed(2)}/hr` : '-'}
                           </TableCell>
-                          <TableCell className="max-w-[200px] truncate">{[site.address, site.town_city].filter(Boolean).join(', ') || '-'}</TableCell>
+                          <TableCell className="max-w-[200px] truncate">{[site.address, site.address_line_2, site.town_city].filter(Boolean).join(', ') || '-'}</TableCell>
                           <TableCell>{site.postcode || '-'}</TableCell>
                           <TableCell>{site.contact_person || '-'}</TableCell>
                           <TableCell>{site.contact_email || '-'}</TableCell>

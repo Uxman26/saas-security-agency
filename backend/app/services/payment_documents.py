@@ -42,6 +42,24 @@ class _Document:
     table: list[list[str]] = field(default_factory=list)
 
 
+
+def _vendor_address(vendor) -> str:
+    """A vendor's address on one line: first line, second line, town, county, postcode, country."""
+    if vendor is None:
+        return ""
+    from app.services.invoice_billto import address_block
+
+    return ", ".join(
+        address_block(
+            vendor.address,
+            getattr(vendor, "town_city", None),
+            getattr(vendor, "county", None),
+            getattr(vendor, "postcode", None),
+            getattr(vendor, "address_line_2", None),
+            getattr(vendor, "country", None),
+        ).splitlines()
+    )
+
 def _money(amount: float, currency: Optional[str]) -> str:
     code = (currency or "GBP").upper()
     return f"{INVOICE_CURRENCIES.get(code, code + ' ')}{float(amount):,.2f}"
@@ -276,7 +294,7 @@ def render_remittance(db: Session, exp: Expense) -> bytes:
             title="Remittance Advice",
             reference=f"Reference {reference}",
             party_line=f"to {exp.vendor_name.strip()}",
-            party_detail=(exp.vendor.address or "") if exp.vendor else "",
+            party_detail=_vendor_address(exp.vendor),
             paid_on=exp.paid_on or exp.expense_date,
             amount_text=f"{total} GBP",
             method_label=_method_label(exp.payment_method),

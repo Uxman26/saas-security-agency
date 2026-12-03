@@ -1,5 +1,7 @@
 'use client';
 
+import { AddressFields } from '@/components/address-fields';
+import { LEAD_ADDRESS_KEYS, readAddress, writeAddressStrings } from '@/lib/address';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -83,16 +85,11 @@ export function LeadFormFields({ form, onChange, statuses, onBlurContact, dupes 
           ))}
         </div>
       ) : null}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <Label>City</Label>
-          <Input value={form.city} onChange={(e) => set({ city: e.target.value })} />
-        </div>
-        <div className="space-y-1">
-          <Label>Postcode</Label>
-          <Input value={form.postcode} onChange={(e) => set({ postcode: e.target.value })} />
-        </div>
-      </div>
+      <AddressFields
+        idPrefix="lead"
+        value={readAddress(form, LEAD_ADDRESS_KEYS)}
+        onChange={(a) => set(writeAddressStrings(a, LEAD_ADDRESS_KEYS) as Partial<LeadFormState>)}
+      />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="space-y-1">
           <Label>Source</Label>

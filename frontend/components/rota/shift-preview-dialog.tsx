@@ -116,6 +116,51 @@ function dateParts(dk: string) {
   }
 }
 
+/**
+ * The Shift preview content for one employee, laid out for the image (and the PDF that
+ * "Download rota" saves). The dialog shows the same rows.
+ */
+export function buildShiftImageData(
+  employee: EmployeeRec,
+  state: RotaJsState,
+  rotaName: string | undefined,
+  siteByName: { get(key: string): Parameters<typeof formatSiteAddress>[0] }
+): ShiftImageData {
+  const rows = state.days.flatMap((dk) =>
+    shiftsInTimeOrder((state.shifts[employee.id]?.[dk] || []) as ShiftRec[]).map(({ shift }) => ({ dk, shift }))
+  );
+  const totalHours = rows.reduce((sum, r) => sum + calcHours(r.shift), 0);
+  const siteCount = new Set(rows.map((r) => normalizeSiteKey(shiftSiteLine(r.shift))).filter(Boolean)).size;
+  const weekLabel =
+    state.days.length > 0
+      ? `${fmtLongDate(state.days[0])} – ${fmtLongDate(state.days[state.days.length - 1])}`
+      : '—';
+  return {
+    employeeName: employee.name,
+    rotaName: rotaName || state.rotaName || 'Rota',
+    totalHours: formatHoursDecimal(totalHours),
+    totalShifts: rows.length,
+    totalSites: siteCount,
+    week: weekLabel,
+    rows: rows.map(({ dk, shift }) => {
+      const { weekday, day, month } = dateParts(dk);
+      const site = shiftSiteLine(shift);
+      return {
+        weekday,
+        day,
+        month,
+        time: `${shift.start} – ${shift.end}`,
+        hours: formatHoursDecimal(calcHours(shift)),
+        dotColor: shift.color,
+        period: periodOf(shift),
+        site,
+        note: (shift.notes || shift.label || '').trim() || undefined,
+        address: formatSiteAddress(siteByName.get(normalizeSiteKey(site))) || undefined,
+      };
+    }),
+  };
+}
+
 export function ShiftPreviewDialog({ open, onOpenChange, employee, state, rotaName }: Props) {
   const { data: sites = [] } = useSites();
   const siteByName = useMemo(() => buildSiteIndex(sites), [sites]);
@@ -139,33 +184,10 @@ export function ShiftPreviewDialog({ open, onOpenChange, employee, state, rotaNa
   const resolvedRotaName = rotaName || state.rotaName || 'Rota';
 
   // The same content as the dialog, laid out for the image sent on WhatsApp.
-  const imageData = useMemo<ShiftImageData | null>(() => {
-    if (!employee) return null;
-    return {
-      employeeName: employee.name,
-      rotaName: resolvedRotaName,
-      totalHours: formatHoursDecimal(totalHours),
-      totalShifts: rows.length,
-      totalSites: siteCount,
-      week: weekLabel,
-      rows: rows.map(({ dk, shift }) => {
-        const { weekday, day, month } = dateParts(dk);
-        const site = shiftSiteLine(shift);
-        return {
-          weekday,
-          day,
-          month,
-          time: `${shift.start} – ${shift.end}`,
-          hours: formatHoursDecimal(calcHours(shift)),
-          dotColor: shift.color,
-          period: periodOf(shift),
-          site,
-          note: (shift.notes || shift.label || '').trim() || undefined,
-          address: formatSiteAddress(siteByName.get(normalizeSiteKey(site))) || undefined,
-        };
-      }),
-    };
-  }, [employee, resolvedRotaName, totalHours, rows, siteCount, weekLabel, siteByName]);
+  const imageData = useMemo<ShiftImageData | null>(
+    () => (employee ? buildShiftImageData(employee, state, rotaName, siteByName) : null),
+    [employee, state, rotaName, siteByName]
+  );
 
   // Built ahead of the click: copying to the clipboard must happen while the click still
   // counts as a user action, which an image rendered after it could outlast.

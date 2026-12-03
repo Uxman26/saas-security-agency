@@ -644,6 +644,10 @@ class CompanyProfileUpdate(BaseModel):
     phone: Optional[str] = None
     address: Optional[str] = None
     postcode: Optional[str] = None
+    address_line_2: Optional[str] = None
+    town_city: Optional[str] = None
+    county: Optional[str] = None
+    country: Optional[str] = None
     website: Optional[str] = None
     registration_number: Optional[str] = None
     vat_number: Optional[str] = None
@@ -663,6 +667,10 @@ class CompanyProfileResponse(BaseModel):
     phone: Optional[str] = None
     address: Optional[str] = None
     postcode: Optional[str] = None
+    address_line_2: Optional[str] = None
+    town_city: Optional[str] = None
+    county: Optional[str] = None
+    country: Optional[str] = None
     website: Optional[str] = None
     registration_number: Optional[str] = None
     vat_number: Optional[str] = None
@@ -726,6 +734,7 @@ class GuardBase(BaseModel):
     town_city: Optional[str] = None
     county: Optional[str] = None
     postcode: Optional[str] = None
+    country: Optional[str] = None
     address: Optional[str] = None
     emergency_first_name: Optional[str] = None
     emergency_last_name: Optional[str] = None
@@ -739,6 +748,7 @@ class GuardBase(BaseModel):
     emergency_town_city: Optional[str] = None
     emergency_county: Optional[str] = None
     emergency_postcode: Optional[str] = None
+    emergency_country: Optional[str] = None
     bank_account_name: Optional[str] = None
     bank_name: Optional[str] = None
     bank_branch: Optional[str] = None
@@ -810,7 +820,7 @@ class GuardBase(BaseModel):
         mins = d.get("contracted_week_mins")
         if (hrs or 0) > 0 or (mins or 0) > 0:
             d["weekly_contracted_hours"] = float(hrs or 0) + float(mins or 0) / 60.0
-        lines = [d.get("address_line_1"), d.get("address_line_2"), d.get("address_line_3"), d.get("town_city"), d.get("county"), d.get("postcode")]
+        lines = [d.get("address_line_1"), d.get("address_line_2"), d.get("address_line_3"), d.get("town_city"), d.get("county"), d.get("postcode"), d.get("country")]
         joined = ", ".join(x.strip() for x in lines if x and str(x).strip())
         if joined and not d.get("address"):
             d["address"] = joined
@@ -912,6 +922,10 @@ class SiteBase(BaseModel):
     billing_town_city: Optional[str] = Field(default=None, max_length=200)
     billing_county: Optional[str] = Field(default=None, max_length=100)
     billing_postcode: Optional[str] = Field(default=None, max_length=20)
+    address_line_2: Optional[str] = Field(default=None, max_length=200)
+    country: Optional[str] = Field(default=None, max_length=100)
+    billing_address_line_2: Optional[str] = Field(default=None, max_length=200)
+    billing_country: Optional[str] = Field(default=None, max_length=100)
     contact_person: Optional[str] = None
     contact_email: Optional[EmailStr] = None
     # Copied in on every invoice email for this site (comma-separated, max 10).
@@ -1260,6 +1274,10 @@ class ClientBase(BaseModel):
     billing_town_city: Optional[str] = Field(default=None, max_length=200)
     billing_county: Optional[str] = Field(default=None, max_length=100)
     billing_postcode: Optional[str] = Field(default=None, max_length=20)
+    address_line_2: Optional[str] = Field(default=None, max_length=200)
+    country: Optional[str] = Field(default=None, max_length=100)
+    billing_address_line_2: Optional[str] = Field(default=None, max_length=200)
+    billing_country: Optional[str] = Field(default=None, max_length=100)
     contact_person: Optional[str] = None
     double_rate_special_days: bool = False
     contract_start_date: Optional[date] = None
@@ -2839,6 +2857,9 @@ class LeadCreate(BaseModel):
     address: Optional[str] = None
     city: Optional[str] = None
     postcode: Optional[str] = None
+    address_line_2: Optional[str] = None
+    county: Optional[str] = None
+    country: Optional[str] = None
     comments: Optional[str] = None
     source: Optional[str] = None
     status: Optional[str] = "new"
@@ -2862,6 +2883,9 @@ class LeadUpdate(BaseModel):
     address: Optional[str] = None
     city: Optional[str] = None
     postcode: Optional[str] = None
+    address_line_2: Optional[str] = None
+    county: Optional[str] = None
+    country: Optional[str] = None
     comments: Optional[str] = None
     source: Optional[str] = None
     status: Optional[str] = None
@@ -2962,6 +2986,9 @@ class LeadResponse(BaseModel):
     address: Optional[str] = None
     city: Optional[str] = None
     postcode: Optional[str] = None
+    address_line_2: Optional[str] = None
+    county: Optional[str] = None
+    country: Optional[str] = None
     comments: Optional[str] = None
     source: Optional[str] = None
     status: str
@@ -3955,6 +3982,7 @@ class EmergencyContactBase(BaseModel):
     town_city: Optional[str] = None
     county: Optional[str] = None
     postcode: Optional[str] = None
+    country: Optional[str] = None
     is_primary: Optional[bool] = None
 
 

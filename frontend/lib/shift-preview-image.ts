@@ -114,10 +114,11 @@ function safeColor(ctx: CanvasRenderingContext2D, color: string | null | undefin
   return ok ? color : fallback;
 }
 
-export function renderShiftPreviewPng(data: ShiftImageData): Promise<Blob> {
+/** Draws the preview. `footer` adds the totals strip under the table. */
+function drawShiftPreview(data: ShiftImageData, footer = true): HTMLCanvasElement {
   const font = fontStack();
   const measure = document.createElement('canvas').getContext('2d');
-  if (!measure) return Promise.reject(new Error('Canvas not supported'));
+  if (!measure) throw new Error('Canvas not supported');
   const f = (weight: number, size: number, italic = false) => `${italic ? 'italic ' : ''}${weight} ${size}px ${font}`;
 
   // Lay out each row first so the canvas can be sized to fit.
@@ -140,14 +141,14 @@ export function renderShiftPreviewPng(data: ShiftImageData): Promise<Blob> {
   const theadH = 38;
   const emptyH = 80;
   const bodyH = data.rows.length ? rowLayouts.reduce((s, l) => s + l.h, 0) : emptyH;
-  const footerH = data.rows.length ? 70 : 0;
+  const footerH = footer && data.rows.length ? 70 : 0;
   const height = headerH + 20 + tilesH + 20 + theadH + bodyH + (footerH ? 20 + footerH : 0) + PAD;
 
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH * SCALE;
   canvas.height = height * SCALE;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return Promise.reject(new Error('Canvas not supported'));
+  if (!ctx) throw new Error('Canvas not supported');
   ctx.scale(SCALE, SCALE);
   ctx.textBaseline = 'alphabetic';
 
@@ -408,9 +409,64 @@ export function renderShiftPreviewPng(data: ShiftImageData): Promise<Blob> {
     });
   }
 
+  return canvas;
+}
+
+function canvasBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create image'))), 'image/png');
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Could not create image'))), type, quality);
   });
+}
+
+export async function renderShiftPreviewPng(data: ShiftImageData): Promise<Blob> {
+  return canvasBlob(drawShiftPreview(data), 'image/png');
+}
+
+/**
+ * The Shift preview as a one-page PDF (no totals strip under the table), for
+ * "Download rota". The page is A4 wide and as tall as the preview needs.
+ */
+export async function renderShiftPreviewPdf(data: ShiftImageData): Promise<Blob> {
+  const canvas = drawShiftPreview(data, false);
+  const jpeg = new Uint8Array(await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer());
+  const pageW = 595.28; // A4 width in points
+  const pageH = Math.round((pageW * canvas.height) / canvas.width * 100) / 100;
+  return jpegToPdf(jpeg, canvas.width, canvas.height, pageW, pageH);
+}
+
+/** A minimal PDF holding one JPEG that fills the page. */
+function jpegToPdf(jpeg: Uint8Array, imgW: number, imgH: number, pageW: number, pageH: number): Blob {
+  const enc = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [];
+  let length = 0;
+  const push = (part: string | Uint8Array) => {
+    const bytes = typeof part === 'string' ? enc.encode(part) : part;
+    chunks.push(bytes);
+    length += bytes.length;
+  };
+  const obj = (n: number, body: (string | Uint8Array)[]) => {
+    offsets[n] = length;
+    push(`${n} 0 obj\n`);
+    body.forEach(push);
+    push('\nendobj\n');
+  };
+  const content = `q ${pageW} 0 0 ${pageH} 0 0 cm /Im0 Do Q`;
+  push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, ['<< /Type /Catalog /Pages 2 0 R >>']);
+  obj(2, ['<< /Type /Pages /Kids [3 0 R] /Count 1 >>']);
+  obj(3, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`]);
+  obj(4, [
+    `<< /Type /XObject /Subtype /Image /Width ${imgW} /Height ${imgH} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`,
+    jpeg,
+    '\nendstream',
+  ]);
+  obj(5, [`<< /Length ${content.length} >>\nstream\n${content}\nendstream`]);
+  const xref = length;
+  push(`xref\n0 6\n0000000000 65535 f \n`);
+  for (let i = 1; i <= 5; i++) push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(chunks as BlobPart[], { type: 'application/pdf' });
 }
 
 /** True on phones and tablets, where the share sheet can hand an image straight to WhatsApp. */

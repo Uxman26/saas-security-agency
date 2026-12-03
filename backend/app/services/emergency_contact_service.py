@@ -30,6 +30,7 @@ _LEGACY_MAP = {
     "town_city": "emergency_town_city",
     "county": "emergency_county",
     "postcode": "emergency_postcode",
+    "country": "emergency_country",
 }
 
 
@@ -83,6 +84,7 @@ def _payload(data: dict) -> dict:
         "town_city",
         "county",
         "postcode",
+        "country",
     ):
         if field in data:
             value = data.get(field)

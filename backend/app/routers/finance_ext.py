@@ -19,8 +19,20 @@ class VendorIn(BaseModel):
     email: Optional[str] = None
     phone: Optional[str] = None
     address: Optional[str] = None
+    address_line_2: Optional[str] = None
+    town_city: Optional[str] = None
+    county: Optional[str] = None
+    postcode: Optional[str] = None
+    country: Optional[str] = None
     notes: Optional[str] = None
     status: str = "active"
+
+
+_VENDOR_FIELDS = ("id", "name", "email", "phone", "address", "address_line_2", "town_city", "county", "postcode", "country", "notes", "status")
+
+
+def _vendor_out(r: Vendor) -> dict:
+    return {k: getattr(r, k, None) for k in _VENDOR_FIELDS}
 
 
 @router.get("/vendors")
@@ -32,10 +44,7 @@ def list_vendors(db: Session = Depends(get_db), user: User = Depends(require_mod
         .order_by(Vendor.name.asc())
         .all()
     )
-    return [
-        {"id": r.id, "name": r.name, "email": r.email, "phone": r.phone, "address": r.address, "notes": r.notes, "status": r.status}
-        for r in rows
-    ]
+    return [_vendor_out(r) for r in rows]
 
 
 @router.post("/vendors", status_code=201)
@@ -45,7 +54,7 @@ def create_vendor(body: VendorIn, db: Session = Depends(get_db), user: User = De
     db.add(row)
     db.commit()
     db.refresh(row)
-    return {"id": row.id, "name": row.name, "email": row.email, "phone": row.phone, "address": row.address, "notes": row.notes, "status": row.status}
+    return _vendor_out(row)
 
 
 @router.patch("/vendors/{vendor_id}")
@@ -59,7 +68,7 @@ def patch_vendor(vendor_id: int, body: VendorIn, db: Session = Depends(get_db), 
     for k, v in body.model_dump().items():
         setattr(row, k, v)
     db.commit()
-    return {"id": row.id, "name": row.name, "email": row.email, "phone": row.phone, "address": row.address, "notes": row.notes, "status": row.status}
+    return _vendor_out(row)
 
 
 @router.delete("/vendors/{vendor_id}", status_code=204)

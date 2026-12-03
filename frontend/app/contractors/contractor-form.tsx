@@ -6,6 +6,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PhoneInput } from '@/components/ui/phone-input';
+import { AddressFields } from '@/components/address-fields';
+import { STD_ADDRESS_KEYS, readAddress, writeAddressStrings } from '@/lib/address';
+import { DEFAULT_COUNTRY } from '@/lib/countries';
 
 export type ContractorFormValues = {
   name: string;
@@ -13,8 +16,11 @@ export type ContractorFormValues = {
   contact_email: string;
   contact_phone: string;
   address: string;
+  address_line_2: string;
   town_city: string;
+  county: string;
   postcode: string;
+  country: string;
 };
 
 const empty: ContractorFormValues = {
@@ -23,8 +29,11 @@ const empty: ContractorFormValues = {
   contact_email: '',
   contact_phone: '',
   address: '',
+  address_line_2: '',
   town_city: '',
+  county: '',
   postcode: '',
+  country: DEFAULT_COUNTRY,
 };
 
 export function ContractorForm({
@@ -70,8 +79,11 @@ export function ContractorForm({
           contact_email: form.contact_email.trim().replace(/[<>]/g, ''),
           contact_phone: phone,
           address: form.address.trim().replace(/[<>]/g, ''),
+          address_line_2: form.address_line_2.trim().replace(/[<>]/g, ''),
           town_city: form.town_city.trim().replace(/[<>]/g, ''),
-          postcode: form.postcode.trim().replace(/[<>]/g, ''),
+          county: form.county.trim().replace(/[<>]/g, ''),
+          postcode: form.postcode.trim().toUpperCase().replace(/[<>]/g, ''),
+          country: form.country.trim(),
         });
       }}
     >
@@ -122,33 +134,11 @@ export function ContractorForm({
           />
           {phoneError ? <p className="text-xs text-destructive">{phoneError}</p> : null}
         </div>
-        <div className="space-y-1 min-w-0 sm:col-span-2">
-          <Label>Address</Label>
-          <Input
-            className="min-w-0"
-            value={form.address}
-            onChange={(e) => set('address', e.target.value)}
-            maxLength={500}
-          />
-        </div>
-        <div className="space-y-1 min-w-0">
-          <Label>Town/City</Label>
-          <Input
-            className="min-w-0"
-            value={form.town_city}
-            onChange={(e) => set('town_city', e.target.value)}
-            maxLength={200}
-            placeholder="e.g. London"
-          />
-        </div>
-        <div className="space-y-1 min-w-0">
-          <Label>Postcode</Label>
-          <Input
-            className="min-w-0"
-            value={form.postcode}
-            onChange={(e) => set('postcode', e.target.value)}
-            placeholder="e.g. E15 2AB"
-            maxLength={20}
+        <div className="min-w-0 sm:col-span-2">
+          <AddressFields
+            idPrefix="contractor"
+            value={readAddress(form, STD_ADDRESS_KEYS)}
+            onChange={(a) => setForm((f) => ({ ...f, ...(writeAddressStrings(a, STD_ADDRESS_KEYS) as Partial<ContractorFormValues>) }))}
           />
         </div>
       </div>

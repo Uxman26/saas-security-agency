@@ -25,11 +25,13 @@ def _s(v: Any) -> str:
     return str(v).strip() if v is not None else ""
 
 
-def address_block(street: Any, town: Any, county: Any, postcode: Any) -> str:
-    """An address the way it is printed: street lines, then town, county and postcode,
-    each on its own line. Blank parts are left out."""
-    lines = [ln.strip() for ln in _s(street).splitlines() if ln.strip()]
-    return "\n".join(lines + [p for p in (_s(town), _s(county), _s(postcode)) if p])
+def address_block(
+    street: Any, town: Any, county: Any, postcode: Any, line2: Any = None, country: Any = None
+) -> str:
+    """An address the way it is printed: first line, second line, town/city, county,
+    postcode and country, each on its own line. Blank parts are left out."""
+    lines = [ln.strip() for part in (street, line2) for ln in _s(part).splitlines() if ln.strip()]
+    return "\n".join(lines + [p for p in (_s(town), _s(county), _s(postcode), _s(country)) if p])
 
 
 def _billing_address_of(row, street_attr: str) -> str:
@@ -41,6 +43,8 @@ def _billing_address_of(row, street_attr: str) -> str:
         getattr(row, "billing_town_city", None),
         getattr(row, "billing_county", None),
         getattr(row, "billing_postcode", None),
+        getattr(row, "billing_address_line_2", None),
+        getattr(row, "billing_country", None),
     )
 
 
@@ -50,6 +54,8 @@ def _main_address_of(row) -> str:
         getattr(row, "town_city", None),
         getattr(row, "county", None),
         getattr(row, "postcode", None),
+        getattr(row, "address_line_2", None),
+        getattr(row, "country", None),
     )
 
 

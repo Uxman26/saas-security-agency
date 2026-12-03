@@ -312,6 +312,9 @@ export default function ContractorsDirectoryPage() {
                             ...(v.address ? { address: v.address } : {}),
                             ...(v.town_city ? { town_city: v.town_city } : {}),
                             ...(v.postcode ? { postcode: v.postcode } : {}),
+                            ...(v.address_line_2 ? { address_line_2: v.address_line_2 } : {}),
+                            ...(v.county ? { county: v.county } : {}),
+                            ...(v.country ? { country: v.country } : {}),
                           });
                           setAddOpen(false);
                           await load();

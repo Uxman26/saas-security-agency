@@ -1,5 +1,6 @@
 'use client';
 
+import { STD_ADDRESS_KEYS, formatAddress, readAddress, writeAddress, writeAddressStrings } from '@/lib/address';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -99,9 +100,7 @@ export default function ContractorDetailPage() {
                         type: row.type,
                         contact_email: row.contact_email || '',
                         contact_phone: row.contact_phone || '',
-                        address: row.address || '',
-                        town_city: row.town_city || '',
-                        postcode: row.postcode || '',
+                        ...writeAddressStrings(readAddress(row, STD_ADDRESS_KEYS), STD_ADDRESS_KEYS),
                       }}
                       onSubmit={async (v) => {
                         setSaving(true);
@@ -111,9 +110,7 @@ export default function ContractorDetailPage() {
                             type: v.type,
                             contact_email: v.contact_email || undefined,
                             contact_phone: v.contact_phone || undefined,
-                            address: v.address || undefined,
-                            town_city: v.town_city || undefined,
-                            postcode: v.postcode || undefined,
+                            ...writeAddress(readAddress(v, STD_ADDRESS_KEYS), STD_ADDRESS_KEYS),
                           });
                           setEditOpen(false);
                           await load();
@@ -183,9 +180,7 @@ export default function ContractorDetailPage() {
                 <CardContent className="space-y-1 text-sm break-words">
                   <p>Email: {row.contact_email || '—'}</p>
                   <p>Phone: {row.contact_phone || '—'}</p>
-                  <p>Address: {row.address || '—'}</p>
-                  <p>Town/City: {row.town_city || '—'}</p>
-                  <p>Postcode: {row.postcode || '—'}</p>
+                  <p className="whitespace-pre-line">Address: {formatAddress(readAddress(row, STD_ADDRESS_KEYS)) || '—'}</p>
                 </CardContent>
               </Card>
 

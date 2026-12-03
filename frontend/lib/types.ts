@@ -480,6 +480,10 @@ export interface CompanyProfile {
   phone?: string | null;
   address?: string | null;
   postcode?: string | null;
+  address_line_2?: string | null;
+  town_city?: string | null;
+  county?: string | null;
+  country?: string | null;
   registration_number?: string | null;
   vat_number?: string | null;
   logo_url?: string | null;
@@ -867,6 +871,7 @@ export interface Guard {
   town_city?: string;
   county?: string;
   postcode?: string;
+  country?: string | null;
   address?: string;
   emergency_first_name?: string;
   emergency_last_name?: string;
@@ -880,6 +885,7 @@ export interface Guard {
   emergency_town_city?: string;
   emergency_county?: string;
   emergency_postcode?: string;
+  emergency_country?: string | null;
   bank_account_name?: string;
   bank_name?: string;
   bank_branch?: string;
@@ -960,6 +966,10 @@ export interface Site {
   billing_town_city?: string | null;
   billing_county?: string | null;
   billing_postcode?: string | null;
+  address_line_2?: string | null;
+  country?: string | null;
+  billing_address_line_2?: string | null;
+  billing_country?: string | null;
   contact_person?: string;
   contact_email?: string;
   /** Comma-separated addresses copied in on this site's invoice emails. */
@@ -1553,6 +1563,10 @@ export interface Client {
   billing_town_city?: string | null;
   billing_county?: string | null;
   billing_postcode?: string | null;
+  address_line_2?: string | null;
+  country?: string | null;
+  billing_address_line_2?: string | null;
+  billing_country?: string | null;
   contact_person?: string;
   double_rate_special_days?: boolean;
   contract_start_date?: string;
@@ -1587,6 +1601,9 @@ export interface Lead {
   address?: string | null;
   city?: string | null;
   postcode?: string | null;
+  address_line_2?: string | null;
+  county?: string | null;
+  country?: string | null;
   comments?: string | null;
   source?: string | null;
   status: string;
@@ -2301,6 +2318,9 @@ export interface DirectoryContractor {
   address?: string | null;
   town_city?: string | null;
   postcode?: string | null;
+  address_line_2?: string | null;
+  county?: string | null;
+  country?: string | null;
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -2348,6 +2368,11 @@ export interface Vendor {
   email?: string | null;
   phone?: string | null;
   address?: string | null;
+  address_line_2?: string | null;
+  town_city?: string | null;
+  county?: string | null;
+  postcode?: string | null;
+  country?: string | null;
   notes?: string | null;
   status: string;
 }
@@ -3011,6 +3036,7 @@ export interface EmergencyContact {
   town_city?: string | null;
   county?: string | null;
   postcode?: string | null;
+  country?: string | null;
   is_primary: boolean;
   created_at?: string;
 }

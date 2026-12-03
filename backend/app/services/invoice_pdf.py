@@ -19,14 +19,24 @@ def _money(v: float, currency: Optional[str] = None) -> str:
 
 
 def company_full_address(company: Optional[Company]) -> str:
-    """The company address with its postcode on the line below, unless it already has it."""
+    """The company address, one part per line: first line, second line, town/city,
+    county, postcode, country. A postcode already typed into the street is not repeated."""
     if company is None:
         return ""
-    address = (company.address or "").strip()
+    from app.services.invoice_billto import address_block
+
+    street = (company.address or "").strip()
     postcode = (getattr(company, "postcode", None) or "").strip()
-    if postcode and postcode.replace(" ", "").upper() not in address.replace(" ", "").upper():
-        address = f"{address}\n{postcode}" if address else postcode
-    return address
+    if postcode and postcode.replace(" ", "").upper() in street.replace(" ", "").upper():
+        postcode = ""
+    return address_block(
+        street,
+        getattr(company, "town_city", None),
+        getattr(company, "county", None),
+        postcode,
+        getattr(company, "address_line_2", None),
+        getattr(company, "country", None),
+    )
 
 
 def _company_contact(company: Company, admin: Optional[User]) -> tuple[str, str, str]:

@@ -1,5 +1,6 @@
 'use client';
 
+import { LEAD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
 import { use, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ProtectedRoute } from '@/components/protected-route';
@@ -239,12 +240,6 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
                   <p>
                     <span className="text-muted-foreground">Value:</span> £{Number(lead.estimated_value || 0).toLocaleString()}
                   </p>
-                  <p>
-                    <span className="text-muted-foreground">City:</span> {String(lead.city || '—')}
-                  </p>
-                  <p>
-                    <span className="text-muted-foreground">Postcode:</span> {String(lead.postcode || '—')}
-                  </p>
                   {lead.next_follow_up_at ? (
                     <p>
                       <span className="text-muted-foreground">Follow-up:</span> {new Date(String(lead.next_follow_up_at)).toLocaleString()}
@@ -293,8 +288,9 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
                       <span className="text-muted-foreground">Additional phone:</span> {String(lead.phone_secondary)}
                     </p>
                   ) : null}
-                  <p>
-                    <span className="text-muted-foreground">Address:</span> {String(lead.address || '—')}
+                  <p className="whitespace-pre-line">
+                    <span className="text-muted-foreground">Address:</span>{' '}
+                    {formatAddress(readAddress(lead, LEAD_ADDRESS_KEYS)) || '—'}
                   </p>
                 </CardContent>
               </Card>

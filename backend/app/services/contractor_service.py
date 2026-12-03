@@ -35,8 +35,11 @@ def create_contractor(db: Session, company_id: int, data: ContractorCreate, curr
         contact_email=str(data.contact_email) if data.contact_email else None,
         contact_phone=data.contact_phone,
         address=data.address,
+        address_line_2=data.address_line_2,
         town_city=data.town_city,
+        county=data.county,
         postcode=data.postcode,
+        country=data.country,
         is_active=True,
     )
     db.add(row)

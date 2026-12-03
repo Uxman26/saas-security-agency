@@ -103,14 +103,22 @@ export function shiftsInTimeOrder<T extends { start: string }>(list: readonly T[
 /** Address + town/city + postcode for display / WhatsApp. Empty when none set. */
 export function formatSiteAddress(
   site:
-    | { address?: string | null; town_city?: string | null; postcode?: string | null }
+    | {
+        address?: string | null;
+        address_line_2?: string | null;
+        town_city?: string | null;
+        county?: string | null;
+        postcode?: string | null;
+      }
     | null
     | undefined
 ): string {
   if (!site) return '';
   const parts = [
     (site.address || '').trim(),
+    (site.address_line_2 || '').trim(),
     (site.town_city || '').trim(),
+    (site.county || '').trim(),
     (site.postcode || '').trim(),
   ].filter(Boolean);
   return parts.join(', ');

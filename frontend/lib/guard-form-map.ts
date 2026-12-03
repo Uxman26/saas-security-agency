@@ -1,3 +1,4 @@
+import { DEFAULT_COUNTRY } from './countries';
 import type { Guard } from '@/lib/types';
 import type { GuardFormData } from '@/lib/validation';
 
@@ -21,6 +22,7 @@ export const guardFormDefaults: GuardFormData = {
   town_city: '',
   county: '',
   postcode: '',
+  country: DEFAULT_COUNTRY,
   address: '',
   emergency_first_name: '',
   emergency_last_name: '',
@@ -34,6 +36,7 @@ export const guardFormDefaults: GuardFormData = {
   emergency_town_city: '',
   emergency_county: '',
   emergency_postcode: '',
+  emergency_country: '',
   bank_account_name: '',
   bank_name: '',
   bank_branch: '',
@@ -118,6 +121,7 @@ export function guardToForm(g: Guard): GuardFormData {
     town_city: s(g.town_city),
     county: s(g.county),
     postcode: s(g.postcode),
+    country: s(g.country),
     address: s(g.address),
     emergency_first_name: s(g.emergency_first_name),
     emergency_last_name: s(g.emergency_last_name),
@@ -131,6 +135,7 @@ export function guardToForm(g: Guard): GuardFormData {
     emergency_town_city: s(g.emergency_town_city),
     emergency_county: s(g.emergency_county),
     emergency_postcode: s(g.emergency_postcode),
+    emergency_country: s(g.emergency_country),
     bank_account_name: s(g.bank_account_name),
     bank_name: s(g.bank_name),
     bank_branch: s(g.bank_branch),

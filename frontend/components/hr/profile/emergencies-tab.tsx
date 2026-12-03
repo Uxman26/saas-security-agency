@@ -9,6 +9,9 @@
  * but none is the one to ring first.
  */
 
+import { AddressFields } from '@/components/address-fields';
+import { GUARD_ADDRESS_KEYS, formatAddress, readAddress, writeAddressStrings } from '@/lib/address';
+import { DEFAULT_COUNTRY } from '@/lib/countries';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, Pencil, Phone, Plus, Star, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -28,10 +31,10 @@ const FIELDS: { key: keyof EmergencyContact; label: string; type?: string }[] = 
   { key: 'home_phone', label: 'Home phone' },
   { key: 'work_phone', label: 'Work phone' },
   { key: 'email', label: 'Email', type: 'email' },
-  { key: 'address_line_1', label: 'Address' },
-  { key: 'town_city', label: 'Town / city' },
-  { key: 'postcode', label: 'Postcode' },
 ];
+
+/** Address fields, edited through the standard address block below the others. */
+const ADDRESS_FIELD_KEYS = Object.values(GUARD_ADDRESS_KEYS);
 
 export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit: boolean }) {
   const [contacts, setContacts] = useState<EmergencyContact[]>([]);
@@ -55,8 +58,8 @@ export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit:
 
   const open = (c: EmergencyContact | 'new') => {
     const next: Record<string, string> = {};
-    for (const f of FIELDS) {
-      next[f.key as string] = c === 'new' ? '' : ((c[f.key] as string | null) ?? '');
+    for (const k of [...FIELDS.map((f) => f.key as string), ...ADDRESS_FIELD_KEYS]) {
+      next[k] = c === 'new' ? (k === 'country' ? DEFAULT_COUNTRY : '') : (((c as unknown as Record<string, unknown>)[k] as string | null) ?? '');
     }
     setValues(next);
     setEditing(c);
@@ -164,9 +167,9 @@ export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit:
                         </span>
                       </p>
                     ))}
-                  {[c.address_line_1, c.town_city, c.postcode].filter(Boolean).length ? (
-                    <p className="truncate text-xs text-muted-foreground">
-                      {[c.address_line_1, c.town_city, c.postcode].filter(Boolean).join(', ')}
+                  {formatAddress(readAddress(c, GUARD_ADDRESS_KEYS)) ? (
+                    <p className="whitespace-pre-line text-xs text-muted-foreground">
+                      {formatAddress(readAddress(c, GUARD_ADDRESS_KEYS))}
                     </p>
                   ) : null}
                 </div>
@@ -225,6 +228,11 @@ export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit:
               </div>
             ))}
           </div>
+          <AddressFields
+            idPrefix="emergency"
+            value={readAddress(values, GUARD_ADDRESS_KEYS)}
+            onChange={(a) => setValues((p) => ({ ...p, ...writeAddressStrings(a, GUARD_ADDRESS_KEYS) }))}
+          />
           <div className="flex justify-end gap-2 border-t pt-4">
             <Button variant="outline" onClick={() => setEditing(null)} disabled={busy}>
               Cancel

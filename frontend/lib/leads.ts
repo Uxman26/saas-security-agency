@@ -1,3 +1,5 @@
+import { LEAD_ADDRESS_KEYS, readAddress, writeAddress } from './address';
+import { DEFAULT_COUNTRY } from './countries';
 export const LEAD_PRIORITIES = ['immediate', 'hot', 'moderate', 'cold'] as const;
 
 export const LEAD_SOURCES = ['website', 'referral', 'cold_call', 'email', 'social', 'event', 'other'] as const;
@@ -22,8 +24,12 @@ export type LeadFormState = {
   phone_secondary: string;
   email: string;
   email_secondary: string;
+  address: string;
+  address_line_2: string;
   city: string;
+  county: string;
   postcode: string;
+  country: string;
   comments: string;
   source: string;
   status: string;
@@ -41,8 +47,12 @@ export const emptyLeadForm = (): LeadFormState => ({
   phone_secondary: '',
   email: '',
   email_secondary: '',
+  address: '',
+  address_line_2: '',
   city: '',
+  county: '',
   postcode: '',
+  country: DEFAULT_COUNTRY,
   comments: '',
   source: 'cold_call',
   status: 'new',
@@ -118,8 +128,12 @@ export function formFromLead(lead: {
   phone_secondary?: string | null;
   email?: string | null;
   email_secondary?: string | null;
+  address?: string | null;
+  address_line_2?: string | null;
   city?: string | null;
+  county?: string | null;
   postcode?: string | null;
+  country?: string | null;
   comments?: string | null;
   source?: string | null;
   status?: string;
@@ -137,8 +151,12 @@ export function formFromLead(lead: {
     phone_secondary: lead.phone_secondary || '',
     email: lead.email || '',
     email_secondary: lead.email_secondary || '',
+    address: lead.address || '',
+    address_line_2: lead.address_line_2 || '',
     city: lead.city || '',
+    county: lead.county || '',
     postcode: lead.postcode || '',
+    country: lead.country || '',
     comments: lead.comments || '',
     source: lead.source || 'cold_call',
     status: lead.status || 'new',
@@ -159,8 +177,7 @@ export function payloadFromForm(form: LeadFormState, force_duplicate?: boolean) 
     phone_secondary: form.phone_secondary || undefined,
     email: form.email || undefined,
     email_secondary: form.email_secondary || undefined,
-    city: form.city || undefined,
-    postcode: form.postcode || undefined,
+    ...writeAddress(readAddress(form, LEAD_ADDRESS_KEYS), LEAD_ADDRESS_KEYS),
     comments: form.comments || undefined,
     source: form.source,
     status: form.status,

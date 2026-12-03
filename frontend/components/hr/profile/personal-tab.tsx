@@ -9,6 +9,8 @@
  * general save.
  */
 
+import { AddressFields } from '@/components/address-fields';
+import { GUARD_ADDRESS_KEYS, formatAddress, readAddress, writeAddressStrings } from '@/lib/address';
 import { useEffect, useState } from 'react';
 import { ChevronDown, Loader2, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -241,7 +243,7 @@ export function PersonalTab({
         title="Personal information"
         action={editing === 'personal' ? null : editButton('personal', [
           'title', 'first_name', 'middle_name', 'last_name', 'date_of_birth', 'gender',
-          'address_line_1', 'town_city', 'postcode', 'ethnicity',
+          'address_line_1', 'address_line_2', 'town_city', 'county', 'postcode', 'country', 'ethnicity',
         ])}
       >
         {editing === 'personal' ? (
@@ -254,13 +256,15 @@ export function PersonalTab({
                 { key: 'last_name', label: 'Last name' },
                 { key: 'date_of_birth', label: 'Date of birth', type: 'date' },
                 { key: 'gender', label: 'Gender' },
-                { key: 'address_line_1', label: 'Address' },
-                { key: 'town_city', label: 'Town / city' },
-                { key: 'postcode', label: 'Postcode' },
                 { key: 'ethnicity', label: 'Ethnicity' },
               ]}
               values={values}
               onChange={(k, v) => setValues((p) => ({ ...p, [k]: v }))}
+            />
+            <AddressFields
+              idPrefix="personal"
+              value={readAddress(values, GUARD_ADDRESS_KEYS)}
+              onChange={(a) => setValues((p) => ({ ...p, ...writeAddressStrings(a, GUARD_ADDRESS_KEYS) }))}
             />
             {saveBar}
           </>
@@ -279,10 +283,9 @@ export function PersonalTab({
               }
             />
             <Field label="Gender" value={guard.gender} />
-            <Field
-              label="Address"
-              value={[guard.address_line_1, guard.town_city, guard.postcode].filter(Boolean).join(', ') || null}
-            />
+            <div className="whitespace-pre-line">
+              <Field label="Address" value={formatAddress(readAddress(guard, GUARD_ADDRESS_KEYS)) || null} />
+            </div>
             <Field label="Ethnicity" value={guard.ethnicity} />
           </div>
         )}

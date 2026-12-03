@@ -1,5 +1,8 @@
 'use client';
 
+import { AddressFields } from '@/components/address-fields';
+import { EMPTY_ADDRESS, STD_ADDRESS_KEYS, readAddress, writeAddress, type AddressValue } from '@/lib/address';
+import { DEFAULT_COUNTRY } from '@/lib/countries';
 import { useCallback, useEffect, useState, useMemo } from 'react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
@@ -18,7 +21,7 @@ import { toast } from '@/lib/toast';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 
-const empty = () => ({ name: '', email: '', phone: '', address: '', notes: '', status: 'active' });
+const empty = () => ({ name: '', email: '', phone: '', notes: '', status: 'active', address: { ...EMPTY_ADDRESS, country: DEFAULT_COUNTRY } as AddressValue });
 
 export default function VendorsPage() {
   const { user } = useAuth();
@@ -37,7 +40,7 @@ export default function VendorsPage() {
       name: v.name,
       email: v.email || '',
       phone: v.phone || '',
-      address: v.address || '',
+      address: readAddress(v, STD_ADDRESS_KEYS),
       notes: v.notes || '',
       status: v.status,
     });
@@ -65,8 +68,10 @@ export default function VendorsPage() {
       return;
     }
     try {
-      if (editId) await api.vendors.update(editId, form);
-      else await api.vendors.create(form);
+      const { address, ...rest } = form;
+      const body = { ...rest, ...writeAddress(address, STD_ADDRESS_KEYS) } as Partial<Vendor>;
+      if (editId) await api.vendors.update(editId, body);
+      else await api.vendors.create(body);
       setOpen(false);
       setEditId(null);
       setForm(empty());
@@ -123,10 +128,7 @@ export default function VendorsPage() {
                         <Label>Phone</Label>
                         <Input value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
                       </div>
-                      <div>
-                        <Label>Address</Label>
-                        <Input value={form.address} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
-                      </div>
+                      <AddressFields idPrefix="vendor" value={form.address} onChange={(a) => setForm((f) => ({ ...f, address: a }))} />
                       <div>
                         <Label>Notes</Label>
                         <Input value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />

@@ -20,8 +20,11 @@ class ContractorCreate(BaseModel):
     contact_email: Optional[EmailStr] = None
     contact_phone: Optional[str] = None
     address: Optional[str] = Field(None, max_length=500)
+    address_line_2: Optional[str] = Field(None, max_length=200)
     town_city: Optional[str] = Field(None, max_length=200)
+    county: Optional[str] = Field(None, max_length=100)
     postcode: Optional[str] = Field(None, max_length=20)
+    country: Optional[str] = Field(None, max_length=100)
 
     @field_validator("name")
     @classmethod
@@ -48,8 +51,11 @@ class ContractorUpdate(BaseModel):
     contact_email: Optional[EmailStr] = None
     contact_phone: Optional[str] = None
     address: Optional[str] = Field(None, max_length=500)
+    address_line_2: Optional[str] = Field(None, max_length=200)
     town_city: Optional[str] = Field(None, max_length=200)
+    county: Optional[str] = Field(None, max_length=100)
     postcode: Optional[str] = Field(None, max_length=20)
+    country: Optional[str] = Field(None, max_length=100)
     is_active: Optional[bool] = None
 
     @field_validator("name")
@@ -91,8 +97,11 @@ class ContractorRead(BaseModel):
     contact_email: Optional[str] = None
     contact_phone: Optional[str] = None
     address: Optional[str] = None
+    address_line_2: Optional[str] = None
     town_city: Optional[str] = None
+    county: Optional[str] = None
     postcode: Optional[str] = None
+    country: Optional[str] = None
     is_active: bool
     created_at: datetime
     updated_at: datetime

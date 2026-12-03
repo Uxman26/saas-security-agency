@@ -2890,8 +2890,11 @@ export const api = {
       contact_email?: string;
       contact_phone?: string;
       address?: string;
+      address_line_2?: string;
       town_city?: string;
+      county?: string;
       postcode?: string;
+      country?: string;
     }): Promise<DirectoryContractor> => {
       const sanitized = {
         ...data,
@@ -2900,6 +2903,8 @@ export const api = {
         address: data.address ? sanitizeInput(data.address) : undefined,
         town_city: data.town_city ? sanitizeInput(data.town_city) : undefined,
         postcode: data.postcode ? sanitizeInput(data.postcode) : undefined,
+        address_line_2: data.address_line_2 ? sanitizeInput(data.address_line_2) : undefined,
+        county: data.county ? sanitizeInput(data.county) : undefined,
       };
       return request<DirectoryContractor>('/contractors', { method: 'POST', body: JSON.stringify(sanitized) });
     },
@@ -2910,9 +2915,12 @@ export const api = {
         type: 'main' | 'sub';
         contact_email?: string;
         contact_phone?: string;
-        address?: string;
-        town_city?: string;
-        postcode?: string;
+        address?: string | null;
+        address_line_2?: string | null;
+        town_city?: string | null;
+        county?: string | null;
+        postcode?: string | null;
+        country?: string | null;
         is_active?: boolean;
       }>
     ): Promise<DirectoryContractor> => {

@@ -101,9 +101,9 @@ def _draw_header(
     c.drawString(M, y, "  ·  ".join(meta_bits))
 
     if company:
-        addr = " · ".join(
-            x for x in [(company.address or "").strip().replace("\n", ", "), (company.postcode or "").strip()] if x
-        )
+        from app.services.invoice_pdf import company_full_address
+
+        addr = ", ".join(company_full_address(company).splitlines())
         if addr:
             y -= 4 * mm
             c.drawString(M, y, addr[:110])

@@ -389,6 +389,7 @@ def _statement_payload(
     statement_type,
 ) -> dict[str, Any]:
     from app.services.company_profile_service import company_logo_url
+    from app.services.invoice_pdf import company_full_address
 
     return {
         "company": {
@@ -396,9 +397,10 @@ def _statement_payload(
             "name": company.name,
             "email": company.email,
             "phone": company.phone,
-            "address": company.address,
-            "town_city": getattr(company, "town_city", None),
-            "postcode": company.postcode,
+            # Already one part per line (first line ... country).
+            "address": company_full_address(company) or None,
+            "town_city": None,
+            "postcode": None,
             "logo_url": company_logo_url(company),
             "logo_path": getattr(company, "logo_path", None),
         },

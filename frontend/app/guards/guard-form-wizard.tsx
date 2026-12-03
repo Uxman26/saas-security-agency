@@ -1,6 +1,8 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
+import { FormAddressFields } from '@/components/address-fields';
+import { GUARD_ADDRESS_KEYS, GUARD_EMERGENCY_KEYS, formatAddress, readAddress } from '@/lib/address';
 import { useForm, type FieldErrors, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button';
@@ -132,6 +134,11 @@ const STEP_VALIDATE: (keyof GuardFormData)[][] = [
   [],
 ];
 
+/** The home address on one line, for the review step. */
+function readAddressLine(v: object): string {
+  return formatAddress(readAddress(v, GUARD_ADDRESS_KEYS)).split('\n').join(', ');
+}
+
 /** Which step shows a field, so an error can take the user to it. Unlisted fields are on step 0. */
 const FIELD_STEP: Partial<Record<keyof GuardFormData, number>> = {
   address_line_1: 1,
@@ -140,6 +147,7 @@ const FIELD_STEP: Partial<Record<keyof GuardFormData, number>> = {
   town_city: 1,
   county: 1,
   postcode: 1,
+  country: 1,
   service_area: 1,
   nearby_areas: 1,
   available_days: 1,
@@ -152,8 +160,11 @@ const FIELD_STEP: Partial<Record<keyof GuardFormData, number>> = {
   emergency_work_phone: 1,
   emergency_relationship: 1,
   emergency_address_line_1: 1,
+  emergency_address_line_2: 1,
   emergency_town_city: 1,
+  emergency_county: 1,
   emergency_postcode: 1,
+  emergency_country: 1,
   bank_account_name: 1,
   bank_name: 1,
   bank_branch: 1,
@@ -882,24 +893,9 @@ export function GuardFormWizard({
             <div className="min-w-0 space-y-4">
               <Section index={1} title="Address details">
                 <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                  <Field label="Address line 1" className="sm:col-span-2">
-                    <Input className="min-w-0" maxLength={200} placeholder="House number and street" {...register('address_line_1')} />
-                  </Field>
-                  <Field label="Address line 2" className="sm:col-span-2">
-                    <Input className="min-w-0" maxLength={200} placeholder="Apartment, building etc. (optional)" {...register('address_line_2')} />
-                  </Field>
-                  <Field label="Address line 3" className="sm:col-span-2">
-                    <Input className="min-w-0" maxLength={200} placeholder="Optional" {...register('address_line_3')} />
-                  </Field>
-                  <Field label="Town / City">
-                    <Input className="min-w-0" maxLength={200} placeholder="e.g. Slough" {...register('town_city')} />
-                  </Field>
-                  <Field label="County">
-                    <Input className="min-w-0" maxLength={200} {...register('county')} />
-                  </Field>
-                  <Field label="Postcode">
-                    <Input className="min-w-0" maxLength={20} placeholder="e.g. SL1 2JA" {...register('postcode')} />
-                  </Field>
+                  <div className="min-w-0 sm:col-span-2">
+                    <FormAddressFields form={form} keys={GUARD_ADDRESS_KEYS} idPrefix="guard" />
+                  </div>
                 </div>
               </Section>
 
@@ -983,9 +979,9 @@ export function GuardFormWizard({
                       </SelectContent>
                     </Select>
                   </Field>
-                  <Field label="Address line 1" className="sm:col-span-2"><Input {...register('emergency_address_line_1')} /></Field>
-                  <Field label="Town / City"><Input {...register('emergency_town_city')} /></Field>
-                  <Field label="Postcode"><Input {...register('emergency_postcode')} /></Field>
+                  <div className="min-w-0 sm:col-span-2">
+                    <FormAddressFields form={form} keys={GUARD_EMERGENCY_KEYS} idPrefix="guard-emergency" />
+                  </div>
                 </div>
               </Section>
 
@@ -1290,8 +1286,7 @@ export function GuardFormWizard({
                   title="Address & bank"
                   onEdit={() => setStep(1)}
                   rows={[
-                    ['Town / City', watch('town_city')],
-                    ['Postcode', watch('postcode')],
+                    ['Address', readAddressLine(getValues())],
                     ['Bank', watch('bank_name')],
                   ]}
                 />

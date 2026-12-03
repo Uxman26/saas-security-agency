@@ -480,6 +480,127 @@ def _ensure_address_block_columns():
         logging.getLogger(__name__).exception("address block columns migration failed")
 
 
+# Every address in the system: first line, second line, town/city, county, postcode, country.
+_STANDARD_ADDRESS_COLUMNS = {
+    "companies": ("address_line_2", "town_city", "county", "country"),
+    "contractors": ("address_line_2", "county", "country"),
+    "guards": ("country", "emergency_country"),
+    "emergency_contacts": ("country",),
+    "clients": ("address_line_2", "country", "billing_address_line_2", "billing_country"),
+    "sites": ("address_line_2", "country", "billing_address_line_2", "billing_country"),
+    "vendors": ("address_line_2", "town_city", "county", "postcode", "country"),
+    "leads": ("address_line_2", "county", "country"),
+}
+# Street boxes that used to take several lines:
+# (table, street column, line-2 column, town column, postcode column).
+_STREET_SPLITS = (
+    ("companies", "address", "address_line_2", "town_city", "postcode"),
+    ("contractors", "address", "address_line_2", "town_city", "postcode"),
+    ("clients", "address", "address_line_2", "town_city", "postcode"),
+    ("clients", "billing_address", "billing_address_line_2", "billing_town_city", "billing_postcode"),
+    ("sites", "address", "address_line_2", "town_city", "postcode"),
+    ("sites", "invoice_address", "billing_address_line_2", "billing_town_city", "billing_postcode"),
+    ("vendors", "address", "address_line_2", "town_city", "postcode"),
+    ("leads", "address", "address_line_2", "city", "postcode"),
+)
+
+_UK_POSTCODE_RE = r"^[A-Z]{1,2}[0-9][A-Z0-9]? ?[0-9][A-Z]{2}$"
+
+
+def _split_street_lines(raw, line2, town, postcode):
+    """A multi-line street box -> (line1, line2, town, postcode).
+
+    Phone-number and email lines are dropped (they belong in the contact fields). A last
+    line that is a UK postcode fills an empty postcode, and the line before it an empty
+    town. Line 1 is the first line; any others join line 2.
+    """
+    import re
+
+    lines = [ln.strip().rstrip(",") for ln in (raw or "").replace("\r", "").split("\n")]
+    lines = [
+        ln for ln in lines
+        if ln and "@" not in ln and not re.fullmatch(r"[+()0-9 \-]{7,}", ln)
+    ]
+    town = (town or "").strip()
+    postcode = (postcode or "").strip()
+    if lines and not postcode and re.fullmatch(_UK_POSTCODE_RE, lines[-1].upper()):
+        postcode = lines.pop().upper()
+    if len(lines) >= 2 and not town:
+        town = lines.pop()
+    first = lines[0] if lines else ""
+    rest = [ln for ln in lines[1:] if ln.lower() != town.lower()]
+    new2 = ", ".join(p for p in ((line2 or "").strip(), ", ".join(rest)) if p)
+    return first, new2, town or None, postcode or None
+# Old third address line, folded into the second: (table, line 2, line 3).
+_LINE3_FOLDS = (
+    ("guards", "address_line_2", "address_line_3"),
+    ("guards", "emergency_address_line_2", "emergency_address_line_3"),
+    ("emergency_contacts", "address_line_2", "address_line_3"),
+)
+
+
+def _ensure_standard_address_columns():
+    """Add the standard address columns, then move old data into them.
+
+    A multi-line street box keeps its first line as line 1 and the rest becomes line 2;
+    a third address line is appended to line 2. Both only touch rows that still need it.
+    """
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        present = {}
+        for table, cols in _STANDARD_ADDRESS_COLUMNS.items():
+            if not insp.has_table(table):
+                continue
+            have = {c["name"] for c in insp.get_columns(table)}
+            with engine.begin() as conn:
+                for col in cols:
+                    if col not in have:
+                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} VARCHAR"))
+            present[table] = {c["name"] for c in inspect(engine).get_columns(table)}
+
+        with engine.begin() as conn:
+            for table, street, line2, town, pc in _STREET_SPLITS:
+                cols = present.get(table, set())
+                if not {street, line2, town, pc} <= cols:
+                    continue
+                rows = conn.execute(
+                    text(
+                        f"SELECT id, {street}, {line2}, {town}, {pc} FROM {table} "
+                        f"WHERE {street} LIKE :nl"
+                    ),
+                    {"nl": "%\n%"},
+                ).fetchall()
+                for rid, raw, cur2, cur_town, cur_pc in rows:
+                    first, new2, new_town, new_pc = _split_street_lines(raw, cur2, cur_town, cur_pc)
+                    conn.execute(
+                        text(
+                            f"UPDATE {table} SET {street} = :a, {line2} = :b, {town} = :t, {pc} = :p "
+                            f"WHERE id = :id"
+                        ),
+                        {"a": first, "b": new2 or None, "t": new_town, "p": new_pc, "id": rid},
+                    )
+            for table, line2, line3 in _LINE3_FOLDS:
+                cols = present.get(table, set())
+                if line2 not in cols or line3 not in cols:
+                    continue
+                rows = conn.execute(
+                    text(f"SELECT id, {line2}, {line3} FROM {table} WHERE {line3} IS NOT NULL AND {line3} <> ''")
+                ).fetchall()
+                for rid, cur2, cur3 in rows:
+                    new2 = ", ".join(p for p in ((cur2 or "").strip(), (cur3 or "").strip()) if p)
+                    conn.execute(
+                        text(f"UPDATE {table} SET {line2} = :b, {line3} = NULL WHERE id = :id"),
+                        {"b": new2, "id": rid},
+                    )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("standard address columns migration failed")
+
+
 def _ensure_invoice_sent_at_column():
     """invoices.sent_at: the overdue clock (90 days) starts when an invoice is sent.
 
@@ -691,6 +812,7 @@ def _run_migrations():
     _ensure_invoice_cc_and_line_flags()
     _ensure_town_city_columns()
     _ensure_address_block_columns()
+    _ensure_standard_address_columns()
     _ensure_company_workforce_size()
     path = get_db_path()
     if not path:

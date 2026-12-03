@@ -12,14 +12,16 @@ import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { TimeHmField, DurationHmField } from '@/components/ui/time-hm-field';
 import { useRotaShifts } from '@/contexts/rota-shifts-context';
-import { attKey, addMinutesToTime, attendanceStatusLine, attStatusLabel, buildDayRange, buildShiftConflictMap, calcHours, countedHoursForAttendance, dateKey, elapsedFromStart, fmtRotaDayParts, fmtShortDate, formatHoursDecimal, formatMoney, initials, isAttendanceMarked, latestShiftAdjustment, minutesBetweenTimes, normalizeAttStatus, orderDaysTodayFirst, parseDateKey, payableHoursForAttendance, payTypeRateSuffix, shiftConflictKey, shiftSiteLine, shiftsInTimeOrder, timeMins } from '@/lib/rota-shifts-utils';
-import { downloadEmployeeRotaPdf, downloadPlannerRotaCsv, downloadPlannerRotaPdf } from '@/lib/rota-planner-export';
+import { attKey, addMinutesToTime, attendanceStatusLine, attStatusLabel, buildDayRange, buildSiteIndex, buildShiftConflictMap, calcHours, countedHoursForAttendance, dateKey, elapsedFromStart, fmtRotaDayParts, fmtShortDate, formatHoursDecimal, formatMoney, initials, isAttendanceMarked, latestShiftAdjustment, minutesBetweenTimes, normalizeAttStatus, orderDaysTodayFirst, parseDateKey, payableHoursForAttendance, payTypeRateSuffix, shiftConflictKey, shiftSiteLine, shiftsInTimeOrder, timeMins } from '@/lib/rota-shifts-utils';
+import { downloadPlannerRotaCsv, downloadPlannerRotaPdf } from '@/lib/rota-planner-export';
+import { renderShiftPreviewPdf } from '@/lib/shift-preview-image';
+import { downloadBlob } from '@/lib/download-blob';
 import type { AttStatus, AttendanceRec, EmployeeRec, RotaViewMode, ShiftAdjustment, ShiftRec, ShiftType } from '@/lib/rota-shifts-types';
 import { SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
 import type { RotaPlanListItem } from '@/lib/types';
 import { ShiftDialog } from '@/components/rota/shift-dialog';
 import { DeleteShiftsDialog } from '@/components/rota/delete-shifts-dialog';
-import { ShiftPreviewDialog } from '@/components/rota/shift-preview-dialog';
+import { ShiftPreviewDialog, buildShiftImageData } from '@/components/rota/shift-preview-dialog';
 import { RatePreviewDialog } from '@/components/rota/rate-preview-dialog';
 import { HoursBreakdownDialog, type BreakdownFocus } from '@/components/rota/hours-breakdown-dialog';
 import { ShiftRotaSections, ShiftTypeBadge } from '@/components/rota/shift-rota-sections';
@@ -374,6 +376,8 @@ export function RotaCalendarClient() {
     () => new Map(allSites.map((s) => [(s.name || '').trim().toLowerCase(), s])),
     [allSites]
   );
+  // Keyed the way the Shift preview looks sites up, for the per-employee rota PDF.
+  const shiftPreviewSites = useMemo(() => buildSiteIndex(allSites), [allSites]);
   const addStaffForm = useForm<GuardFormData>({
     resolver: zodResolver(guardCreateSchema) as Resolver<GuardFormData>,
     defaultValues: guardFormDefaults,
@@ -1336,7 +1340,11 @@ export function RotaCalendarClient() {
       }
       setExporting(true);
       try {
-        await downloadEmployeeRotaPdf(state, empId);
+        // The Shift preview layout (header, totals tiles, shift table), saved as a PDF.
+        const data = buildShiftImageData(emp, state, state.rotaName, shiftPreviewSites);
+        const pdf = await renderShiftPreviewPdf(data);
+        const safe = (v: string) => v.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+        downloadBlob(pdf, `${safe(emp.name) || 'staff'}_${safe(state.rotaName || 'rota')}.pdf`);
         toast.snack(`Rota downloaded for ${emp.name}`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'PDF download failed');
@@ -1344,7 +1352,7 @@ export function RotaCalendarClient() {
         setExporting(false);
       }
     },
-    [state]
+    [state, shiftPreviewSites]
   );
 
   /** `returnToList` sends the user back to that employee's shift list once the dialog closes. */

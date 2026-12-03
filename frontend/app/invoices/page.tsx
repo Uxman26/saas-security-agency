@@ -171,6 +171,12 @@ export default function InvoicesPage() {
     onChange: setGenInvoiceNumber,
   });
   const [genLoading, setGenLoading] = useState(false);
+  /**
+   * A question raised while generating (an invoice already covers the period, no rota
+   * shifts...). It is asked in a window over the Generate dialog: a toast sits outside the
+   * open dialog, so its button could not be clicked and the click went to Generate below.
+   */
+  const [genAsk, setGenAsk] = useState<{ message: string; description: string; label: string; run: () => void } | null>(null);
   const [genBreakMode, setGenBreakMode] = useState<'shift' | 'without_break' | 'deduct'>('shift');
   const [genCurrency, setGenCurrency] = useState('GBP');
   const [genBankId, setGenBankId] = useState('');
@@ -395,36 +401,39 @@ export default function InvoicesPage() {
       // run, so it is offered as a choice rather than pushed through or lost as an error.
       const status = (err as { status?: number } | null)?.status;
       if (status === 409 && !force) {
-        toast.confirm(
-          err instanceof Error ? err.message : 'An invoice already covers this period.',
-          () => handleGenerate(true),
-          { label: 'Generate anyway', description: 'A second invoice will be raised for the same period.' }
-        );
+        setGenAsk({
+          message: err instanceof Error ? err.message : 'An invoice already covers this period.',
+          description: 'A second invoice will be raised for the same period.',
+          label: 'Generate anyway',
+          run: () => void handleGenerate(true),
+        });
         return;
       }
       // No rota shifts, but the user typed lines of their own: offer to raise the
       // invoice from those alone rather than lose them.
       if (status === 400 && manual.length && /No published rota shifts/i.test(err instanceof Error ? err.message : '')) {
-        toast.confirm(
-          err instanceof Error ? err.message : 'No rota shifts found.',
-          () => createFromManualLines(manual, forcedSite),
-          { label: 'Use manual lines only', description: `Raise the invoice from your ${manual.length} manual line${manual.length === 1 ? '' : 's'}.` }
-        );
+        setGenAsk({
+          message: err instanceof Error ? err.message : 'No rota shifts found.',
+          description: `Raise the invoice from your ${manual.length} manual line${manual.length === 1 ? '' : 's'}.`,
+          label: 'Use manual lines only',
+          run: () => void createFromManualLines(manual, forcedSite),
+        });
         return;
       }
       // Nothing on the rota (or the client has no sites) and no manual lines: a client
       // can still be invoiced, so hand over to Custom Invoice with the client chosen.
       if (status === 400 && genMode === 'client' && /No published rota shifts/i.test(err instanceof Error ? err.message : '')) {
         const cid = genClientId;
-        toast.confirm(
-          err instanceof Error ? err.message : 'No rota shifts found.',
-          () => {
+        setGenAsk({
+          message: err instanceof Error ? err.message : 'No rota shifts found.',
+          description: 'Raise the invoice for this client with your own lines and amounts.',
+          label: 'Create custom invoice',
+          run: () => {
             setGenOpen(false);
             setCustomClientId(cid);
             setCustomOpen(true);
           },
-          { label: 'Create custom invoice', description: 'Raise the invoice for this client with your own lines and amounts.' }
-        );
+        });
         return;
       }
       toast.error(err instanceof Error ? err.message : 'Invoice generation failed');
@@ -1192,6 +1201,31 @@ export default function InvoicesPage() {
                   </div>
                 </DialogContent>
               </Dialog>
+              <Dialog open={!!genAsk} onOpenChange={(o) => !o && setGenAsk(null)}>
+                <DialogContent className="sm:max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>{genAsk?.label === 'Generate anyway' ? 'Already invoiced for this period' : 'No rota shifts to bill'}</DialogTitle>
+                    <DialogDescription className="space-y-1.5">
+                      <span className="block text-foreground">{genAsk?.message}</span>
+                      <span className="block">{genAsk?.description}</span>
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter className="gap-2">
+                    <Button variant="outline" onClick={() => setGenAsk(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        const run = genAsk?.run;
+                        setGenAsk(null);
+                        run?.();
+                      }}
+                    >
+                      {genAsk?.label}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
               </div>
             }
           />
@@ -1343,6 +1377,9 @@ export default function InvoicesPage() {
                       <p className="mt-3 text-xl font-bold tabular-nums">{formatGbp(inv.total, inv.currency)}</p>
                       <p className="text-xs text-muted-foreground">
                         {isInvoiceOpen(inv) ? formatDueCountdown(inv) : `Due ${formatDueCountdown(inv)}`}
+                        {inv.unpaid_rank && inv.unpaid_count && inv.unpaid_count > 1
+                          ? ` · Unpaid ${inv.unpaid_rank} of ${inv.unpaid_count} for this customer`
+                          : ''}
                       </p>
                       <div className="mt-3 flex items-center justify-end gap-1">
                         {nextActionButtons(inv)}
@@ -1365,6 +1402,14 @@ export default function InvoicesPage() {
                         <SortableHead label="Date" colKey="period" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Number" colKey="id" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Customer" colKey="client" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                        <TableHead className="whitespace-nowrap">
+                          <span
+                            className="cursor-help underline decoration-dotted underline-offset-4"
+                            title="Where this invoice sits among the customer's unpaid invoices, oldest first. 2 of 6 = the second oldest of 6 unpaid."
+                          >
+                            Unpaid by customer
+                          </span>
+                        </TableHead>
                         <SortableHead label="Total" colKey="total" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="text-right" />
                         <SortableHead label="Amount due" colKey="balance" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="text-right" />
                         <TableHead className="text-right">Actions</TableHead>
@@ -1402,6 +1447,12 @@ export default function InvoicesPage() {
                           <TableCell className="font-medium tabular-nums">{invoiceLabel(inv)}</TableCell>
                           <TableCell className="font-medium max-w-[220px]">
                             <div className="truncate">{customer}</div>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-sm tabular-nums">
+                            {/* Only when the customer owes on more than one invoice. */}
+                            {inv.unpaid_rank && inv.unpaid_count && inv.unpaid_count > 1
+                              ? `${inv.unpaid_rank} of ${inv.unpaid_count}`
+                              : ''}
                           </TableCell>
                           <TableCell className="text-right whitespace-nowrap tabular-nums">{formatGbp(inv.total, inv.currency)}</TableCell>
                           <TableCell className="text-right whitespace-nowrap">

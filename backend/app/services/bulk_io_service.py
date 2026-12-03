@@ -79,8 +79,11 @@ SITE_SPEC = ModuleSpec(
         ("name", "name", True, "Yotel Hotel"),
         ("client_name", "client_name", False, "Acme Client"),
         ("address", "address", False, "123 High Street"),
+        ("address_line_2", "address_line_2", False, ""),
         ("town_city", "town_city", False, "London"),
+        ("county", "county", False, "Greater London"),
         ("postcode", "postcode", False, "E15 2AB"),
+        ("country", "country", False, "United Kingdom"),
         ("contact_person", "contact_person", False, "Jane Doe"),
         ("contact_email", "contact_email", False, "jane@example.com"),
         ("contact_phone", "contact_phone", False, "+441234567890"),
@@ -115,8 +118,11 @@ GUARD_SPEC = ModuleSpec(
         ("sia_expiry_date", "sia_expiry_date", False, "2027-01-01"),
         ("employment_start_date", "employment_start_date", False, "2024-06-01"),
         ("address_line_1", "address_line_1", False, "10 King Street"),
+        ("address_line_2", "address_line_2", False, ""),
         ("town_city", "town_city", False, "London"),
+        ("county", "county", False, "Greater London"),
         ("postcode", "postcode", False, "E1 1AA"),
+        ("country", "country", False, "United Kingdom"),
         ("hourly_rate", "hourly_rate", False, "14.50"),
         ("badge_number", "badge_number", False, "B-100"),
         ("ni_number", "ni_number", False, "QQ123456C"),
@@ -138,8 +144,11 @@ CLIENT_SPEC = ModuleSpec(
         ("email", "email", False, "billing@acme.example"),
         ("phone", "phone", False, "+441234567890"),
         ("address", "address", False, "1 Client Road"),
+        ("address_line_2", "address_line_2", False, ""),
         ("town_city", "town_city", False, "London"),
+        ("county", "county", False, "Greater London"),
         ("postcode", "postcode", False, "EC1A 1BB"),
+        ("country", "country", False, "United Kingdom"),
         ("contact_person", "contact_person", False, "Alex Client"),
         ("contract_start_date", "contract_start_date", False, "2024-01-01"),
         ("contract_end_date", "contract_end_date", False, "2025-12-31"),
@@ -159,8 +168,11 @@ CONTRACTOR_SPEC = ModuleSpec(
         ("contact_email", "contact_email", False, "ops@alpha.example"),
         ("contact_phone", "contact_phone", False, "+441234567890"),
         ("address", "address", False, "2 Contractor Way"),
+        ("address_line_2", "address_line_2", False, ""),
         ("town_city", "town_city", False, "London"),
+        ("county", "county", False, "Greater London"),
         ("postcode", "postcode", False, "N1 9GU"),
+        ("country", "country", False, "United Kingdom"),
         ("is_active", "is_active", False, "true"),
     ),
 )
@@ -327,8 +339,11 @@ def _site_rows(db: Session, company: Company, ids: Optional[list[int]]) -> list[
                 "name": s.name,
                 "client_name": clients.get(s.client_id) if s.client_id else "",
                 "address": s.address,
+                "address_line_2": getattr(s, "address_line_2", None),
                 "town_city": s.town_city,
+                "county": getattr(s, "county", None),
                 "postcode": s.postcode,
+                "country": getattr(s, "country", None),
                 "contact_person": s.contact_person,
                 "contact_email": s.contact_email,
                 "contact_phone": s.contact_phone,
@@ -372,8 +387,11 @@ def _guard_rows(db: Session, company: Company, ids: Optional[list[int]]) -> list
                 "sia_expiry_date": g.sia_expiry_date,
                 "employment_start_date": g.employment_start_date,
                 "address_line_1": g.address_line_1,
+                "address_line_2": g.address_line_2,
                 "town_city": g.town_city,
+                "county": g.county,
                 "postcode": g.postcode,
+                "country": getattr(g, "country", None),
                 "hourly_rate": g.hourly_rate,
                 "badge_number": g.badge_number,
                 "ni_number": g.ni_number,
@@ -398,8 +416,11 @@ def _client_rows(db: Session, company: Company, ids: Optional[list[int]]) -> lis
             "email": c.email,
             "phone": c.phone,
             "address": c.address,
+            "address_line_2": getattr(c, "address_line_2", None),
             "town_city": getattr(c, "town_city", None),
+            "county": getattr(c, "county", None),
             "postcode": c.postcode,
+            "country": getattr(c, "country", None),
             "contact_person": c.contact_person,
             "contract_start_date": c.contract_start_date,
             "contract_end_date": c.contract_end_date,
@@ -426,8 +447,11 @@ def _contractor_rows(db: Session, company: Company, ids: Optional[list[str]]) ->
             "contact_email": c.contact_email,
             "contact_phone": c.contact_phone,
             "address": c.address,
+            "address_line_2": getattr(c, "address_line_2", None),
             "town_city": c.town_city,
+            "county": getattr(c, "county", None),
             "postcode": c.postcode,
+            "country": getattr(c, "country", None),
             "is_active": bool(c.is_active),
         }
         for c in rows
@@ -590,7 +614,7 @@ def _validate_site_row(db: Session, company: Company, row: dict[str, str], error
     if not name:
         errors.append("name is required")
     payload["name"] = name
-    for key in ("address", "town_city", "postcode", "contact_person", "contact_phone", "reference", "assignment_instructions", "color"):
+    for key in ("address", "address_line_2", "town_city", "county", "postcode", "country", "contact_person", "contact_phone", "reference", "assignment_instructions", "color"):
         if row.get(key):
             payload[key] = row[key]
     if row.get("contact_email"):
@@ -649,7 +673,7 @@ def _validate_guard_row(db: Session, company: Company, row: dict[str, str], erro
     if not payload["first_name"] or not payload["last_name"]:
         errors.append("first_name and last_name are required")
     for key in (
-        "email", "phone", "job_title", "sia_number", "address_line_1", "town_city", "postcode",
+        "email", "phone", "job_title", "sia_number", "address_line_1", "address_line_2", "town_city", "county", "postcode", "country",
         "badge_number", "ni_number", "pay_frequency", "employee_type",
     ):
         if row.get(key):
@@ -707,7 +731,7 @@ def _validate_client_row(row: dict[str, str], errors: list[str]) -> dict[str, An
     if not name:
         errors.append("name is required")
     payload: dict[str, Any] = {"name": name}
-    for key in ("email", "phone", "address", "town_city", "postcode", "contact_person"):
+    for key in ("email", "phone", "address", "address_line_2", "town_city", "county", "postcode", "country", "contact_person"):
         if row.get(key):
             payload[key] = row[key]
     try:
@@ -734,7 +758,7 @@ def _validate_contractor_row(row: dict[str, str], errors: list[str]) -> dict[str
     if typ not in ("main", "sub"):
         errors.append("type must be main or sub")
     payload: dict[str, Any] = {"name": name, "type": typ}
-    for key in ("contact_email", "contact_phone", "address", "town_city", "postcode"):
+    for key in ("contact_email", "contact_phone", "address", "address_line_2", "town_city", "county", "postcode", "country"):
         if row.get(key):
             payload[key] = row[key]
     try:

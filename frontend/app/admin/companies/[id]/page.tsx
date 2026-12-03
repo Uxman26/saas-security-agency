@@ -1,5 +1,6 @@
 'use client';
 
+import { STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -344,7 +345,12 @@ export default function AdminCompanySupportPage() {
                     <p><span className="text-muted-foreground">Internal record #:</span> {view.id}</p>
                     <p><span className="text-muted-foreground">Email:</span> {view.email || '—'}</p>
                     <p><span className="text-muted-foreground">Phone:</span> {view.phone || '—'}</p>
-                    <p><span className="text-muted-foreground">Address:</span> {[view.address, view.postcode].filter(Boolean).join(', ') || '—'}</p>
+                    <div className="flex gap-1">
+                      <span className="text-muted-foreground">Address:</span>
+                      <span className="whitespace-pre-line">
+                        {formatAddress(readAddress(view, STD_ADDRESS_KEYS)) || '—'}
+                      </span>
+                    </div>
                     <p><span className="text-muted-foreground">Website:</span> {view.website || '—'}</p>
                     <p><span className="text-muted-foreground">Locked reason:</span> {view.locked_reason || '—'}</p>
                     {view.locked_at && <p><span className="text-muted-foreground">Locked at:</span> {new Date(String(view.locked_at)).toLocaleString()}</p>}

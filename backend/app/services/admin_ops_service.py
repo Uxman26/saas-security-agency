@@ -319,6 +319,11 @@ def tenant_support_view(db: Session, company_id: int) -> dict[str, Any]:
         "phone": co.phone,
         "address": co.address,
         "postcode": co.postcode,
+        # The rest of the standard address (line 2, town/city, county, country).
+        "address_line_2": getattr(co, "address_line_2", None),
+        "town_city": getattr(co, "town_city", None),
+        "county": getattr(co, "county", None),
+        "country": getattr(co, "country", None),
         "website": co.website,
         "registration_number": co.registration_number,
         "vat_number": co.vat_number,

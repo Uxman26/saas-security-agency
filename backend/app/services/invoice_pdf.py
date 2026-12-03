@@ -416,6 +416,18 @@ def render_invoice_pdf(
     # not a column: it sits on a compact line under that line's figures, across the full width.
     data = [[hdr["date"], hdr["operatives"], hdr["shift_timing"], hdr["hours"], hdr["rate"], hdr["amount"]]]
     desc_line = ParagraphStyle("DescLine", parent=cell, fontSize=8, leading=10, textColor=colors.HexColor("#3f3f46"))
+    desc_lbl = ParagraphStyle("DescLbl", parent=desc_line, fontName="Helvetica-Bold", textColor=BRAND)
+    # "Description" as it is titled on this invoice (a custom title keeps its own case).
+    _custom_desc = None
+    try:
+        _cj = getattr(inv, "column_headers_json", None)
+        import json as _json_desc
+
+        _cd = (_json_desc.loads(_cj) if isinstance(_cj, str) else _cj) if _cj else None
+        _custom_desc = str(_cd.get("description") or "").strip() if isinstance(_cd, dict) else None
+    except Exception:
+        _custom_desc = None
+    desc_title = _custom_desc or "Description"
     panels = {}  # data row index -> the description panel's content
     for row in rows:
         dated = row.get("shift_date") is not None
@@ -446,7 +458,7 @@ def render_invoice_pdf(
             text = _esc(desc).replace("\n", "<br/>") if desc else ""
             if detail:
                 text += ('<font color="#71717a" size="7.5">%s%s</font>' % (" · " if desc else "", _esc(" · ".join(detail))))
-            panels[len(data) - 1] = Paragraph(text, desc_line)
+            panels[len(data) - 1] = text
     no_lines = len(data) == 1
     if no_lines:
         data.append([Paragraph("No line items", cell_muted), "", "", "", "", ""])
@@ -480,12 +492,35 @@ def render_invoice_pdf(
     for idx in range(1, len(data)):
         out.append([data[idx][i] for i in keep])
         if idx in panels:
-            out.append([panels[idx]] + [""] * (ncols - 1))
+            # A slim grey bar: "Description" in bold, a divider, then the text in normal weight.
+            label = Paragraph(_esc(desc_title), desc_lbl)
+            from reportlab.pdfbase.pdfmetrics import stringWidth
+
+            # The title's own width plus the cell padding, so it never wraps.
+            label_w = stringWidth(desc_title, "Helvetica-Bold", 8) + 16 + 2
+            bar_w = sum(col_widths) - 0.3 * cm
+            bar = Table([[label, Paragraph(panels[idx], desc_line)]], colWidths=[label_w, bar_w - label_w])
+            bar_style = [
+                ("BACKGROUND", (0, 0), (-1, -1), PANEL),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LINEBEFORE", (1, 0), (1, 0), 0.6, colors.HexColor("#d4d4d8")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 8),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ]
+            try:
+                bar.setStyle(TableStyle(bar_style + [("ROUNDEDCORNERS", [4, 4, 4, 4])]))
+            except Exception:
+                bar.setStyle(TableStyle(bar_style))
+            out.append([bar] + [""] * (ncols - 1))
             r = len(out) - 1
             style_cmds += [
                 ("SPAN", (0, r), (-1, r)),
                 ("TOPPADDING", (0, r), (-1, r), 0),
                 ("BOTTOMPADDING", (0, r), (-1, r), 8),
+                ("LEFTPADDING", (0, r), (-1, r), 0.15 * cm),
+                ("RIGHTPADDING", (0, r), (-1, r), 0.15 * cm),
                 ("ALIGN", (0, r), (-1, r), "LEFT"),
             ]
             # The figures and their panel read as one item: no rule between them.

@@ -1250,3 +1250,11 @@ select:-webkit-autofill {
 }
 .theme-graphite .legal-prose { padding-top: 3rem; }
 .theme-graphite .legal-prose a:not(.not-prose a) { color: var(--primary); }
+
+/* An open dialog makes the rest of the page unclickable (pointer-events: none on body).
+   Toasts inherited that, so a toast's button (Undo, Confirm...) over a dialog let the click
+   fall through to whatever sat beneath it. Toasts stay clickable; the dialog ignores clicks
+   on them (see DialogContent), so it does not close either. */
+[data-sonner-toast] {
+  pointer-events: auto;
+}

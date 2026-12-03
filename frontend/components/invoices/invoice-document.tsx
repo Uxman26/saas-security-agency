@@ -491,21 +491,28 @@ export function InvoiceDocument({
                       </tr>
                       {hasText ? (
                         <tr className="border-b border-slate-200">
-                          {/* One compact line under the figures: the description, then its
-                              details (service, staff, site) in grey; it wraps only when long. */}
-                          <td
-                            colSpan={columns.length}
-                            className="px-4 pb-3 pt-0 text-[13px] leading-snug [overflow-wrap:anywhere]"
-                          >
-                            {desc ? (
-                              <span className="whitespace-pre-line text-slate-700">{desc}</span>
-                            ) : null}
-                            {detail.length ? (
-                              <span className="text-xs text-slate-500">
-                                {desc ? " · " : ""}
-                                {detail.join(" · ")}
+                          {/* A slim bar under the figures: "Description" in bold, a divider,
+                              then the text in normal weight, details (service, staff, site) in
+                              grey after it; it wraps only when long. */}
+                          <td colSpan={columns.length} className="px-2 pb-3 pt-0">
+                            <div
+                              className="flex items-start gap-3 rounded-md px-3 py-1.5 text-[13px] leading-snug"
+                              style={{ backgroundColor: PANEL }}
+                            >
+                              <span className="shrink-0 font-semibold" style={{ color: BRAND }}>
+                                {headers.description?.trim() || DEFAULT_HEADERS.description}
                               </span>
-                            ) : null}
+                              <span className="w-px shrink-0 self-stretch bg-slate-300" aria-hidden />
+                              <span className="min-w-0 flex-1 font-normal text-slate-700 [overflow-wrap:anywhere]">
+                                {desc ? <span className="whitespace-pre-line">{desc}</span> : null}
+                                {detail.length ? (
+                                  <span className="text-xs text-slate-500">
+                                    {desc ? " · " : ""}
+                                    {detail.join(" · ")}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </div>
                           </td>
                         </tr>
                       ) : null}

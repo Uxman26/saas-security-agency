@@ -15,6 +15,7 @@ import { Loader2, Mail, Phone, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { api } from '@/lib/api';
+import { GUARD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
 import { formatDateUK } from '@/lib/date-format';
 import type { EmployeeHubRow, Guard } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -153,8 +154,13 @@ export function EmployeeQuickView({
                 label="Employment start"
                 value={full.employment_start_date ? formatDateUK(full.employment_start_date) : null}
               />
-              <Field label="Town / city" value={full.town_city} />
-              <Field label="Postcode" value={full.postcode} />
+              {/* The home address in the standard layout, one part per line. */}
+              <div className="col-span-full min-w-0">
+                <p className="text-xs text-muted-foreground">Address</p>
+                <p className="whitespace-pre-line text-sm font-medium">
+                  {formatAddress(readAddress(full, GUARD_ADDRESS_KEYS)) || '—'}
+                </p>
+              </div>
             </>
           ) : null}
         </div>

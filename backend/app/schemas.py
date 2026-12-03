@@ -1927,6 +1927,10 @@ class InvoiceResponse(InvoiceBase):
     last_sent_cc: list[str] = []
     # Generated from the rota, so the lines can be re-generated for a new period.
     rota_generated: bool = False
+    # Among the customer's unpaid invoices, oldest first: this is number `unpaid_rank` of
+    # `unpaid_count` (list only; None when the invoice is not unpaid).
+    unpaid_rank: Optional[int] = None
+    unpaid_count: Optional[int] = None
     client_phone: Optional[str] = None
     client_address: Optional[str] = None
     client_town: Optional[str] = None

@@ -1978,6 +1978,9 @@ export interface Invoice {
   last_sent_cc?: string[];
   /** Generated from the rota: its lines can be re-generated for a new period. */
   rota_generated?: boolean;
+  /** This is the customer's n-th (`unpaid_rank`) of `unpaid_count` unpaid invoices, oldest first. */
+  unpaid_rank?: number | null;
+  unpaid_count?: number | null;
   client_phone?: string | null;
   client_address?: string | null;
   client_town?: string | null;

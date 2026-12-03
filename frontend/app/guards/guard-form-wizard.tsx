@@ -1,8 +1,8 @@
 'use client';
 
 import { useMemo, useRef, useState } from 'react';
-import { FormAddressFields } from '@/components/address-fields';
-import { GUARD_ADDRESS_KEYS, GUARD_EMERGENCY_KEYS, formatAddress, readAddress } from '@/lib/address';
+import { AddressFields, FormAddressFields } from '@/components/address-fields';
+import { EMPTY_ADDRESS, GUARD_ADDRESS_KEYS, GUARD_EMERGENCY_KEYS, formatAddress, readAddress, type AddressValue } from '@/lib/address';
 import { useForm, type FieldErrors, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button';
@@ -210,11 +210,18 @@ function stepForField(key: string) {
   return FIELD_STEP[key as keyof GuardFormData] ?? 0;
 }
 
-type AddressHistoryEntry = { address: string; from: string; to: string };
+/** A previous address in the standard layout, with the dates lived there. */
+type AddressHistoryEntry = { address: AddressValue; from: string; to: string };
 
-const EMPTY_ADDRESS_ENTRY: AddressHistoryEntry = { address: '', from: '', to: '' };
+const EMPTY_ADDRESS_ENTRY: AddressHistoryEntry = { address: { ...EMPTY_ADDRESS }, from: '', to: '' };
 
-/** Stored as a JSON array in `employment_history`; older free-text values load into the first row. */
+const PART_KEYS: (keyof AddressValue)[] = ['line1', 'line2', 'town', 'county', 'postcode', 'country'];
+
+/**
+ * Stored as a JSON array in `employment_history`. Each entry keeps the address parts and,
+ * for older readers, `address` as the whole address on one string. An entry saved before
+ * the standard layout (one `address` string), or older free text, loads into line 1.
+ */
 function parseAddressHistory(raw: string): AddressHistoryEntry[] {
   const text = (raw || '').trim();
   if (!text) return [{ ...EMPTY_ADDRESS_ENTRY }];
@@ -223,19 +230,32 @@ function parseAddressHistory(raw: string): AddressHistoryEntry[] {
     if (Array.isArray(parsed)) {
       const rows = parsed
         .filter((r) => r && typeof r === 'object')
-        .map((r) => ({ address: String(r.address ?? ''), from: String(r.from ?? ''), to: String(r.to ?? '') }));
+        .map((r) => {
+          const hasParts = PART_KEYS.some((k) => r[k]);
+          const address: AddressValue = hasParts
+            ? (Object.fromEntries(PART_KEYS.map((k) => [k, String(r[k] ?? '')])) as AddressValue)
+            : { ...EMPTY_ADDRESS, line1: String(r.address ?? '') };
+          return { address, from: String(r.from ?? ''), to: String(r.to ?? '') };
+        });
       if (rows.length) return rows;
     }
   } catch {
     /* legacy free text */
   }
-  return [{ address: text, from: '', to: '' }];
+  return [{ address: { ...EMPTY_ADDRESS, line1: text }, from: '', to: '' }];
 }
+
+const addressFilled = (a: AddressValue) => PART_KEYS.some((k) => (a[k] ?? '').trim());
 
 function serializeAddressHistory(rows: AddressHistoryEntry[]): string {
   const filled = rows
-    .map((r) => ({ address: r.address.trim(), from: r.from, to: r.to }))
-    .filter((r) => r.address || r.from || r.to);
+    .filter((r) => addressFilled(r.address) || r.from || r.to)
+    .map((r) => {
+      const parts = Object.fromEntries(
+        PART_KEYS.map((k) => [k, k === 'postcode' ? r.address[k].trim().toUpperCase() : r.address[k].trim()])
+      );
+      return { ...parts, address: formatAddress(r.address).replace(/\n/g, ', '), from: r.from, to: r.to };
+    });
   return filled.length ? JSON.stringify(filled) : '';
 }
 
@@ -246,7 +266,7 @@ function AddressHistoryInput({ initial, onChange }: { initial: string; onChange:
     setRows(next);
     onChange(serializeAddressHistory(next));
   };
-  const patch = (i: number, field: keyof AddressHistoryEntry, value: string) =>
+  const patch = <K extends keyof AddressHistoryEntry>(i: number, field: K, value: AddressHistoryEntry[K]) =>
     update(rows.map((r, idx) => (idx === i ? { ...r, [field]: value } : r)));
   const remove = (i: number) => {
     const next = rows.filter((_, idx) => idx !== i);
@@ -259,7 +279,7 @@ function AddressHistoryInput({ initial, onChange }: { initial: string; onChange:
         <div key={i} className="grid min-w-0 gap-3 rounded-lg border bg-muted/20 p-3 sm:grid-cols-[1fr_1fr_auto]">
           <div className="space-y-1.5 sm:col-span-3">
             <Label className="text-xs text-muted-foreground">Address {rows.length > 1 ? i + 1 : ''}</Label>
-            <Input value={row.address} onChange={(e) => patch(i, 'address', e.target.value)} placeholder="Full address incl. postcode" maxLength={300} />
+            <AddressFields idPrefix={`prev-addr-${i}`} value={row.address} onChange={(a) => patch(i, 'address', a)} />
           </div>
           <div className="space-y-1.5">
             <Label className="text-xs text-muted-foreground">From</Label>
@@ -276,7 +296,7 @@ function AddressHistoryInput({ initial, onChange }: { initial: string; onChange:
               size="icon"
               aria-label={`Remove address ${i + 1}`}
               onClick={() => remove(i)}
-              disabled={rows.length === 1 && !row.address && !row.from && !row.to}
+              disabled={rows.length === 1 && !addressFilled(row.address) && !row.from && !row.to}
             >
               <Trash2 className="h-4 w-4" />
             </Button>

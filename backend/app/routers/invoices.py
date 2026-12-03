@@ -538,6 +538,7 @@ def list_invoices(
     settlements = batch_invoice_settlements(db, ids)
     last_sent, last_paid = _last_activity(db, ids)
     recipients = _last_recipients(db, ids)
+    unpaid_pos = _unpaid_positions(db, rows[0].company_id) if rows else {}
     # The list skips the billed-site lookup; load those sites in one go so a site-billed
     # invoice still carries the site's email (send / receipt dialogs prefill from it).
     from app.models import Site
@@ -552,7 +553,42 @@ def list_invoices(
             item.client_email = site.contact_email
         item.last_sent_at = last_sent.get(inv.id) or inv.sent_at
         item.last_paid_at = last_paid.get(inv.id)
+        pos = unpaid_pos.get(inv.id)
+        if pos:
+            item.unpaid_rank, item.unpaid_count = pos
         out.append(item)
+    return out
+
+
+UNPAID_STATUSES = ("sent", "unpaid", "overdue", "partial")
+
+
+def _unpaid_positions(db: Session, company_id: int) -> dict[int, tuple[int, int]]:
+    """invoice id -> (n, m): this is the customer's n-th of m unpaid invoices, oldest first.
+
+    The customer is the client, or the billed site for an invoice with no client. Worked
+    out over all the company's invoices, so it holds however the list is filtered.
+    """
+    rows = (
+        db.query(Invoice.id, Invoice.client_id, Invoice.billed_site_id, Invoice.invoice_date)
+        .filter(
+            Invoice.company_id == company_id,
+            Invoice.deleted_at.is_(None),
+            Invoice.status.in_(UNPAID_STATUSES),
+        )
+        .all()
+    )
+    groups: dict = {}
+    for r in rows:
+        key = ("c", r.client_id) if r.client_id else (("s", r.billed_site_id) if r.billed_site_id else None)
+        if key is None:
+            continue
+        groups.setdefault(key, []).append(r)
+    out: dict[int, tuple[int, int]] = {}
+    for items in groups.values():
+        items.sort(key=lambda r: (r.invoice_date is None, r.invoice_date or date.min, r.id))
+        for n, r in enumerate(items, start=1):
+            out[r.id] = (n, len(items))
     return out
 
 

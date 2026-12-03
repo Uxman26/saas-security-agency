@@ -915,6 +915,7 @@ export function InvoiceFormDialog({
   const siteBillOptions = useMemo(() => billToSiteOptions(sites, clients), [sites, clients]);
   const lineSites = useMemo(() => lineSiteOptions(sites, clients, clientId), [sites, clients, clientId]);
   const guardOptions = useMemo(() => guards.map((g) => ({ value: String(g.id), label: g.full_name })), [guards]);
+  const guardNames = useMemo(() => new Map(guards.map((g) => [String(g.id), g.full_name])), [guards]);
 
   const forcedSite = billTo === 'site' ? siteId : undefined;
   const { subtotal, tax } = invoiceTotals(lines, taxRate);
@@ -1269,6 +1270,7 @@ export function InvoiceFormDialog({
                 printId="invoice-preview"
                 invoice={buildPreviewInvoice({
                   original,
+                  guardNames,
                   profile,
                   client:
                     billTo === 'client'
@@ -1336,8 +1338,11 @@ function buildPreviewInvoice({
   sites,
   forcedSite,
   customerChanged,
+  guardNames,
 }: {
   customerChanged?: boolean;
+  /** Staff id -> name, so a line's staff member is named in the preview as on the invoice. */
+  guardNames?: Map<string, string>;
   original: Invoice | null;
   profile: CompanyProfile | null;
   client?: Client;
@@ -1369,6 +1374,14 @@ function buildPreviewInvoice({
       invoice_id: original?.id ?? 0,
       site_id: siteId ? parseInt(siteId, 10) : (null as unknown as number),
       guard_id: l.guard_id ? parseInt(l.guard_id, 10) : undefined,
+      guard_name: (l.guard_id && guardNames?.get(l.guard_id)) || null,
+      // As the server does: staff picked by hand are named; a saved line keeping its staff
+      // member (e.g. from the rota) keeps whatever it had.
+      show_staff: (() => {
+        if (!l.guard_id) return false;
+        const saved = l.id != null ? original?.lines?.find((o) => o.id === l.id) : undefined;
+        return saved && String(saved.guard_id ?? '') === l.guard_id ? !!saved.show_staff : true;
+      })(),
       shift_date: l.shift_date || null,
       shift_start: l.shift_start || null,
       shift_end: l.shift_end || null,

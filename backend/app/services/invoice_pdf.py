@@ -412,16 +412,11 @@ def render_invoice_pdf(
         except Exception:
             pass
 
-    data = [[
-        hdr["date"],
-        hdr["description"],
-        hdr["operatives"],
-        hdr["shift_timing"],
-        hdr["hours"],
-        hdr["rate"],
-        hdr["amount"],
-    ]]
-    any_desc = False
+    # Columns: Date | Operatives | Timings | Hours | Rate | Amount. A line's description is
+    # not a column: it sits in a panel under that line's figures, across the full width.
+    data = [[hdr["date"], hdr["operatives"], hdr["shift_timing"], hdr["hours"], hdr["rate"], hdr["amount"]]]
+    desc_lbl = ParagraphStyle("DescLbl", parent=cell, fontSize=7, leading=9, fontName="Helvetica-Bold", textColor=BRAND)
+    panels = {}  # data row index -> the description panel's content
     for row in rows:
         dated = row.get("shift_date") is not None
         desc = (row.get("description") or "").strip()
@@ -434,58 +429,81 @@ def render_invoice_pdf(
             detail.append(", ".join(row["staff_names"]))
         if multi_site and row["site_names"]:
             detail.append(", ".join(row["site_names"]))
-        desc_cell = []
-        if desc:
-            desc_cell.append(Paragraph(_esc(desc), cell))
-        if detail:
-            desc_cell.append(Paragraph(_esc(" · ".join(detail)), cell_muted))
-        if desc_cell:
-            any_desc = True
         hours = float(row["hours"] or 0)
         rate = row["rate"]
         ops = int(row["operatives"] or 0)
         timing = row.get("timing") or "—"
         data.append([
             Paragraph(_esc(_long_date(row["shift_date"])), cell) if dated else "",
-            desc_cell or "",
             str(ops) if ops else "",
             "" if timing == "—" else timing,
             _hours(hours) if hours else "",
             money(float(rate)) if rate else "",
             money(row["amount"] or 0),
         ])
-    if len(data) == 1:
-        data.append(["", Paragraph("No line items", cell_muted), "", "", "", "", ""])
-        any_desc = True
-    # Columns: Date | Description | Operatives | Timings | Hours | Rate | Amount. A column
-    # no line fills in (no date, no description, no times...) is left out entirely.
-    # Date is wide enough for "30 September 2026" on one line.
-    widths = [3.6, 4.0, 2.2, 2.8, 1.8, 2.2, 2.6]
+        if desc or detail:
+            content = [Paragraph(_esc(hdr["description"]), desc_lbl), Spacer(1, 2)]
+            if desc:
+                content.append(Paragraph(_esc(desc).replace("\n", "<br/>"), cell))
+            if detail:
+                content.append(Paragraph(_esc(" · ".join(detail)), cell_muted))
+            panels[len(data) - 1] = content
+    no_lines = len(data) == 1
+    if no_lines:
+        data.append([Paragraph("No line items", cell_muted), "", "", "", "", ""])
+    # A column no line fills in (no date, no times...) is left out entirely.
+    widths = [3.6, 2.6, 3.2, 2.2, 2.6, 3.8]
     drop = set()
-    if not any(r.get("shift_date") is not None for r in rows):
+    if no_lines or not any(r.get("shift_date") is not None for r in rows):
         drop.add(0)
-    if not any_desc:
-        drop.add(1)
     if not any(int(r["operatives"] or 0) for r in rows):
-        drop.add(2)
+        drop.add(1)
     if not any((r.get("timing") or "—") != "—" for r in rows):
-        drop.add(3)
+        drop.add(2)
     # Hours and Rate too: a bill of fixed charges has neither.
     if not any(float(r["hours"] or 0) for r in rows):
-        drop.add(4)
+        drop.add(3)
     if not any(r["rate"] for r in rows):
-        drop.add(5)
-    keep = [i for i in range(7) if i not in drop]
-    data = [[row[i] for i in keep] for row in data]
-    spare = sum(widths[i] for i in drop)
+        drop.add(4)
+    if no_lines:
+        drop.discard(0)
+    keep = [i for i in range(6) if i not in drop]
     kept = [widths[i] for i in keep]
-    # The freed width goes to the text: Description when it is kept, else the first column.
-    # The figures then stay evenly spaced at the right instead of a gap opening before Amount.
-    grow = keep.index(1) if 1 in keep else 0
-    kept[grow] += spare
-    col_widths = [w * cm for w in kept]
-    # Date and Description (whichever are kept) read left; the figures are centred.
-    text_cols = max(1, sum(1 for i in keep if i in (0, 1)))
+    # Spread the full table width over the columns kept.
+    total_w = sum(widths)
+    scale = total_w / sum(kept)
+    col_widths = [w * scale * cm for w in kept]
+    ncols = len(keep)
+    # Each description panel becomes a row of its own under its line, spanning every column.
+    out = [[r[i] for i in keep] for r in data[:1]]
+    style_cmds = []
+    line_end_rows = []
+    for idx in range(1, len(data)):
+        out.append([data[idx][i] for i in keep])
+        if idx in panels:
+            panel = Table([[panels[idx]]], colWidths=[sum(col_widths) - 0.4 * cm])
+            panel.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, -1), PANEL),
+                ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+                ("TOPPADDING", (0, 0), (-1, -1), 6),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ]))
+            out.append([panel] + [""] * (ncols - 1))
+            r = len(out) - 1
+            style_cmds += [
+                ("SPAN", (0, r), (-1, r)),
+                ("LEFTPADDING", (0, r), (-1, r), 0.2 * cm),
+                ("RIGHTPADDING", (0, r), (-1, r), 0.2 * cm),
+                ("TOPPADDING", (0, r), (-1, r), 0),
+                ("BOTTOMPADDING", (0, r), (-1, r), 10),
+                ("ALIGN", (0, r), (-1, r), "LEFT"),
+            ]
+            # The figures and their panel read as one item: no rule between them.
+            style_cmds.append(("BOTTOMPADDING", (0, r - 1), (-1, r - 1), 6))
+        line_end_rows.append(len(out) - 1)
+    data = out
+    first_is_date = 0 in keep
     t_lines = Table(data, colWidths=col_widths, repeatRows=1)
     style_cmds = [
         ("BACKGROUND", (0, 0), (-1, 0), BRAND),
@@ -493,18 +511,15 @@ def render_invoice_pdf(
         ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
         ("FONTSIZE", (0, 0), (-1, -1), 8.5),
         ("TEXTCOLOR", (1, 1), (-1, -1), DARK),
-        ("ALIGN", (text_cols, 0), (-2, -1), "CENTER"),
+        # Date reads left; the figures are centred and Amount sits right.
+        ("ALIGN", (1 if first_is_date else 0, 0), (-1, -1), "CENTER"),
         ("ALIGN", (-1, 0), (-1, -1), "RIGHT"),
-        ("LINEBELOW", (0, 1), (-1, -1), 0.4, LINE),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("TOPPADDING", (0, 0), (-1, -1), 8),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
         ("LEFTPADDING", (0, 0), (-1, -1), 10),
         ("RIGHTPADDING", (0, 0), (-1, -1), 10),
-    ]
-    for i in range(1, len(data)):
-        if i % 2 == 0:
-            style_cmds.append(("BACKGROUND", (0, i), (-1, i), PANEL))
+    ] + style_cmds + [("LINEBELOW", (0, r), (-1, r), 0.4, LINE) for r in line_end_rows]
     t_lines.setStyle(TableStyle(style_cmds))
     story.append(t_lines)
     story.append(Spacer(1, 14))

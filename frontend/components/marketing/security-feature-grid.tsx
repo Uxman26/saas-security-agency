@@ -145,6 +145,8 @@ export function SecurityFeatureGrid({ eyebrow, title, intro, features, learnMore
                       className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-foreground transition-colors hover:text-primary"
                     >
                       {learnMore}
+                      {/* Descriptive link text for screen readers and crawlers; visually unchanged. */}
+                      <span className="sr-only">: {f.title}</span>
                       <ArrowRight className="size-3.5 rtl:rotate-180" />
                     </Link>
                   </div>

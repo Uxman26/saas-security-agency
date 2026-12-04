@@ -14,6 +14,10 @@ const horizontalClass = {
   default: 'h-12 w-auto sm:h-[3.25rem] md:h-14 object-contain object-left',
 } as const;
 
+/** Rendered at most ~210px wide (h-14) / ~65px for the icon; without `sizes` next/image
+ *  served the 3840px variant (~50 KB each, both themes) to every visitor. */
+const LOGO_SIZES = '(min-width: 768px) 210px, 196px';
+
 const LOGO = {
   horizontal: {
     light: '/ControlOps-Logos/controlOps-horizontal-logo-trim.png',
@@ -46,6 +50,7 @@ export function MarketingBrand({ className, variant = 'horizontal', linked = tru
         width={asset.width}
         height={asset.height}
         className={cn(sizeClass, 'dark:hidden')}
+        sizes={LOGO_SIZES}
         priority
       />
       <Image
@@ -54,6 +59,7 @@ export function MarketingBrand({ className, variant = 'horizontal', linked = tru
         width={asset.width}
         height={asset.height}
         className={cn(sizeClass, 'hidden dark:block')}
+        sizes={LOGO_SIZES}
         priority
       />
     </>

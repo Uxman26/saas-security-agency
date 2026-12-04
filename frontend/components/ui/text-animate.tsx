@@ -420,7 +420,8 @@ const TextAnimateBase = ({
         aria-label={accessible ? children : undefined}
         {...props}
       >
-        {accessible && <span className="sr-only">{children}</span>}
+        {/* No sr-only duplicate: the element's aria-label already names it for assistive tech, and a
+            second copy made crawlers read every animated heading twice ("…runBuilt for…"). */}
         {segments.map((segment, i) => (
           <motion.span
             key={`${by}-${segment}-${i}`}

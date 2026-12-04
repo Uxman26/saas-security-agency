@@ -112,15 +112,17 @@ export function HelpShell({ children, activeSlug }: Props) {
                 </span>
                 Help Centre
               </p>
-              <h1 className="text-3xl font-extrabold tracking-tight text-foreground md:text-5xl">
-                {activeSlug ? (
+              {/* On article pages the article title is the page's h1, so this hub heading drops to a
+                  <p> with identical classes (one h1 per page; looks the same). */}
+              {activeSlug ? (
+                <p className="site-heading-h1 text-3xl font-extrabold tracking-tight text-foreground md:text-5xl">
                   <Link href="/help" className="transition-colors hover:text-primary">
                     How can we help?
                   </Link>
-                ) : (
-                  'How can we help?'
-                )}
-              </h1>
+                </p>
+              ) : (
+                <h1 className="text-3xl font-extrabold tracking-tight text-foreground md:text-5xl">How can we help?</h1>
+              )}
               <p className="mt-3 max-w-xl text-base text-muted-foreground md:text-lg">
                 Practical guides for ControlOps — signup, workforce ops, settings, and troubleshooting.
               </p>

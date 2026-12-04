@@ -73,35 +73,60 @@ export const BorderBeam = ({
         } as React.CSSProperties
       }
     >
-      <motion.div
-        className={cn(
-          "absolute aspect-square",
-          "bg-linear-to-l from-(--color-from) via-(--color-to) to-transparent",
-          className
-        )}
-        style={
-          {
-            width: size,
-            offsetPath: `rect(0 auto auto 0 round ${size}px)`,
-            "--color-from": colorFrom,
-            "--color-to": colorTo,
-            ...style,
-          } as MotionStyle
-        }
-        initial={{ offsetDistance: `${initialOffset}%` }}
-        animate={{
-          offsetDistance: reverse
-            ? [`${100 - initialOffset}%`, `${-initialOffset}%`]
-            : [`${initialOffset}%`, `${100 + initialOffset}%`],
-        }}
-        transition={{
-          repeat: Infinity,
-          ease: "linear",
-          duration,
-          delay: -delay,
-          ...transition,
-        }}
-      />
+      {transition ? (
+        <motion.div
+          className={cn(
+            "absolute aspect-square",
+            "bg-linear-to-l from-(--color-from) via-(--color-to) to-transparent",
+            className
+          )}
+          style={
+            {
+              width: size,
+              offsetPath: `rect(0 auto auto 0 round ${size}px)`,
+              "--color-from": colorFrom,
+              "--color-to": colorTo,
+              ...style,
+            } as MotionStyle
+          }
+          initial={{ offsetDistance: `${initialOffset}%` }}
+          animate={{
+            offsetDistance: reverse
+              ? [`${100 - initialOffset}%`, `${-initialOffset}%`]
+              : [`${initialOffset}%`, `${100 + initialOffset}%`],
+          }}
+          transition={{
+            repeat: Infinity,
+            ease: "linear",
+            duration,
+            delay: -delay,
+            ...transition,
+          }}
+        />
+      ) : (
+        // Same path, timing and look as the motion version, but as a CSS animation, so the
+        // browser drives it instead of a per-frame JavaScript loop (lower TBT/INP).
+        <div
+          className={cn(
+            "border-beam-travel absolute aspect-square",
+            "bg-linear-to-l from-(--color-from) via-(--color-to) to-transparent",
+            className
+          )}
+          style={
+            {
+              width: size,
+              offsetPath: `rect(0 auto auto 0 round ${size}px)`,
+              "--color-from": colorFrom,
+              "--color-to": colorTo,
+              "--beam-from": reverse ? `${100 - initialOffset}%` : `${initialOffset}%`,
+              "--beam-to": reverse ? `${-initialOffset}%` : `${100 + initialOffset}%`,
+              animationDuration: `${duration}s`,
+              animationDelay: `${-delay}s`,
+              ...style,
+            } as React.CSSProperties
+          }
+        />
+      )}
     </div>
   )
 }

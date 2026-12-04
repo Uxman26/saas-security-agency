@@ -1,4 +1,5 @@
 'use client';
+import { invoiceStatusColors } from '@/lib/invoice-status-colors';
 import { InlineKpiTableSkeleton } from '@/components/skeletons';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -35,7 +36,6 @@ import {
   DashboardHeader,
   FilterBar,
   FilterField,
-  Pill,
   QuickLinks,
   ResultsCard,
   RowActionsMenu,
@@ -105,14 +105,6 @@ function takeNewInvoiceFocus(): number | null {
 
 function statusLabel(status: string): string {
   return status.charAt(0).toUpperCase() + status.slice(1);
-}
-
-function invoiceStatusTone(status: string): 'positive' | 'danger' | 'muted' | 'warning' | 'neutral' {
-  if (status === 'paid') return 'positive';
-  if (status === 'overdue') return 'danger';
-  if (status === 'draft') return 'muted';
-  if (status === 'partial') return 'warning';
-  return 'neutral';
 }
 
 function formatGbp(n: unknown, currency = 'GBP'): string {
@@ -671,11 +663,36 @@ export default function InvoicesPage() {
     void applyStatusChange(inv, next);
   };
 
+  /**
+   * Amount due as the list shows it, in the status colour, with a short note under it:
+   * a draft has nothing due yet, a cancelled one is £0.00, an open one says when it is due.
+   */
+  const amountDue = (inv: Invoice, balance: number) => {
+    const sc = invoiceStatusColors(inv.status);
+    const sentence = (t: string) => (t ? t.charAt(0) + t.slice(1).toLowerCase() : t);
+    let main = formatGbp(balance, inv.currency);
+    let note: string | null = null;
+    if (inv.status === 'draft') {
+      main = '—';
+      note = 'Not sent yet';
+    } else if (inv.status === 'cancelled') {
+      main = formatGbp(0, inv.currency);
+      note = 'Cancelled';
+    } else if (inv.status === 'partial') {
+      note = 'Partially paid';
+    } else if (isInvoiceOpen(inv) && inv.due_date) {
+      note = sentence(formatDueCountdown(inv));
+    }
+    return { main, note, className: sc.amount };
+  };
+
   const renderStatus = (inv: Invoice) => {
+    const sc = invoiceStatusColors(inv.status);
     const pill = (
-      <Pill dot tone={invoiceStatusTone(inv.status)}>
+      <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium', sc.badge)}>
+        <span className={cn('size-1.5 rounded-full', sc.dot)} aria-hidden />
         {statusLabel(inv.status)}
-      </Pill>
+      </span>
     );
     if (!canModule(user, 'invoices', 'status_change')) return pill;
     return (
@@ -1358,7 +1375,7 @@ export default function InvoicesPage() {
                     <div
                       key={inv.id}
                       data-row-id={inv.id}
-                      className={cn('rounded-lg border p-4', selection.isSelected(inv.id) && 'bg-primary/5 border-primary/40', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
+                      className={cn('rounded-lg border p-4', invoiceStatusColors(inv.status).row, selection.isSelected(inv.id) && 'bg-primary/5 border-primary/40', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
                     >
                       <div className="flex items-start justify-between gap-2">
                         {canBulkDelete ? (
@@ -1378,7 +1395,7 @@ export default function InvoicesPage() {
                       <p className="text-xs text-muted-foreground">
                         {isInvoiceOpen(inv) ? formatDueCountdown(inv) : `Due ${formatDueCountdown(inv)}`}
                         {inv.unpaid_rank && inv.unpaid_count && inv.unpaid_count > 1
-                          ? ` · Unpaid ${inv.unpaid_rank} of ${inv.unpaid_count} for this customer`
+                          ? ` · Unpaid ${inv.unpaid_rank} of ${inv.unpaid_count}`
                           : ''}
                       </p>
                       <div className="mt-3 flex items-center justify-end gap-1">
@@ -1405,9 +1422,9 @@ export default function InvoicesPage() {
                         <TableHead className="whitespace-nowrap">
                           <span
                             className="cursor-help underline decoration-dotted underline-offset-4"
-                            title="Where this invoice sits among the customer's unpaid invoices, oldest first. 2 of 6 = the second oldest of 6 unpaid."
+                            title="Unpaid by customer: where this invoice sits among the customer's unpaid invoices, oldest first. 2 of 6 = the second oldest of 6 unpaid."
                           >
-                            Unpaid by customer
+                            Unpaid
                           </span>
                         </TableHead>
                         <SortableHead label="Total" colKey="total" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="text-right" />
@@ -1433,7 +1450,7 @@ export default function InvoicesPage() {
                           href={`/invoices/${inv.id}/view`}
                           data-row-id={inv.id}
                           {...hoverRowProps(inv)}
-                          className={cn(overdue && 'bg-red-50/60 dark:bg-red-950/20', selection.isSelected(inv.id) && 'bg-primary/5', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
+                          className={cn(invoiceStatusColors(inv.status).row, selection.isSelected(inv.id) && 'bg-primary/5', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
                         >
                           {canBulkDelete ? (
                             <TableCell className="w-8">
@@ -1456,13 +1473,15 @@ export default function InvoicesPage() {
                           </TableCell>
                           <TableCell className="text-right whitespace-nowrap tabular-nums">{formatGbp(inv.total, inv.currency)}</TableCell>
                           <TableCell className="text-right whitespace-nowrap">
-                            <div className="font-semibold tabular-nums">{formatGbp(safeBalance, inv.currency)}</div>
-                            {/* When an open invoice falls due; red once it is past due. */}
-                            {isInvoiceOpen(inv) && inv.status !== 'draft' && inv.due_date ? (
-                              <div className={cn('text-xs text-muted-foreground', overdue && 'font-medium text-red-600 dark:text-red-400')}>
-                                {formatDueCountdown(inv)}
-                              </div>
-                            ) : null}
+                            {(() => {
+                              const due = amountDue(inv, safeBalance);
+                              return (
+                                <>
+                                  <div className={cn('font-semibold tabular-nums', due.className)}>{due.main}</div>
+                                  {due.note ? <div className={cn('text-xs', due.className, overdue && 'font-medium')}>{due.note}</div> : null}
+                                </>
+                              );
+                            })()}
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">

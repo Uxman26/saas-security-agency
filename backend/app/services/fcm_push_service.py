@@ -214,7 +214,11 @@ def notify_after_app_notification(
         "notification_id": notification_id,
         "entity_type": entity_type,
         "entity_id": entity_id,
-        "screen": "rota" if entity_type in {"rota", "assignment"} else entity_type,
+        "screen": (
+            "rota"
+            if entity_type in {"rota", "assignment"}
+            else ("tasks" if entity_type == "task" else entity_type)
+        ),
         "sound": "1" if sound else "0",
     }
     if data:

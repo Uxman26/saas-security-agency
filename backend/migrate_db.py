@@ -363,6 +363,34 @@ def _ensure_invoice_period_auto_column():
         logging.getLogger(__name__).exception("invoices.period_auto migration failed")
 
 
+def _ensure_client_general_columns():
+    """General customer details on clients: type, mobile, website, VAT / company no., terms, notes."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("clients"):
+            return
+        cols = {c["name"] for c in insp.get_columns("clients")}
+        for col, col_type in (
+            ("customer_type", "VARCHAR"),
+            ("mobile", "VARCHAR"),
+            ("website", "VARCHAR"),
+            ("vat_number", "VARCHAR"),
+            ("company_number", "VARCHAR"),
+            ("payment_terms_days", "INTEGER"),
+            ("notes", "TEXT"),
+        ):
+            if col not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE clients ADD COLUMN {col} {col_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("clients general columns migration failed")
+
+
 def _ensure_invoice_cc_and_line_flags():
     """clients/sites.invoice_cc_emails; invoice_lines.show_staff and break_minutes."""
     try:
@@ -810,6 +838,7 @@ def _run_migrations():
     _ensure_invoice_number_and_town_columns()
     _ensure_invoice_period_auto_column()
     _ensure_invoice_cc_and_line_flags()
+    _ensure_client_general_columns()
     _ensure_town_city_columns()
     _ensure_address_block_columns()
     _ensure_standard_address_columns()

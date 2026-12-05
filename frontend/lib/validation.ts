@@ -508,6 +508,18 @@ export const clientSchema = z
     double_rate_special_days: z.boolean().default(false),
     contract_start_date: z.string().optional().or(z.literal('')),
     contract_end_date: z.string().optional().or(z.literal('')),
+    customer_type: z.enum(['business', 'individual']).default('business'),
+    mobile: z.string().max(50).optional().or(z.literal('')),
+    website: z.string().max(255).optional().or(z.literal('')),
+    vat_number: z.string().max(50).optional().or(z.literal('')),
+    company_number: z.string().max(50).optional().or(z.literal('')),
+    // Typed as text; blank means no terms set.
+    payment_terms_days: z
+      .union([z.string(), z.number(), z.null()])
+      .optional()
+      .transform((v) => (v === '' || v == null ? null : Number(v)))
+      .refine((v) => v == null || (Number.isInteger(v) && v >= 0 && v <= 365), 'Enter a whole number of days, 0 to 365'),
+    notes: z.string().max(5000).optional().or(z.literal('')),
     create_login: z.boolean().default(false),
     login_password: z.string().optional().or(z.literal('')),
   })

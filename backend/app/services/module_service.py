@@ -64,8 +64,8 @@ MODULE_SEED: tuple[tuple[str, str, str, str, int, str], ...] = (
     ("occurrence_sheets", "Occurrence sheets", "NotebookPen", "/occurrence-sheets", 42, "sectionSafety"),
     ("roles", "Roles & permissions", "Shield", "/settings/roles", 79, "sectionSettings"),
     # Clients & sales.
-    ("clients", "Clients", "Building2", "/clients", 50, "sectionSales"),
-    ("client_portal", "Client portal", "Building2", "/client-portal", 51, "sectionSales"),
+    ("clients", "Clients / Customers", "Building2", "/clients", 50, "sectionSales"),
+    ("client_portal", "Portal", "Building2", "/client-portal", 51, "sectionSales"),
     ("leads", "Leads", "Target", "/leads", 52, "sectionSales"),
     ("payroll", "Payroll", "PoundSterling", "/payroll", 60, "sectionFinance"),
     ("invoices", "Invoices", "FileText", "/invoices", 61, "sectionFinance"),

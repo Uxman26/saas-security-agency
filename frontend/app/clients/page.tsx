@@ -53,6 +53,7 @@ import { EntityDocumentsPanel } from '@/components/documents/entity-documents-pa
 import { toast } from '@/lib/toast';
 import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } from '@/lib/email-availability';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { CLIENT_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
@@ -104,13 +105,21 @@ function ClientForm({
 }) {
   const { register, handleSubmit, watch, formState: { errors } } = form;
   const createLogin = watch('create_login');
+  const individual = watch('customer_type') === 'individual';
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1 sm:col-span-2">
-          <Label>Company / Client Name <span className="text-destructive">*</span></Label>
-          <Input {...register('name')} placeholder="Acme Security Ltd" />
+          <Label>{individual ? 'Full name' : 'Company / customer name'} <span className="text-destructive">*</span></Label>
+          <Input {...register('name')} placeholder={individual ? 'Jane Smith' : 'Acme Ltd'} />
           {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="client-type">Customer type</Label>
+          <select id="client-type" className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" {...register('customer_type')}>
+            <option value="business">Business</option>
+            <option value="individual">Individual</option>
+          </select>
         </div>
         <div className="space-y-1">
           <Label>Email <span className="text-destructive">*</span></Label>
@@ -125,6 +134,16 @@ function ClientForm({
         <div className="space-y-1">
           <Label>Contact Person</Label>
           <Input {...register('contact_person')} placeholder="Jane Doe" />
+        </div>
+        <div className="space-y-1">
+          <Label>Mobile</Label>
+          <Input {...register('mobile')} placeholder="+44 7000 000000" />
+          {errors.mobile && <p className="text-xs text-destructive">{errors.mobile.message}</p>}
+        </div>
+        <div className="space-y-1">
+          <Label>Website</Label>
+          <Input {...register('website')} placeholder="www.example.com" />
+          {errors.website && <p className="text-xs text-destructive">{errors.website.message}</p>}
         </div>
         <div className="space-y-1 sm:col-span-2">
           <Label>CC emails for invoices</Label>
@@ -151,9 +170,28 @@ function ClientForm({
           <Input {...register('billing_name')} placeholder="e.g. ABC Holdings Limited" />
           {errors.billing_name && <p className="text-xs text-destructive">{errors.billing_name.message}</p>}
         </div>
+        <div className="space-y-1">
+          <Label>VAT number</Label>
+          <Input {...register('vat_number')} placeholder="GB123456789" />
+          {errors.vat_number && <p className="text-xs text-destructive">{errors.vat_number.message}</p>}
+        </div>
+        <div className="space-y-1">
+          <Label>Company registration no.</Label>
+          <Input {...register('company_number')} placeholder="12345678" />
+          {errors.company_number && <p className="text-xs text-destructive">{errors.company_number.message}</p>}
+        </div>
         <div className="sm:col-span-2 space-y-2">
           <Label className="text-sm font-medium">Registered / billing address</Label>
           <FormAddressFields form={form} keys={CLIENT_BILLING_KEYS} idPrefix="client-billing" />
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <Label>Payment terms (days)</Label>
+          <Input type="number" min={0} max={365} step={1} className="sm:max-w-[200px]" {...register('payment_terms_days')} placeholder="e.g. 30" />
+          {errors.payment_terms_days ? (
+            <p className="text-xs text-destructive">{errors.payment_terms_days.message}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">How many days this customer has to pay. Leave blank if there are no agreed terms.</p>
+          )}
         </div>
         <div className="space-y-1">
           <Label>Contract start</Label>
@@ -168,6 +206,11 @@ function ClientForm({
           <Label htmlFor="drsd" className="font-normal cursor-pointer">
             Double billing rate on bank holidays & special days (when defined in Settings)
           </Label>
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <Label>Notes</Label>
+          <Textarea rows={3} {...register('notes')} placeholder="Anything worth knowing about this customer" />
+          {errors.notes && <p className="text-xs text-destructive">{errors.notes.message}</p>}
         </div>
       </div>
 
@@ -247,9 +290,15 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
   const { label, tone } = contractTone(client.contract_end_date);
   const rows: Array<[string, string]> = [
     ['Name', client.name],
+    ['Customer type', client.customer_type === 'individual' ? 'Individual' : 'Business'],
     ['Contact person', client.contact_person || '—'],
     ['Email', client.email || '—'],
     ['Phone', client.phone || '—'],
+    ['Mobile', client.mobile || '—'],
+    ['Website', client.website || '—'],
+    ['VAT number', client.vat_number || '—'],
+    ['Company registration no.', client.company_number || '—'],
+    ['Payment terms', client.payment_terms_days != null ? `${client.payment_terms_days} days` : '—'],
     ['Address', formatAddress(readAddress(client, STD_ADDRESS_KEYS)) || '—'],
     ['Registered company name', client.billing_name || '—'],
     [
@@ -259,6 +308,7 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
     ['Contract start', client.contract_start_date || '—'],
     ['Contract end', client.contract_end_date || '—'],
     ['Double rate on special days', client.double_rate_special_days ? 'Yes' : 'No'],
+    ['Notes', client.notes || '—'],
     ['Added', new Date(client.created_at).toLocaleString()],
   ];
   return (
@@ -337,6 +387,13 @@ export default function ClientsPage() {
     billing_county: '',
     billing_postcode: '',
     contact_person: '',
+    customer_type: 'business',
+    mobile: '',
+    website: '',
+    vat_number: '',
+    company_number: '',
+    payment_terms_days: null,
+    notes: '',
     double_rate_special_days: false,
     contract_start_date: '',
     contract_end_date: '',
@@ -404,6 +461,13 @@ export default function ClientsPage() {
       billing_county: client.billing_county ?? '',
       billing_postcode: client.billing_postcode ?? '',
       contact_person: client.contact_person ?? '',
+      customer_type: client.customer_type ?? 'business',
+      mobile: client.mobile ?? '',
+      website: client.website ?? '',
+      vat_number: client.vat_number ?? '',
+      company_number: client.company_number ?? '',
+      payment_terms_days: client.payment_terms_days ?? null,
+      notes: client.notes ?? '',
       double_rate_special_days: client.double_rate_special_days ?? false,
       contract_start_date: client.contract_start_date ?? '',
       contract_end_date: client.contract_end_date ?? '',
@@ -630,7 +694,7 @@ export default function ClientsPage() {
       <div>
         <div className="mx-auto w-full space-y-6 px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
           <DashboardHeader
-            title="Clients"
+            title="Clients / Customers"
             hint="A client can own many sites. Anything filtered by client — invoices, payroll, rota — covers every site assigned to it."
             description="Client records, contracts and portal access. Track renewals and the sites each client is billed for."
             actions={
@@ -659,7 +723,7 @@ export default function ClientsPage() {
                 ) : null}
                 <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
                   <DialogHeader>
-                    <DialogTitle>Add New Client</DialogTitle>
+                    <DialogTitle>Add client / customer</DialogTitle>
                   </DialogHeader>
                   <ClientForm form={addForm} onSubmit={handleCreate} isPending={createClient.isPending} submitLabel="Create Client" allowLogin />
                 </DialogContent>

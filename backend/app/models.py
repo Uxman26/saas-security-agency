@@ -1033,6 +1033,14 @@ class Client(Base):
     billing_country = Column(String)
     contact_person = Column(String)
     double_rate_special_days = Column(Boolean, default=False)
+    # General customer details, for businesses outside security too.
+    customer_type = Column(String, nullable=True)  # "business" or "individual"; null = business
+    mobile = Column(String, nullable=True)
+    website = Column(String, nullable=True)
+    vat_number = Column(String, nullable=True)
+    company_number = Column(String, nullable=True)
+    payment_terms_days = Column(Integer, nullable=True)
+    notes = Column(Text, nullable=True)
     contract_start_date = Column(Date, nullable=True)
     contract_end_date = Column(Date, nullable=True)
     contract_expiry_alert_sent_date = Column(Date, nullable=True)

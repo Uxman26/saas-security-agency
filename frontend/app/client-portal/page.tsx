@@ -32,7 +32,7 @@ export default function ClientPortalPage() {
       <AppShell>
         <ModulePage>
           <ModuleHeader
-            title={<span className="flex items-center gap-2"><Building2 className="size-7 text-primary" /> Client portal</span>}
+            title={<span className="flex items-center gap-2"><Building2 className="size-7 text-primary" /> Portal</span>}
             description={`Welcome${user?.full_name ? `, ${user.full_name}` : ''}. Request security staff for your sites.`}
           />
 

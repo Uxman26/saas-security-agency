@@ -1282,6 +1282,14 @@ class ClientBase(BaseModel):
     double_rate_special_days: bool = False
     contract_start_date: Optional[date] = None
     contract_end_date: Optional[date] = None
+    # General customer details.
+    customer_type: Optional[Literal["business", "individual"]] = None
+    mobile: Optional[str] = Field(default=None, max_length=50)
+    website: Optional[str] = Field(default=None, max_length=255)
+    vat_number: Optional[str] = Field(default=None, max_length=50)
+    company_number: Optional[str] = Field(default=None, max_length=50)
+    payment_terms_days: Optional[int] = Field(default=None, ge=0, le=365)
+    notes: Optional[str] = Field(default=None, max_length=5000)
 
 
 class SpecialDayCreate(BaseModel):

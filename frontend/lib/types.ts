@@ -1568,6 +1568,13 @@ export interface Client {
   billing_address_line_2?: string | null;
   billing_country?: string | null;
   contact_person?: string;
+  customer_type?: 'business' | 'individual' | null;
+  mobile?: string | null;
+  website?: string | null;
+  vat_number?: string | null;
+  company_number?: string | null;
+  payment_terms_days?: number | null;
+  notes?: string | null;
   double_rate_special_days?: boolean;
   contract_start_date?: string;
   contract_end_date?: string;

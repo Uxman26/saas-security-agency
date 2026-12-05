@@ -64,6 +64,8 @@ export const PRIVATE_ROOTS = [
   'allowances',
   'invoices',
   'custom-invoices',
+  'receipts',
+  'custom-receipts',
   'recurring-invoices',
   'statements',
   'payments',

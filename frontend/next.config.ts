@@ -1,55 +1,15 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from 'next-intl/plugin';
+import { PRIVATE_ROOTS } from './lib/site';
 
 const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 
-const privateRoots = [
-  'dashboard',
-  'admin',
-  'settings',
-  'guards',
-  'sites',
-  'clients',
-  'contractors',
-  'sub-contractors',
-  'vendors',
-  'assignments',
-  'rota',
-  'payroll',
-  'allowances',
-  'invoices',
-  'custom-invoices',
-  'recurring-invoices',
-  'statements',
-  'payments',
-  'accounts',
-  'expenses',
-  'fixed-expenses',
-  'documents',
-  'reports',
-  'tasks',
-  'requests',
-  'incidents',
-  'accident-reports',
-  'occurrence-sheets',
-  'patrol',
-  'lone-worker',
-  'leads',
-  'attendance',
-  'absence',
-  'client-portal',
-  'my-portal',
-  'signup',
-  'login',
-  'secret',
-  'forgot-password',
-  'reset-password',
-  'verify-email',
-  'payment-pending',
-  'auth',
-] as const;
+// Shared with app/robots.ts so the crawl block and the noindex header cover the same paths.
+const privateRoots = PRIVATE_ROOTS;
 
 const noStore = { key: 'Cache-Control', value: 'private, no-store, max-age=0, must-revalidate' };
+// Belt and braces with robots.txt: if a private URL is ever discovered via a link, it is still kept out of the index.
+const noIndex = { key: 'X-Robots-Tag', value: 'noindex, nofollow' };
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -65,8 +25,8 @@ const nextConfig: NextConfig = {
         ],
       },
       ...privateRoots.flatMap((root) => [
-        { source: `/${root}`, headers: [noStore] },
-        { source: `/${root}/:path*`, headers: [noStore] },
+        { source: `/${root}`, headers: [noStore, noIndex] },
+        { source: `/${root}/:path*`, headers: [noStore, noIndex] },
       ]),
       {
         source: '/ControlOps-Logos/:path*',
@@ -83,6 +43,22 @@ const nextConfig: NextConfig = {
       {
         source: '/robots.txt',
         headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }],
+      },
+      {
+        source: '/opengraph-image.png',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }],
+      },
+      {
+        source: '/llms.txt',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }],
+      },
+      {
+        source: '/llms-full.txt',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=3600, stale-while-revalidate=86400' }],
+      },
+      {
+        source: '/badges/:path*',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=2592000' }],
       },
       {
         source: '/sitemap.xml',

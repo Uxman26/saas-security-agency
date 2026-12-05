@@ -1,12 +1,16 @@
 import type { Metadata } from 'next';
 import { SITE_URL } from '@/lib/site';
 
+export const OG_ALT = 'ControlOps (Control Operations) — workforce operations and rota management software';
+
 const abs = (title: string, description: string, path = '/'): Metadata => {
   const url = `${SITE_URL}${path === '/' ? '' : path}`;
   return {
     title: { absolute: title },
     description,
     metadataBase: new URL(SITE_URL),
+    // Locale is a cookie, not a URL prefix, so every public URL serves English to crawlers.
+    // One canonical per page; hreflang would need separate /ar URLs (see docs/seo/AUDIT.md).
     alternates: { canonical: url },
     robots: { index: true, follow: true, googleBot: { index: true, follow: true } },
     openGraph: {
@@ -16,18 +20,21 @@ const abs = (title: string, description: string, path = '/'): Metadata => {
       siteName: 'ControlOps',
       title,
       description,
+      // Explicit so pages that set their own openGraph still carry the share card.
+      images: [{ url: '/opengraph-image.png', width: 1200, height: 630, alt: OG_ALT }],
     },
     twitter: {
       card: 'summary_large_image',
       title,
       description,
+      images: ['/opengraph-image.png'],
     },
   };
 };
 
 export const homeMetadata = abs(
-  'Workforce Operations & Rota Management Software | Control Operations',
-  'Manage employees, contractors, rotas, client sites, workforce records, payroll preparation and billing with ControlOps.',
+  'Workforce Management & Rota Software UK | ControlOps',
+  'UK workforce operations software for shift-based teams: staff rotas and scheduling, attendance, sites, compliance records, payroll preparation and invoicing.',
   '/'
 );
 
@@ -39,25 +46,25 @@ export const aboutMetadata = abs(
 
 export const pricingMetadata = abs(
   'ControlOps Pricing | Workforce and Rota Software Plans',
-  'Compare ControlOps plans for workforce management, rota scheduling, operational records, payroll preparation and client invoicing.',
+  'Compare ControlOps Basic, Standard, Premium and Enterprise plans for rota scheduling, workforce records, payroll preparation and invoicing. 6-month free trial.',
   '/pricing'
 );
 
 export const bookDemoMetadata = abs(
-  'Book a ControlOps Demo',
-  'Book a tailored demonstration of ControlOps workforce, rota, records, payroll and billing workflows.',
+  'Book a Demo | ControlOps Workforce & Rota Software',
+  'Book a tailored demonstration of ControlOps workforce, rota, attendance, records, payroll preparation and client billing workflows for your operation.',
   '/book-demo'
 );
 
 export const platformMetadata = abs(
-  'ControlOps Platform | Workforce Operations Software',
-  'Workforce management, rotas, sites, records, rates, payroll preparation and client invoicing in one operational platform.',
+  'Platform Features | ControlOps Workforce Operations Software',
+  'Workforce management, staff rotas and shifts, sites, workforce documents, rates and allowances, payroll preparation and client invoicing in one platform.',
   '/platform'
 );
 
 export const industriesMetadata = abs(
-  'Industries | Control Operations',
-  'ControlOps for security, cleaning, facilities, event staffing, temporary staffing and other multi-site service businesses.',
+  'Workforce Software by Industry | Control Operations',
+  'ControlOps for security companies, cleaning and facilities, event staffing, temporary staffing and other multi-site, shift-based service businesses.',
   '/industries'
 );
 
@@ -104,20 +111,20 @@ export const cookiesMetadata = abs(
 );
 
 export const contactMetadata = abs(
-  'Contact | Control Operations',
-  'Contact ControlOps for demos, sales questions and support for workforce operations software.',
+  'Contact ControlOps | Control Operations',
+  'Contact ControlOps for demos, sales questions and support with our UK workforce operations, rota and payroll-preparation software.',
   '/contact'
 );
 
 export const helpMetadata = abs(
   'Help Centre | Control Operations',
-  'Guides for ControlOps: getting started, rotas, payroll, invoicing, settings, FAQ, and how to contact support.',
+  'ControlOps Help Centre guides: getting started, staff and documents, sites, rotas and shifts, payroll and invoices, reports, settings, FAQ and support.',
   '/help'
 );
 
 export const securityPageMetadata = abs(
-  'Security | Control Operations',
-  'How ControlOps approaches application security, access control and operational safeguards.',
+  'Security & Data Protection | Control Operations',
+  'How ControlOps approaches application security, access control and operational safeguards for workforce and client data.',
   '/security'
 );
 

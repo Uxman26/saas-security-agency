@@ -8,6 +8,8 @@ import { isRtl } from '@/i18n/config';
 import { SiteJsonLd } from '@/components/marketing/site-json-ld';
 import { THEME_INIT_SCRIPT } from '@/lib/user-theme';
 import { displayFont } from '@/components/marketing/landing-fonts';
+import { SITE_LEGAL_NAME, SITE_NAME, SITE_URL, SITE_VERIFICATION } from '@/lib/site';
+import { OG_ALT } from '@/lib/marketing-seo';
 
 const inter = Inter({ subsets: ['latin'], display: 'swap', variable: '--font-inter' });
 
@@ -25,8 +27,18 @@ export const viewport: Viewport = {
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('meta');
+  const other: Record<string, string> = {};
+  if (SITE_VERIFICATION.bing) other['msvalidate.01'] = SITE_VERIFICATION.bing;
   return {
-    metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://controlops.co.uk'),
+    metadataBase: new URL(SITE_URL),
+    applicationName: SITE_NAME,
+    publisher: SITE_LEGAL_NAME,
+    // Search Console / Bing Webmaster Tools ownership tags; omitted unless the env vars are set.
+    verification: {
+      ...(SITE_VERIFICATION.google ? { google: SITE_VERIFICATION.google } : {}),
+      ...(SITE_VERIFICATION.yandex ? { yandex: SITE_VERIFICATION.yandex } : {}),
+      ...(Object.keys(other).length ? { other } : {}),
+    },
     title: {
       default: t('title'),
       template: '%s | Control Operations',
@@ -48,6 +60,13 @@ export async function generateMetadata(): Promise<Metadata> {
       siteName: 'ControlOps',
       title: t('title'),
       description: t('description'),
+      images: [{ url: '/opengraph-image.png', width: 1200, height: 630, alt: OG_ALT }],
+    },
+    twitter: {
+      card: 'summary_large_image',
+      title: t('title'),
+      description: t('description'),
+      images: ['/opengraph-image.png'],
     },
   };
 }

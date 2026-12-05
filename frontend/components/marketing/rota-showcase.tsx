@@ -70,14 +70,15 @@ export function RotaShowcase({
 
             <ul className="mt-8 space-y-3">
               {points.map((p, i) => (
-                <BlurFade key={p} delay={0.28 + i * 0.08} inView>
-                  <li className="flex items-start gap-3 text-sm text-foreground md:text-[0.95rem]">
+                // <li> must be the direct child of <ul> (valid list markup); the fade wraps its content.
+                <li key={p}>
+                  <BlurFade delay={0.28 + i * 0.08} inView className="flex items-start gap-3 text-sm text-foreground md:text-[0.95rem]">
                     <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
                       <Check className="size-3" strokeWidth={3} />
                     </span>
                     {p}
-                  </li>
-                </BlurFade>
+                  </BlurFade>
+                </li>
               ))}
             </ul>
 

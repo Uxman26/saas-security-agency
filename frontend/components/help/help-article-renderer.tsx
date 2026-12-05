@@ -30,7 +30,7 @@ export function HelpArticleRenderer({ article }: { article: HelpArticle }) {
                 {category.title}
               </p>
             ) : null}
-            <h2 className="text-2xl font-extrabold tracking-tight md:text-3xl">{article.title}</h2>
+            <h1 className="site-heading-plain text-2xl font-extrabold tracking-tight md:text-3xl">{article.title}</h1>
             <p className="mt-2 max-w-2xl text-muted-foreground">{article.description}</p>
           </div>
 
@@ -68,7 +68,7 @@ function HelpBlockView({ block }: { block: HelpBlock }) {
     case 'paragraph':
       return <p className="text-[15px] leading-relaxed text-foreground/90">{block.text}</p>;
     case 'heading':
-      return <h3 className="pt-2 text-lg font-semibold tracking-tight">{block.text}</h3>;
+      return <h2 className="pt-2 text-lg font-semibold tracking-tight">{block.text}</h2>;
     case 'steps':
       return (
         <ol className="space-y-2.5 ps-0 text-[15px] leading-relaxed text-foreground/90">

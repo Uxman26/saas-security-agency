@@ -1170,16 +1170,18 @@ select:-webkit-autofill {
 .theme-aurora { --h-weight: 600; --h-track: -0.035em; --h-lead: 1.05; }
 .theme-graphite { --h-weight: 700; --h-track: -0.03em; --h-lead: 1.1; }
 
-.site-theme h1,
-.site-theme main h2 {
+.site-theme h1:not(.site-heading-plain),
+.site-theme main h2,
+.site-theme .site-heading-h1 {
   font-family: var(--h-font);
   font-weight: var(--h-weight);
   text-transform: var(--h-case);
   letter-spacing: var(--h-track);
   line-height: var(--h-lead);
 }
-[dir="rtl"] .site-theme h1,
-[dir="rtl"] .site-theme main h2 {
+[dir="rtl"] .site-theme h1:not(.site-heading-plain),
+[dir="rtl"] .site-theme main h2,
+[dir="rtl"] .site-theme .site-heading-h1 {
   font-family: inherit;
   font-weight: 700;
   text-transform: none;
@@ -1258,3 +1260,4 @@ select:-webkit-autofill {
 [data-sonner-toast] {
   pointer-events: auto;
 }
+

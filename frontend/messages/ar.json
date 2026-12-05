@@ -394,6 +394,8 @@
     "payments": "المعاملات",
     "statements": "الكشوفات",
     "customInvoices": "فواتير مخصصة",
+    "receipts": "الإيصالات",
+    "customReceipts": "إيصالات مخصصة",
     "vendors": "الموردون",
     "fixedExpenses": "مصروفات ثابتة",
     "recurringInvoices": "فواتير متكررة",

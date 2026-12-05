@@ -297,6 +297,12 @@ MODULE_ACTIONS: dict[str, tuple[ActionDef, ...]] = {
     "allowances": CRUD + ARCHIVING + (ActionDef("seed_uk", "Seed UK bank holidays", "create"),),
     "statements": (VIEW, CREATE, EDIT),
     "custom_invoices": CRUD,
+    "receipts": CRUD
+    + (
+        ActionDef("send", "Email to customer", "edit"),
+        ActionDef("pdf_download", "Download PDF", "view"),
+    ),
+    "custom_receipts": CRUD,
     "vendors": CRUD + ARCHIVING,
     "fixed_expenses": CRUD,
     "recurring_invoices": CRUD,

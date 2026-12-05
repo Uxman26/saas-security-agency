@@ -1644,6 +1644,40 @@ class Expense(Base):
     vendor = relationship("Vendor", foreign_keys=[vendor_id])
 
 
+class CustomReceipt(Base):
+    """A receipt typed in by hand, for money taken without an invoice in the app.
+
+    Receipts for invoice payments are not stored: they are drawn from the payments.
+    """
+    __tablename__ = "custom_receipts"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    # Per-company running number, shown as RCPT-0001.
+    receipt_number = Column(Integer, nullable=False)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=True)
+    customer_name = Column(String, nullable=False)
+    customer_email = Column(String)
+    address = Column(Text)
+    address_line_2 = Column(String)
+    town_city = Column(String)
+    county = Column(String)
+    postcode = Column(String)
+    country = Column(String)
+    paid_on = Column(Date, nullable=False)
+    payment_method = Column(String)
+    currency = Column(String, nullable=False, default="GBP")
+    # JSON list of {"description": str, "amount": float}.
+    items_json = Column(Text, nullable=False, default="[]")
+    notes = Column(Text)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    __table_args__ = (UniqueConstraint("company_id", "receipt_number", name="uq_custom_receipt_number"),)
+    client = relationship("Client")
+    company = relationship("Company")
+
+
 class Vendor(Base):
     __tablename__ = "vendors"
     id = Column(Integer, primary_key=True, index=True)

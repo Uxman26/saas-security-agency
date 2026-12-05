@@ -1,0 +1,551 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Download, ExternalLink, FilePlus2, Mail, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { ProtectedRoute } from '@/components/protected-route';
+import { AppShell } from '@/components/app-shell';
+import { ModuleHeader, ModulePage } from '@/components/module-layout';
+import { AddressFields } from '@/components/address-fields';
+import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { useAuth } from '@/contexts/auth-context';
+import { api } from '@/lib/api';
+import { canModule } from '@/lib/permissions';
+import { toast } from '@/lib/toast';
+import { cn } from '@/lib/utils';
+import { downloadBlob } from '@/lib/download-blob';
+import { formatDateUK, localDateKey } from '@/lib/date-format';
+import { CLIENT_BILLING_KEYS, EMPTY_ADDRESS, STD_ADDRESS_KEYS, readAddress, writeAddress, type AddressValue } from '@/lib/address';
+import { DEFAULT_COUNTRY } from '@/lib/countries';
+import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
+import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
+import type { Client, CustomReceipt, CustomReceiptInput, InvoiceReceiptRow } from '@/lib/types';
+
+/** Both kinds of receipt in one list. */
+type Row =
+  | { kind: 'invoice'; key: string; reference: string; customer: string; email: string | null; paidOn: string | null; amount: number; currency: string; status: 'paid' | 'part_paid'; data: InvoiceReceiptRow }
+  | { kind: 'custom'; key: string; reference: string; customer: string; email: string | null; paidOn: string | null; amount: number; currency: string; status: 'paid'; data: CustomReceipt };
+
+type ItemDraft = { description: string; amount: string };
+
+type FormState = {
+  client_id: string;
+  customer_name: string;
+  customer_email: string;
+  address: AddressValue;
+  paid_on: string;
+  payment_method: string;
+  currency: string;
+  items: ItemDraft[];
+  notes: string;
+};
+
+const NO_CLIENT = 'none';
+
+const emptyForm = (): FormState => ({
+  client_id: NO_CLIENT,
+  customer_name: '',
+  customer_email: '',
+  address: { ...EMPTY_ADDRESS, country: DEFAULT_COUNTRY },
+  paid_on: localDateKey(),
+  payment_method: 'bank_transfer',
+  currency: 'GBP',
+  items: [{ description: '', amount: '' }],
+  notes: '',
+});
+
+const STATUS_STYLE: Record<string, string> = {
+  paid: 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950 dark:text-green-400 dark:border-green-900',
+  part_paid: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-400 dark:border-amber-900',
+};
+
+export default function ReceiptsPage() {
+  const { user } = useAuth();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const canCreate = canModule(user, 'receipts', 'create');
+  const canEdit = canModule(user, 'receipts', 'edit');
+  const canDelete = canModule(user, 'receipts', 'delete');
+  const canSend = canModule(user, 'receipts', 'send');
+  const canDownload = canModule(user, 'receipts', 'pdf_download');
+
+  const [invoiceRows, setInvoiceRows] = useState<InvoiceReceiptRow[]>([]);
+  const [customRows, setCustomRows] = useState<CustomReceipt[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [kind, setKind] = useState<'all' | 'invoice' | 'custom'>('all');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editId, setEditId] = useState<number | null>(null);
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [sendRequest, setSendRequest] = useState<SendDocumentRequest | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api.customerReceipts.list();
+      setInvoiceRows(res.invoice_receipts);
+      setCustomRows(res.custom_receipts);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not load receipts');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+    api.clients.list().then(setClients).catch(() => {});
+  }, [load]);
+
+  // /custom-receipts lands here with ?custom=1, the way Custom Invoices opens its form.
+  useEffect(() => {
+    if (searchParams.get('custom') === '1' && canCreate) {
+      setEditId(null);
+      setForm(emptyForm());
+      setFormOpen(true);
+    }
+  }, [searchParams, canCreate]);
+
+  const rows = useMemo<Row[]>(() => {
+    const all: Row[] = [
+      ...invoiceRows.map((r): Row => ({
+        kind: 'invoice',
+        key: `i${r.invoice_id}`,
+        reference: r.reference,
+        customer: r.customer_name ?? '—',
+        email: r.customer_email,
+        paidOn: r.paid_on,
+        amount: r.amount,
+        currency: r.currency,
+        status: r.status,
+        data: r,
+      })),
+      ...customRows.map((r): Row => ({
+        kind: 'custom',
+        key: `c${r.id}`,
+        reference: r.reference,
+        customer: r.customer_name,
+        email: r.customer_email,
+        paidOn: r.paid_on,
+        amount: r.amount,
+        currency: r.currency,
+        status: 'paid',
+        data: r,
+      })),
+    ];
+    const q = query.trim().toLowerCase();
+    return all
+      .filter((r) => kind === 'all' || r.kind === kind)
+      .filter((r) => !q || `${r.reference} ${r.customer} ${r.email ?? ''}`.toLowerCase().includes(q))
+      .sort((a, b) => (b.paidOn ?? '').localeCompare(a.paidOn ?? ''));
+  }, [invoiceRows, customRows, query, kind]);
+
+  const closeForm = () => {
+    setFormOpen(false);
+    setEditId(null);
+    setForm(emptyForm());
+    if (searchParams.get('custom')) router.replace('/receipts');
+  };
+
+  const openEdit = (r: CustomReceipt) => {
+    setEditId(r.id);
+    setForm({
+      client_id: r.client_id ? String(r.client_id) : NO_CLIENT,
+      customer_name: r.customer_name,
+      customer_email: r.customer_email ?? '',
+      address: readAddress(r, STD_ADDRESS_KEYS),
+      paid_on: r.paid_on,
+      payment_method: r.payment_method ?? '',
+      currency: r.currency,
+      items: r.items.map((i) => ({ description: i.description, amount: String(i.amount) })),
+      notes: r.notes ?? '',
+    });
+    setFormOpen(true);
+  };
+
+  /** Picking a client fills in their name, email and billing address. */
+  const pickClient = (value: string) => {
+    const c = clients.find((x) => String(x.id) === value);
+    setForm((f) =>
+      c
+        ? {
+            ...f,
+            client_id: value,
+            customer_name: c.billing_name || c.name,
+            customer_email: c.email ?? '',
+            address: readAddress(c, CLIENT_BILLING_KEYS),
+          }
+        : { ...f, client_id: NO_CLIENT }
+    );
+  };
+
+  const setItem = (i: number, patch: Partial<ItemDraft>) =>
+    setForm((f) => ({ ...f, items: f.items.map((it, n) => (n === i ? { ...it, ...patch } : it)) }));
+
+  const total = form.items.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+
+  const customSendRequest = (r: CustomReceipt): SendDocumentRequest => ({
+    title: `Receipt ${r.reference}`,
+    description: 'Check the receipt, then email it to the customer as a PDF, download it or print it.',
+    email: r.customer_email,
+    allowCc: true,
+    documentLabel: `Receipt ${r.reference} (${formatInvoiceMoney(r.amount, r.currency)})`,
+    send: async (to, cc) => {
+      const res = await api.customerReceipts.send(r.id, to, cc);
+      void load();
+      return res;
+    },
+    pdf: { load: () => api.customerReceipts.pdf(r.id), filename: `Receipt-${r.reference}.pdf` },
+  });
+
+  const invoiceSendRequest = (r: InvoiceReceiptRow): SendDocumentRequest => ({
+    title: `Receipt for ${r.reference.toLowerCase().startsWith('invoice') ? r.reference.charAt(0).toLowerCase() + r.reference.slice(1) : `invoice ${r.reference}`}`,
+    description: 'Check the receipt, then email it to the customer as a PDF, download it or print it.',
+    email: r.customer_email,
+    allowCc: true,
+    send: (to, cc) => api.invoices.sendReceipt(r.invoice_id, to, cc),
+    pdf: { load: () => api.invoices.receiptPdf(r.invoice_id), filename: `Receipt-${r.invoice_id}.pdf` },
+  });
+
+  const submit = async () => {
+    const items = form.items
+      .filter((i) => i.description.trim() || i.amount.trim())
+      .map((i) => ({ description: i.description.trim(), amount: Number(i.amount) }));
+    if (!form.customer_name.trim()) return toast.error('Enter who the receipt is for');
+    if (!form.paid_on) return toast.error('Enter the date the payment was made');
+    if (items.length === 0) return toast.error('Add at least one line');
+    if (items.some((i) => !i.description)) return toast.error('Every line needs a description');
+    if (items.some((i) => !Number.isFinite(i.amount) || i.amount < 0)) return toast.error('Every line needs an amount of 0 or more');
+    const body: CustomReceiptInput = {
+      client_id: form.client_id === NO_CLIENT ? null : Number(form.client_id),
+      customer_name: form.customer_name.trim(),
+      customer_email: form.customer_email.trim() || null,
+      ...(writeAddress(form.address, STD_ADDRESS_KEYS) as Pick<CustomReceiptInput, 'address' | 'address_line_2' | 'town_city' | 'county' | 'postcode' | 'country'>),
+      paid_on: form.paid_on,
+      payment_method: form.payment_method || null,
+      currency: form.currency,
+      items,
+      notes: form.notes.trim() || null,
+    };
+    setSaving(true);
+    try {
+      const saved = editId ? await api.customerReceipts.update(editId, body) : await api.customerReceipts.create(body);
+      toast.success(editId ? `Receipt ${saved.reference} updated` : `Receipt ${saved.reference} created`);
+      closeForm();
+      await load();
+      // Show the finished receipt so it can be checked and emailed straight away.
+      setSendRequest(customSendRequest(saved));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not save the receipt');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (r: CustomReceipt) => {
+    if (!window.confirm(`Delete receipt ${r.reference}? This cannot be undone.`)) return;
+    try {
+      await api.customerReceipts.delete(r.id);
+      toast.success(`Receipt ${r.reference} deleted`);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not delete the receipt');
+    }
+  };
+
+  const download = async (row: Row) => {
+    try {
+      if (row.kind === 'custom') downloadBlob(await api.customerReceipts.pdf(row.data.id), `Receipt-${row.reference}.pdf`);
+      else downloadBlob(await api.invoices.receiptPdf(row.data.invoice_id), `Receipt-${row.data.invoice_id}.pdf`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not download the receipt');
+    }
+  };
+
+  const clientOptions = useMemo(
+    () => clients.map((c) => ({ value: String(c.id), label: c.name })).sort((a, b) => a.label.localeCompare(b.label)),
+    [clients]
+  );
+
+  return (
+    <ProtectedRoute>
+      <AppShell>
+        <ModulePage>
+          <ModuleHeader
+            title="Receipts"
+            description="Every payment receipt you have issued: from invoice payments, and custom receipts for money taken without an invoice."
+            actions={
+              canCreate ? (
+                <Button
+                  onClick={() => {
+                    setEditId(null);
+                    setForm(emptyForm());
+                    setFormOpen(true);
+                  }}
+                >
+                  <FilePlus2 className="size-4 me-2" />
+                  Custom Receipt
+                </Button>
+              ) : null
+            }
+          />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Receipt number, invoice or customer…"
+              className="max-w-xs"
+            />
+            <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
+              <SelectTrigger className="w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All receipts</SelectItem>
+                <SelectItem value="invoice">From invoices</SelectItem>
+                <SelectItem value="custom">Custom receipts</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="rounded-lg border overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Receipt</TableHead>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Customer</TableHead>
+                  <TableHead>Paid on</TableHead>
+                  <TableHead className="text-end">Amount</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-end">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {loading ? (
+                  <TableRow>
+                    <TableCell colSpan={7}>Loading…</TableCell>
+                  </TableRow>
+                ) : rows.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-muted-foreground">
+                      {query || kind !== 'all'
+                        ? 'No receipts match.'
+                        : 'No receipts yet. They appear here once a payment is recorded on an invoice, or when you create a custom receipt.'}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  rows.map((row) => (
+                    <TableRow key={row.key}>
+                      <TableCell className="font-medium whitespace-nowrap">{row.reference}</TableCell>
+                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                        {row.kind === 'invoice' ? 'Invoice payment' : 'Custom'}
+                      </TableCell>
+                      <TableCell className="max-w-[220px] truncate" title={row.customer}>
+                        {row.customer}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">{row.paidOn ? formatDateUK(row.paidOn) : '—'}</TableCell>
+                      <TableCell className="text-end whitespace-nowrap font-medium">
+                        {formatInvoiceMoney(row.amount, row.currency)}
+                      </TableCell>
+                      <TableCell>
+                        <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium', STATUS_STYLE[row.status])}>
+                          {row.status === 'paid' ? 'Paid' : 'Part paid'}
+                        </span>
+                        {row.kind === 'custom' && row.data.sent_at ? (
+                          <span className="ms-2 text-xs text-muted-foreground">Emailed</span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-1">
+                          {canSend ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="whitespace-nowrap border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800 dark:border-blue-900 dark:text-blue-400"
+                              onClick={() => setSendRequest(row.kind === 'custom' ? customSendRequest(row.data) : invoiceSendRequest(row.data))}
+                            >
+                              <Mail className="size-3.5" />
+                              View / send
+                            </Button>
+                          ) : null}
+                          {canDownload ? (
+                            <Button variant="ghost" size="icon" className="size-8" title="Download PDF" onClick={() => void download(row)}>
+                              <Download className="size-4" />
+                            </Button>
+                          ) : null}
+                          {row.kind === 'invoice' ? (
+                            <Button variant="ghost" size="icon" className="size-8" title="Open invoice" asChild>
+                              <Link href={`/invoices/${row.data.invoice_id}/view`}>
+                                <ExternalLink className="size-4" />
+                              </Link>
+                            </Button>
+                          ) : (
+                            <>
+                              {canEdit ? (
+                                <Button variant="ghost" size="icon" className="size-8" title="Edit receipt" onClick={() => openEdit(row.data)}>
+                                  <Pencil className="size-4" />
+                                </Button>
+                              ) : null}
+                              {canDelete ? (
+                                <Button variant="ghost" size="icon" className="size-8" title="Delete receipt" onClick={() => void remove(row.data)}>
+                                  <Trash2 className="size-4 text-destructive" />
+                                </Button>
+                              ) : null}
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </div>
+
+          <Dialog open={formOpen} onOpenChange={(o) => (o ? setFormOpen(true) : closeForm())}>
+            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>{editId ? 'Edit custom receipt' : 'New custom receipt'}</DialogTitle>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div>
+                  <Label>Client (optional)</Label>
+                  <SearchableSelect
+                    value={form.client_id}
+                    onChange={pickClient}
+                    options={clientOptions}
+                    noneOption={{ value: NO_CLIENT, label: 'No client, type the details' }}
+                    placeholder="Pick a client to fill in their details"
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="rc-name">Received from</Label>
+                    <Input id="rc-name" value={form.customer_name} onChange={(e) => setForm((f) => ({ ...f, customer_name: e.target.value }))} />
+                  </div>
+                  <div>
+                    <Label htmlFor="rc-email">Email</Label>
+                    <Input id="rc-email" type="email" value={form.customer_email} onChange={(e) => setForm((f) => ({ ...f, customer_email: e.target.value }))} />
+                  </div>
+                </div>
+                <AddressFields idPrefix="receipt" value={form.address} onChange={(a) => setForm((f) => ({ ...f, address: a }))} />
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <Label htmlFor="rc-date">Paid on</Label>
+                    <Input id="rc-date" type="date" value={form.paid_on} onChange={(e) => setForm((f) => ({ ...f, paid_on: e.target.value }))} />
+                  </div>
+                  <div>
+                    <Label>Payment method</Label>
+                    <Select value={form.payment_method} onValueChange={(v) => setForm((f) => ({ ...f, payment_method: v }))}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Choose" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PAYMENT_METHODS.map((m) => (
+                          <SelectItem key={m} value={m}>
+                            {METHOD_LABELS[m]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label>Currency</Label>
+                    <Select value={form.currency} onValueChange={(v) => setForm((f) => ({ ...f, currency: v }))}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {INVOICE_CURRENCIES.map((c) => (
+                          <SelectItem key={c.code} value={c.code}>
+                            {c.code} · {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>What the payment was for</Label>
+                  {form.items.map((it, i) => (
+                    <div key={i} className="flex items-center gap-2">
+                      <Input
+                        aria-label={`Line ${i + 1} description`}
+                        placeholder="Description"
+                        value={it.description}
+                        onChange={(e) => setItem(i, { description: e.target.value })}
+                      />
+                      <Input
+                        aria-label={`Line ${i + 1} amount`}
+                        placeholder="0.00"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="w-32 text-end"
+                        value={it.amount}
+                        onChange={(e) => setItem(i, { amount: e.target.value })}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-8 shrink-0"
+                        title="Remove line"
+                        disabled={form.items.length === 1}
+                        onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, n) => n !== i) }))}
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </div>
+                  ))}
+                  <div className="flex items-center justify-between">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setForm((f) => ({ ...f, items: [...f.items, { description: '', amount: '' }] }))}
+                    >
+                      <Plus className="size-3.5" />
+                      Add line
+                    </Button>
+                    <div className="text-sm font-semibold pe-10">Total {formatInvoiceMoney(total, form.currency)}</div>
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="rc-notes">Note on the receipt (optional)</Label>
+                  <Textarea id="rc-notes" rows={2} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <Button variant="outline" onClick={closeForm}>
+                    Cancel
+                  </Button>
+                  <Button onClick={() => void submit()} disabled={saving}>
+                    {saving ? 'Saving…' : editId ? 'Save receipt' : 'Create receipt'}
+                  </Button>
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          <SendDocumentDialog request={sendRequest} onClose={() => setSendRequest(null)} />
+        </ModulePage>
+      </AppShell>
+    </ProtectedRoute>
+  );
+}

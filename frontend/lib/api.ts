@@ -1738,6 +1738,19 @@ export const api = {
     deleteDocument: (id: number): Promise<Expense> =>
       request<Expense>(`/expenses/${id}/document`, { method: 'DELETE' }),
   },
+  customerReceipts: {
+    list: (): Promise<{ invoice_receipts: import('./types').InvoiceReceiptRow[]; custom_receipts: import('./types').CustomReceipt[] }> =>
+      request('/client-receipts'),
+    get: (id: number): Promise<import('./types').CustomReceipt> => request(`/client-receipts/custom/${id}`),
+    create: (data: import('./types').CustomReceiptInput): Promise<import('./types').CustomReceipt> =>
+      request('/client-receipts/custom', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: import('./types').CustomReceiptInput): Promise<import('./types').CustomReceipt> =>
+      request(`/client-receipts/custom/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: number): Promise<void> => request<void>(`/client-receipts/custom/${id}`, { method: 'DELETE' }),
+    pdf: (id: number): Promise<Blob> => requestBlob(`/client-receipts/custom/${id}/pdf`),
+    send: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
+      request(`/client-receipts/custom/${id}/send`, { method: 'POST', body: JSON.stringify({ to: to || null, cc }) }),
+  },
   vendors: {
     list: (): Promise<import('./types').Vendor[]> => request<import('./types').Vendor[]>('/vendors'),
     create: (data: Partial<import('./types').Vendor>): Promise<import('./types').Vendor> =>

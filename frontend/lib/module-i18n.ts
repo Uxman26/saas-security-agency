@@ -31,6 +31,8 @@ export const MODULE_MESSAGE_KEYS: Record<string, string> = {
   payments: 'payments',
   statements: 'statements',
   custom_invoices: 'customInvoices',
+  receipts: 'receipts',
+  custom_receipts: 'customReceipts',
   expenses: 'expenses',
   allowances: 'allowances',
   vendors: 'vendors',

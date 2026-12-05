@@ -28,6 +28,7 @@ DEFAULT_TEMPLATES = {
         "<p>Thank you,<br>{company_name}</p>"
     ),
     "payment_receipt": "<p>Thank you for your payment. Your receipt for invoice #{invoice_id}, showing {amount} received, is attached.</p>",
+    "custom_receipt": "<p>Thank you for your payment. Your receipt {receipt_number}, showing {amount} received, is attached.</p>",
     "remittance_advice": "<p>Please find attached our remittance advice confirming a payment of {amount}, reference {reference}.</p>",
     "appointment": "<p>Appointment reminder for {date} at {time}.</p>",
     "alert": "<p>{message}</p>",

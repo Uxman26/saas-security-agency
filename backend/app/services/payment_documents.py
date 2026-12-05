@@ -499,3 +499,141 @@ def send_remittance(db: Session, expense_id: int, user_id: int, to: Optional[str
         [(remittance_filename(exp), pdf)],
     )
     return recipient
+
+
+# ── Custom receipts: typed in by hand, for money taken without an invoice ──────────
+
+
+def custom_receipt_label(r) -> str:
+    return f"RCPT-{int(r.receipt_number):04d}"
+
+
+def custom_receipt_filename(r) -> str:
+    return f"Receipt-{custom_receipt_label(r)}.pdf"
+
+
+def custom_receipt_items(r) -> list[dict]:
+    import json
+
+    try:
+        items = json.loads(r.items_json or "[]")
+    except ValueError:
+        items = []
+    return [
+        {"description": str(i.get("description") or "").strip(), "amount": round(float(i.get("amount") or 0), 2)}
+        for i in items
+        if isinstance(i, dict)
+    ]
+
+
+def custom_receipt_total(r) -> float:
+    return round(sum(i["amount"] for i in custom_receipt_items(r)), 2)
+
+
+def _custom_receipt_document(db: Session, r) -> _Document:
+    company = r.company or db.query(Company).filter(Company.id == r.company_id).first()
+    admin = _admin(db, company)
+    email, _phone, _address = _company_contact(company, admin)
+    code = (r.currency or "GBP").upper()
+    total = custom_receipt_total(r)
+    items = custom_receipt_items(r)
+    table = [["No.", "Description", "Amount"]] + [
+        [str(n), i["description"] or "—", _money(i["amount"], code)] for n, i in enumerate(items, 1)
+    ]
+    table.append(["", "Total", _money(total, code)])
+    closing = (
+        f"Thanks for your business. If you have any questions about this receipt, please contact {email}."
+        if email and email != "—"
+        else "Thanks for your business."
+    )
+    if (r.notes or "").strip():
+        closing = f"{r.notes.strip()} {closing}"
+    return _Document(
+        company=company,
+        admin=admin,
+        title="Payment Receipt",
+        reference=f"Receipt {custom_receipt_label(r)}",
+        party_line=f"for {r.customer_name.strip()}" if (r.customer_name or "").strip() else "",
+        party_detail=_vendor_address(r),
+        paid_on=r.paid_on,
+        amount_text=f"{_money(total, code)} {code}",
+        method_label=_method_label(r.payment_method),
+        stamp="PAID",
+        stamp_color=GREEN,
+        closing_note=closing,
+        table=table,
+    )
+
+
+def render_custom_receipt(db: Session, r) -> bytes:
+    return _render(_custom_receipt_document(db, r))
+
+
+def send_custom_receipt(db: Session, r, user_id: int, to: Optional[str], cc: Optional[list[str]] = None) -> str:
+    from datetime import datetime, timezone
+
+    from app.services import email_config_service
+    from app.services.invoice_email import LOGO_CID, logo_png
+
+    recipient = (to or r.customer_email or "").strip()
+    if not recipient:
+        raise HTTPException(status_code=400, detail="There is no email address on record. Enter one to send the receipt.")
+    code = (r.currency or "GBP").upper()
+    label = custom_receipt_label(r)
+    company = r.company or db.query(Company).filter(Company.id == r.company_id).first()
+    message = _email_body(company, "custom_receipt", {"receipt_number": label, "amount": _money(custom_receipt_total(r), code)})
+    logo = logo_png(company)
+    subject = f"Payment receipt — {label}"
+    doc = _custom_receipt_document(db, r)
+    body = render_receipt_email_html(doc, subject, message, custom_receipt_filename(r), f"cid:{LOGO_CID}" if logo else None)
+    email_config_service.send_tenant_email(
+        db, user_id, recipient, subject, body, "custom_receipt",
+        [(custom_receipt_filename(r), _render(doc))], [(LOGO_CID, logo)] if logo else None, cc,
+    )
+    r.sent_at = datetime.now(timezone.utc)
+    db.commit()
+    return recipient
+
+
+def invoice_receipt_rows(db: Session, company_id: int) -> list[dict]:
+    """One row per invoice that has money recorded against it: what its receipt shows."""
+    from sqlalchemy import func
+
+    sums = (
+        db.query(
+            Payment.invoice_id,
+            func.sum(Payment.amount).label("received"),
+            func.max(Payment.paid_at).label("last_paid"),
+            func.count(Payment.id).label("n"),
+        )
+        .filter(Payment.company_id == company_id, Payment.deleted_at.is_(None))
+        .group_by(Payment.invoice_id)
+        .subquery()
+    )
+    rows = (
+        db.query(Invoice, sums.c.received, sums.c.last_paid, sums.c.n)
+        .join(sums, sums.c.invoice_id == Invoice.id)
+        .filter(Invoice.company_id == company_id, Invoice.deleted_at.is_(None), Invoice.status != "cancelled")
+        .all()
+    )
+    out = []
+    for inv, received, last_paid, n in rows:
+        received = round(float(received or 0), 2)
+        if received <= 0:
+            continue
+        name, email = _billed_party(inv)
+        balance = round(max(0.0, invoice_balance_due(db, inv)), 2)
+        out.append({
+            "invoice_id": inv.id,
+            "reference": invoice_label(inv),
+            "customer_name": None if name == "—" else name,
+            "customer_email": email or None,
+            "paid_on": last_paid.date().isoformat() if last_paid else None,
+            "amount": received,
+            "currency": (inv.currency or "GBP").upper(),
+            "balance": balance,
+            "payments": int(n or 0),
+            "status": "paid" if balance <= 0 else "part_paid",
+        })
+    out.sort(key=lambda x: x["paid_on"] or "", reverse=True)
+    return out

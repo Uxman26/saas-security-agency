@@ -90,6 +90,8 @@ _PAGE_HINTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("invoices", "/invoices", "Invoices", ("invoices", "invoice", "billing")),
     ("statements", "/statements", "Statements", ("statements", "statement")),
     ("custom_invoices", "/custom-invoices", "Custom Invoices", ("custom invoice", "custom invoices")),
+    ("receipts", "/receipts", "Receipts", ("receipt", "receipts")),
+    ("custom_receipts", "/custom-receipts", "Custom Receipts", ("custom receipt", "custom receipts")),
     ("payments", "/payments", "Transactions", ("payments", "transactions", "payment")),
     ("expenses", "/expenses", "Expenses", ("expenses", "expense")),
     ("allowances", "/allowances", "Allowances", ("allowances", "allowance")),

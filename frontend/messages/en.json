@@ -404,6 +404,8 @@
     "payments": "Transactions",
     "statements": "Statements",
     "customInvoices": "Custom Invoices",
+    "receipts": "Receipts",
+    "customReceipts": "Custom Receipts",
     "vendors": "Vendors",
     "fixedExpenses": "Fixed Expenses",
     "recurringInvoices": "Recurring Invoices",

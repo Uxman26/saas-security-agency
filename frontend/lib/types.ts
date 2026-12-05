@@ -3131,3 +3131,48 @@ export interface RecycleBinResponse {
   total: number;
   resources: RecycleBinResource[];
 }
+
+/** A receipt drawn from the payments recorded on an invoice (not stored on its own). */
+export interface InvoiceReceiptRow {
+  invoice_id: number;
+  reference: string;
+  customer_name: string | null;
+  customer_email: string | null;
+  paid_on: string | null;
+  amount: number;
+  currency: string;
+  balance: number;
+  payments: number;
+  status: 'paid' | 'part_paid';
+}
+
+export interface CustomReceiptItem {
+  description: string;
+  amount: number;
+}
+
+/** A receipt typed in by hand, for money taken without an invoice in the app. */
+export interface CustomReceipt {
+  id: number;
+  reference: string;
+  receipt_number: number;
+  client_id: number | null;
+  customer_name: string;
+  customer_email: string | null;
+  address: string | null;
+  address_line_2: string | null;
+  town_city: string | null;
+  county: string | null;
+  postcode: string | null;
+  country: string | null;
+  paid_on: string;
+  payment_method: string | null;
+  currency: string;
+  items: CustomReceiptItem[];
+  amount: number;
+  notes: string | null;
+  sent_at: string | null;
+  created_at: string | null;
+}
+
+export type CustomReceiptInput = Omit<CustomReceipt, 'id' | 'reference' | 'receipt_number' | 'amount' | 'sent_at' | 'created_at'>;

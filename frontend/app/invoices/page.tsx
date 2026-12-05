@@ -794,7 +794,12 @@ export default function InvoicesPage() {
     }
     if ((next === 'record_payment' || next === 'send_reminder') && canRecordPayment) {
       return (
-        <Button variant="outline" size="sm" className={button} onClick={() => openRecordPayment(inv)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className={cn(button, 'border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800 dark:border-blue-900 dark:text-blue-400')}
+          onClick={() => openRecordPayment(inv)}
+        >
           <CreditCard className="size-3.5" />
           Record payment
         </Button>

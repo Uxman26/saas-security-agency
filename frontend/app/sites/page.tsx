@@ -50,7 +50,7 @@ import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DEFAULT_SITE_COLOR, SiteColorPicker } from '@/components/site-color-picker';
 import { useAuth } from '@/contexts/auth-context';
-import { canModule, isPortalRole } from '@/lib/permissions';
+import { canModule } from '@/lib/permissions';
 import { BulkExportButton, BulkImportButton } from '@/components/bulk-io-dialog';
 import { FormAddressFields } from '@/components/address-fields';
 import { SITE_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
@@ -398,9 +398,6 @@ export default function SitesPage() {
   const canArchiveSites = canModule(user, 'sites', 'archive');
   const canRestoreSites = canModule(user, 'sites', 'restore');
   const canPurgeSites = canModule(user, 'sites', 'delete_permanent');
-  // Staff pay rate is the company's own cost base and is redacted for portal logins,
-  // so the column would only ever render "-" for them.
-  const showStaffRate = !isPortalRole(user);
 
   useEffect(() => { api.clients.list().then(setClients).catch(() => {}); }, []);
 
@@ -932,9 +929,6 @@ export default function SitesPage() {
                         <TableHead>Colour</TableHead>
                         <SortableHead label="Contractor" colKey="contractor" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Client" colKey="client" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-                        {showStaffRate ? (
-                          <SortableHead label="Staff Rate" colKey="staff_rate" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-                        ) : null}
                         <SortableHead label="Site Rate" colKey="rate" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Address" colKey="address" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Postcode" colKey="postcode" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
@@ -973,11 +967,6 @@ export default function SitesPage() {
                               </span>
                             ) : '-'}
                           </TableCell>
-                          {showStaffRate ? (
-                            <TableCell className="whitespace-nowrap font-medium">
-                              {site.staff_hourly_rate != null ? `£${Number(site.staff_hourly_rate).toFixed(2)}/hr` : '-'}
-                            </TableCell>
-                          ) : null}
                           <TableCell className="whitespace-nowrap font-medium">
                             {site.default_hourly_rate != null ? `£${Number(site.default_hourly_rate).toFixed(2)}/hr` : '-'}
                           </TableCell>

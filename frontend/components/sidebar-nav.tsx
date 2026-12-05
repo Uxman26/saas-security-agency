@@ -164,11 +164,11 @@ function SectionHeading({
       onClick={onToggle}
       aria-expanded={open}
       className={cn(
-        'group/sh flex w-full items-center gap-2 rounded-md px-2.5 pt-2 pb-1.5 text-start transition-colors',
-        'text-[11px] font-semibold uppercase tracking-[0.08em]',
-        'text-sidebar-foreground/55 hover:text-sidebar-foreground',
+        'group/sh mt-2 flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-start transition-colors',
+        'text-[11px] font-bold uppercase tracking-[0.08em]',
+        'border-sidebar-border bg-sidebar-accent/70 text-sidebar-foreground hover:bg-sidebar-accent',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
-        hasActive && 'text-sidebar-foreground/80'
+        hasActive && 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
       )}
     >
       {leading}

@@ -226,6 +226,11 @@ def _invoice_payments(db: Session, inv: Invoice) -> list[Payment]:
 
 
 def render_invoice_receipt(db: Session, inv: Invoice) -> bytes:
+    return _render(_invoice_receipt_document(db, inv))
+
+
+def _invoice_receipt_document(db: Session, inv: Invoice) -> _Document:
+    """The receipt's content, shared by the PDF and the HTML email."""
     payments = _invoice_payments(db, inv)
     received = round(sum(float(p.amount or 0) for p in payments), 2)
     balance = invoice_balance_due(db, inv)
@@ -245,7 +250,7 @@ def render_invoice_receipt(db: Session, inv: Invoice) -> bytes:
             for p in payments
         ]
     fully_paid = balance <= 0
-    return _render(
+    return (
         _Document(
             company=company,
             admin=admin,
@@ -320,6 +325,91 @@ def _email_body(company: Company, template_key: str, context: dict) -> str:
         raise HTTPException(status_code=400, detail="This email template is invalid. Check it in Email settings.")
 
 
+def render_receipt_email_html(
+    d: _Document, subject: str, message: str, attachment_name: str, logo_src: Optional[str]
+) -> str:
+    """The receipt laid out as an email, matching the PDF: logo, title, amount, stamp, company.
+
+    Tables and inline styles only, as in invoice_email. message is the tenant's own
+    (already escaped) Email settings text and goes under the amount.
+    """
+    from html import escape as h
+
+    from app.services.invoice_email import INK, LINE, MUTED, PANEL
+
+    company_name = h((d.company.name or "").strip())
+    logo_html = (
+        f'<img src="{h(logo_src)}" alt="{company_name}" style="display:block;margin:0 auto 14px;max-width:200px;max-height:90px;border:0" />'
+        if logo_src
+        else ""
+    )
+    party = "".join(
+        f'<div style="font-size:14px;color:{MUTED};margin-top:2px">{h(t)}</div>'
+        for t in (d.party_line.strip(), f"paid on {_long_date(d.paid_on)}" if d.paid_on else "")
+        if t
+    )
+    email, phone, address = _company_contact(d.company, d.admin)
+    contact = "".join(
+        f'<div style="font-size:13px;color:{MUTED};line-height:1.5">{h(bit).replace(chr(10), "<br>")}</div>'
+        for bit in (address, phone, email, (getattr(d.company, "website", None) or "").strip())
+        if bit and bit != "—"
+    )
+    balance = (
+        f'<div style="font-size:14px;color:{MUTED};margin-top:4px">Balance remaining: {h(d.balance_text)}</div>'
+        if d.balance_text
+        else ""
+    )
+    method = (
+        f'<div style="font-size:12px;color:{MUTED};letter-spacing:.5px"><strong style="color:{INK}">PAYMENT METHOD:</strong> {h(d.method_label)}</div>'
+        if d.method_label
+        else ""
+    )
+    table = ""
+    if d.table:
+        head, *rows = d.table
+        cell = "padding:8px 10px;font-size:13px;border-bottom:1px solid " + LINE
+        table = (
+            f'<tr><td style="padding:4px 32px 8px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid {LINE};border-radius:6px">'
+            + "<tr>" + "".join(f'<td style="{cell};background:{PANEL};font-weight:700;color:{INK}">{h(c)}</td>' for c in head) + "</tr>"
+            + "".join("<tr>" + "".join(f'<td style="{cell};color:{INK}">{h(c)}</td>' for c in r) + "</tr>" for r in rows)
+            + "</table></td></tr>"
+        )
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{h(subject)}</title></head>
+<body style="margin:0;padding:0;background:#F1F5F9;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:{INK}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F1F5F9"><tr><td align="center" style="padding:28px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#FFFFFF;border:1px solid {LINE};border-radius:10px;overflow:hidden">
+<tr><td style="height:5px;background:{d.stamp_color};font-size:0;line-height:0">&nbsp;</td></tr>
+<tr><td align="center" style="padding:30px 32px 20px">
+  {logo_html}
+  <div style="font-size:26px;font-weight:800;color:{INK}">{h(d.title)}</div>
+  <div style="font-size:15px;font-weight:700;color:{INK};margin-top:4px">{h(d.reference)}</div>
+  {party}
+</td></tr>
+<tr><td align="center" style="padding:0 32px 22px">
+  <div style="font-size:15px;font-weight:700;color:{INK};text-transform:uppercase">{company_name}</div>
+  {contact}
+</td></tr>
+<tr><td style="padding:0 32px"><div style="border-top:1px solid {LINE};font-size:0;line-height:0">&nbsp;</div></td></tr>
+<tr><td align="center" style="padding:18px 32px">
+  <div style="font-size:22px;font-weight:800;color:{INK}">Payment Amount: {h(d.amount_text)}</div>
+  {balance}
+</td></tr>
+<tr><td style="padding:0 32px"><div style="border-top:1px solid {LINE};font-size:0;line-height:0">&nbsp;</div></td></tr>
+<tr><td align="center" style="padding:14px 32px 8px">{method}</td></tr>
+{table}
+<tr><td align="center" style="padding:18px 32px 8px">
+  <span style="display:inline-block;padding:8px 26px;border:3px solid {d.stamp_color};border-radius:8px;color:{d.stamp_color};font-size:26px;font-weight:800;letter-spacing:1px">{h(d.stamp)}</span>
+</td></tr>
+<tr><td style="padding:18px 32px 6px;font-size:15px;line-height:1.6;color:{INK}">{message}</td></tr>
+<tr><td align="center" style="padding:8px 32px 22px;font-size:13px;color:{MUTED}">{h(d.closing_note)}</td></tr>
+<tr><td align="center" style="padding:0 32px 24px;font-size:13px;color:{MUTED}">Attached: <strong style="color:{INK}">{h(attachment_name)}</strong></td></tr>
+<tr><td align="center" style="padding:16px 32px;background:{PANEL};border-top:1px solid {LINE};font-size:12px;color:{MUTED}">Powered by ControlOps</td></tr>
+</table>
+</td></tr></table>
+</body></html>"""
+
+
 def send_invoice_receipt(
     db: Session, invoice_id: int, user_id: int, to: Optional[str], cc: Optional[list[str]] = None
 ) -> str:
@@ -332,10 +422,18 @@ def send_invoice_receipt(
         raise HTTPException(status_code=400, detail="There is no email address on record. Enter one to send the receipt.")
     code = (inv.currency or "GBP").upper()
     received = round(sum(float(p.amount or 0) for p in _invoice_payments(db, inv)), 2)
-    body = _email_body(inv.company, "payment_receipt", {"invoice_id": invoice_no(inv), "invoice_number": invoice_no(inv), "amount": _money(received, code)})
+    message = _email_body(inv.company, "payment_receipt", {"invoice_id": invoice_no(inv), "invoice_number": invoice_no(inv), "amount": _money(received, code)})
+    from app.services.invoice_email import LOGO_CID, logo_png
+
+    logo = logo_png(inv.company)
+    subject = f"Payment receipt — {invoice_label(inv)}"
+    body = render_receipt_email_html(
+        _invoice_receipt_document(db, inv), subject, message, receipt_filename(inv),
+        f"cid:{LOGO_CID}" if logo else None,
+    )
     email_config_service.send_tenant_email(
-        db, user_id, recipient, f"Payment receipt — {invoice_label(inv)}", body, "payment_receipt",
-        [(receipt_filename(inv), pdf)], None, cc,
+        db, user_id, recipient, subject, body, "payment_receipt",
+        [(receipt_filename(inv), pdf)], [(LOGO_CID, logo)] if logo else None, cc,
     )
     invoice_service.log_invoice_audit(
         db, inv.company_id, user_id, inv.id, "receipt_sent", {"recipient": recipient, "cc": cc or []}

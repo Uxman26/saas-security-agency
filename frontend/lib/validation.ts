@@ -520,6 +520,8 @@ export const clientSchema = z
       .transform((v) => (v === '' || v == null ? null : Number(v)))
       .refine((v) => v == null || (Number.isInteger(v) && v >= 0 && v <= 365), 'Enter a whole number of days, 0 to 365'),
     notes: z.string().max(5000).optional().or(z.literal('')),
+    reference: z.string().max(200).optional().or(z.literal('')),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Pick a colour').optional().or(z.literal('')),
     create_login: z.boolean().default(false),
     login_password: z.string().optional().or(z.literal('')),
   })

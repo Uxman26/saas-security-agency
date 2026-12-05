@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models import Contractor, ContractorAssignment, ContractorKind, Guard, Site, User
-from app.contractor_schemas import AssignmentCreate, AssignmentRead, ContractorCreate, ContractorListRead, ContractorRead, ContractorUpdate
+from app.contractor_schemas import CONTRACTOR_EXTRA_FIELDS, AssignmentCreate, AssignmentRead, ContractorCreate, ContractorListRead, ContractorRead, ContractorUpdate
 from app.services import audit_service
 from app.services.contractor_scope import assert_unified_main_sub_same_company
 from app.services.plan_enforcement import check_contractors_feature, check_sub_contractors_feature
@@ -41,6 +41,7 @@ def create_contractor(db: Session, company_id: int, data: ContractorCreate, curr
         postcode=data.postcode,
         country=data.country,
         is_active=True,
+        **{k: getattr(data, k) for k in CONTRACTOR_EXTRA_FIELDS},
     )
     db.add(row)
     db.flush()

@@ -381,6 +381,8 @@ def _ensure_client_general_columns():
             ("company_number", "VARCHAR"),
             ("payment_terms_days", "INTEGER"),
             ("notes", "TEXT"),
+            ("reference", "VARCHAR"),
+            ("color", "VARCHAR"),
         ):
             if col not in cols:
                 with engine.begin() as conn:
@@ -389,6 +391,37 @@ def _ensure_client_general_columns():
         import logging
 
         logging.getLogger(__name__).exception("clients general columns migration failed")
+
+
+def _ensure_contractor_general_columns():
+    """Client-style general details on contractors (contact, billing, terms, contract, colour, notes)."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("contractors"):
+            return
+        cols = {c["name"] for c in insp.get_columns("contractors")}
+        text_cols = (
+            "contact_person", "mobile", "website", "reference", "vat_number", "company_number",
+            "billing_name", "billing_address", "billing_address_line_2", "billing_town_city",
+            "billing_county", "billing_postcode", "billing_country", "color",
+        )
+        wanted = [(c, "VARCHAR") for c in text_cols] + [
+            ("payment_terms_days", "INTEGER"),
+            ("contract_start_date", "DATE"),
+            ("contract_end_date", "DATE"),
+            ("notes", "TEXT"),
+        ]
+        for col, col_type in wanted:
+            if col not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE contractors ADD COLUMN {col} {col_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("contractors general columns migration failed")
 
 
 def _ensure_invoice_cc_and_line_flags():
@@ -839,6 +872,7 @@ def _run_migrations():
     _ensure_invoice_period_auto_column()
     _ensure_invoice_cc_and_line_flags()
     _ensure_client_general_columns()
+    _ensure_contractor_general_columns()
     _ensure_town_city_columns()
     _ensure_address_block_columns()
     _ensure_standard_address_columns()

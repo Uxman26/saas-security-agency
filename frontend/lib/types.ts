@@ -1575,6 +1575,8 @@ export interface Client {
   company_number?: string | null;
   payment_terms_days?: number | null;
   notes?: string | null;
+  reference?: string | null;
+  color?: string | null;
   double_rate_special_days?: boolean;
   contract_start_date?: string;
   contract_end_date?: string;
@@ -2320,7 +2322,29 @@ export interface DirectoryContractorList {
   contact_email?: string | null;
 }
 
-export interface DirectoryContractor {
+/** General details a contractor shares with clients and sites. */
+export interface ContractorExtraFields {
+  contact_person: string | null;
+  mobile: string | null;
+  website: string | null;
+  reference: string | null;
+  vat_number: string | null;
+  company_number: string | null;
+  billing_name: string | null;
+  billing_address: string | null;
+  billing_address_line_2: string | null;
+  billing_town_city: string | null;
+  billing_county: string | null;
+  billing_postcode: string | null;
+  billing_country: string | null;
+  payment_terms_days: number | null;
+  contract_start_date: string | null;
+  contract_end_date: string | null;
+  color: string | null;
+  notes: string | null;
+}
+
+export interface DirectoryContractor extends Partial<ContractorExtraFields> {
   id: string;
   company_id: number;
   name: string;

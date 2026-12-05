@@ -2911,7 +2911,7 @@ export const api = {
       county?: string;
       postcode?: string;
       country?: string;
-    }): Promise<DirectoryContractor> => {
+    } & Partial<import('./types').ContractorExtraFields>): Promise<DirectoryContractor> => {
       const sanitized = {
         ...data,
         name: sanitizeInput(data.name),
@@ -2938,7 +2938,7 @@ export const api = {
         postcode?: string | null;
         country?: string | null;
         is_active?: boolean;
-      }>
+      } & import('./types').ContractorExtraFields>
     ): Promise<DirectoryContractor> => {
       const sanitized = Object.fromEntries(
         Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? sanitizeInput(v) : v])

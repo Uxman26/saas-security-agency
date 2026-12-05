@@ -1,9 +1,9 @@
 'use client';
 
-import { STD_ADDRESS_KEYS, formatAddress, readAddress, writeAddress, writeAddressStrings } from '@/lib/address';
+import { CLIENT_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress, writeAddress } from '@/lib/address';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
 import { InlineDetailSkeleton } from '@/components/skeletons';
@@ -21,7 +21,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { api } from '@/lib/api';
 import { can, canModule, PERMS } from '@/lib/permissions';
 import type { DirectoryContractor, DirectoryContractorAssignment } from '@/lib/types';
-import { ContractorForm } from '../contractor-form';
+import { ContractorForm, contractorExtras, contractorInitial } from '../contractor-form';
 import { ArrowLeft, Trash2 } from 'lucide-react';
 import { toast, toastMutationError } from '@/lib/toast';
 
@@ -67,6 +67,9 @@ export default function ContractorDetailPage() {
     void load();
   }, [load]);
 
+  // Stable between renders: the form resets whenever this object changes.
+  const initialValues = useMemo(() => (row ? contractorInitial(row) : undefined), [row]);
+
   if (!id) return null;
 
   return (
@@ -86,7 +89,7 @@ export default function ContractorDetailPage() {
                   <DialogTrigger asChild>
                     <Button variant="outline">Edit</Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
+                  <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
                     <DialogHeader className="shrink-0">
                       <DialogTitle>Edit contractor</DialogTitle>
                     </DialogHeader>
@@ -95,13 +98,7 @@ export default function ContractorDetailPage() {
                       allowSubContractors={allowSub}
                       loading={saving}
                       submitLabel="Save"
-                      initial={{
-                        name: row.name,
-                        type: row.type,
-                        contact_email: row.contact_email || '',
-                        contact_phone: row.contact_phone || '',
-                        ...writeAddressStrings(readAddress(row, STD_ADDRESS_KEYS), STD_ADDRESS_KEYS),
-                      }}
+                      initial={initialValues}
                       onSubmit={async (v) => {
                         setSaving(true);
                         try {
@@ -111,6 +108,7 @@ export default function ContractorDetailPage() {
                             contact_email: v.contact_email || undefined,
                             contact_phone: v.contact_phone || undefined,
                             ...writeAddress(readAddress(v, STD_ADDRESS_KEYS), STD_ADDRESS_KEYS),
+                            ...contractorExtras(v),
                           });
                           setEditOpen(false);
                           await load();
@@ -178,9 +176,38 @@ export default function ContractorDetailPage() {
                   <CardTitle>Contact</CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-1 text-sm break-words">
+                  <p>Contact person: {row.contact_person || '—'}</p>
                   <p>Email: {row.contact_email || '—'}</p>
                   <p>Phone: {row.contact_phone || '—'}</p>
+                  <p>Mobile: {row.mobile || '—'}</p>
+                  <p>Website: {row.website || '—'}</p>
                   <p className="whitespace-pre-line">Address: {formatAddress(readAddress(row, STD_ADDRESS_KEYS)) || '—'}</p>
+                </CardContent>
+              </Card>
+
+              <Card className="min-w-0 overflow-hidden">
+                <CardHeader>
+                  <CardTitle>Company &amp; contract</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-1 text-sm break-words">
+                  <p>Reference: {row.reference || '—'}</p>
+                  <p>Registered company name: {row.billing_name || '—'}</p>
+                  <p>VAT number: {row.vat_number || '—'}</p>
+                  <p>Company registration no.: {row.company_number || '—'}</p>
+                  <p className="whitespace-pre-line">
+                    Registered / billing address: {formatAddress(readAddress(row, CLIENT_BILLING_KEYS)) || '—'}
+                  </p>
+                  <p>Payment terms: {row.payment_terms_days != null ? `${row.payment_terms_days} days` : '—'}</p>
+                  <p>Contract: {row.contract_start_date || '—'} to {row.contract_end_date || '—'}</p>
+                  <p className="flex items-center gap-2">
+                    Colour:{' '}
+                    {row.color ? (
+                      <span className="inline-block size-4 rounded-full border border-border" style={{ backgroundColor: row.color }} />
+                    ) : (
+                      '—'
+                    )}
+                  </p>
+                  {row.notes ? <p className="whitespace-pre-line pt-2">Notes: {row.notes}</p> : null}
                 </CardContent>
               </Card>
 

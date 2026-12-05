@@ -41,7 +41,7 @@ import { can, canModule, PERMS } from '@/lib/permissions';
 import { BulkExportButton, BulkImportButton } from '@/components/bulk-io-dialog';
 import { toast, toastMutationError } from '@/lib/toast';
 import type { DirectoryContractorList } from '@/lib/types';
-import { ContractorForm } from './contractor-form';
+import { ContractorForm, contractorExtras } from './contractor-form';
 import { AssignmentModal } from './assignment-modal';
 import { CheckCircle2, Eye, Link2, MapPin, PauseCircle, Plus, Trash2, UserCog, Users } from 'lucide-react';
 
@@ -292,7 +292,7 @@ export default function ContractorsDirectoryPage() {
                       Add contractor
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-hidden flex flex-col">
+                  <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
                     <DialogHeader className="shrink-0">
                       <DialogTitle>New contractor</DialogTitle>
                     </DialogHeader>
@@ -315,6 +315,7 @@ export default function ContractorsDirectoryPage() {
                             ...(v.address_line_2 ? { address_line_2: v.address_line_2 } : {}),
                             ...(v.county ? { county: v.county } : {}),
                             ...(v.country ? { country: v.country } : {}),
+                            ...contractorExtras(v),
                           });
                           setAddOpen(false);
                           await load();

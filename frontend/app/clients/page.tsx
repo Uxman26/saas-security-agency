@@ -54,6 +54,7 @@ import { toast } from '@/lib/toast';
 import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } from '@/lib/email-availability';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { DEFAULT_SITE_COLOR, SiteColorPicker } from '@/components/site-color-picker';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { CLIENT_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
@@ -103,7 +104,7 @@ function ClientForm({
   /** Only the Add dialog provisions logins; editing a client must not silently make one. */
   allowLogin?: boolean;
 }) {
-  const { register, handleSubmit, watch, formState: { errors } } = form;
+  const { register, handleSubmit, watch, setValue, formState: { errors } } = form;
   const createLogin = watch('create_login');
   const individual = watch('customer_type') === 'individual';
   return (
@@ -144,6 +145,18 @@ function ClientForm({
           <Label>Website</Label>
           <Input {...register('website')} placeholder="www.example.com" />
           {errors.website && <p className="text-xs text-destructive">{errors.website.message}</p>}
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <Label>Reference <span className="text-muted-foreground font-normal">(optional)</span></Label>
+          <Input {...register('reference')} placeholder="Who referred this customer?" />
+          {errors.reference && <p className="text-xs text-destructive">{errors.reference.message}</p>}
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <Label>Client colour</Label>
+          <SiteColorPicker
+            value={watch('color') || DEFAULT_SITE_COLOR}
+            onChange={(c) => setValue('color', c, { shouldDirty: true })}
+          />
         </div>
         <div className="space-y-1 sm:col-span-2">
           <Label>CC emails for invoices</Label>
@@ -299,6 +312,7 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
     ['VAT number', client.vat_number || '—'],
     ['Company registration no.', client.company_number || '—'],
     ['Payment terms', client.payment_terms_days != null ? `${client.payment_terms_days} days` : '—'],
+    ['Reference', client.reference || '—'],
     ['Address', formatAddress(readAddress(client, STD_ADDRESS_KEYS)) || '—'],
     ['Registered company name', client.billing_name || '—'],
     [
@@ -394,6 +408,8 @@ export default function ClientsPage() {
     company_number: '',
     payment_terms_days: null,
     notes: '',
+    reference: '',
+    color: '',
     double_rate_special_days: false,
     contract_start_date: '',
     contract_end_date: '',
@@ -468,6 +484,8 @@ export default function ClientsPage() {
       company_number: client.company_number ?? '',
       payment_terms_days: client.payment_terms_days ?? null,
       notes: client.notes ?? '',
+      reference: client.reference ?? '',
+      color: client.color ?? '',
       double_rate_special_days: client.double_rate_special_days ?? false,
       contract_start_date: client.contract_start_date ?? '',
       contract_end_date: client.contract_end_date ?? '',
@@ -909,7 +927,14 @@ export default function ClientsPage() {
                                 <RowCheckbox selection={selection} id={client.id} label={`Select ${client.name}`} />
                               </TableCell>
                             ) : null}
-                            <TableCell className="font-medium whitespace-nowrap">{client.name}</TableCell>
+                            <TableCell className="font-medium whitespace-nowrap">
+                              <span className="inline-flex items-center gap-2">
+                                {client.color ? (
+                                  <span className="inline-block size-3 rounded-full border border-border" style={{ backgroundColor: client.color }} />
+                                ) : null}
+                                {client.name}
+                              </span>
+                            </TableCell>
                             <TableCell className="whitespace-nowrap text-sm">
                               {client.contract_end_date || '—'}
                             </TableCell>

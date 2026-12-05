@@ -1290,6 +1290,14 @@ class ClientBase(BaseModel):
     company_number: Optional[str] = Field(default=None, max_length=50)
     payment_terms_days: Optional[int] = Field(default=None, ge=0, le=365)
     notes: Optional[str] = Field(default=None, max_length=5000)
+    # Who referred this client, and its colour in lists (as on sites).
+    reference: Optional[str] = Field(default=None, max_length=200)
+    color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+    @field_validator("color", "reference", mode="before")
+    @classmethod
+    def _blank_to_none(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
 
 
 class SpecialDayCreate(BaseModel):

@@ -187,10 +187,13 @@ def _total_pay(db: Session, company_id: int, rows: List[RotaDetailResponse]) -> 
 
 
 def list_portal_sites(db: Session, user: User) -> List[SiteResponse]:
+    from app.services.site_service import attach_instruction_ack
+
     company = get_company_by_user_id(db, user.id)
     q = db.query(Site).filter(Site.company_id == company.id, Site.deleted_at.is_(None))
     q = filter_sites_for_user(db, user, q)
     rows = q.order_by(Site.name).all()
+    attach_instruction_ack(db, user, rows)
     return redact_sites_for_portal(user, rows)
 
 

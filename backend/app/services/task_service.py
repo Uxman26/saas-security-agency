@@ -138,6 +138,69 @@ def _base(db: Session, company_id: int):
     )
 
 
+def _guard_user_id(db: Session, company_id: int, guard_id: int) -> Optional[int]:
+    from app.services import membership_service
+
+    ids = membership_service.user_ids_for_guard(db, company_id, guard_id)
+    return next(iter(ids), None)
+
+
+def _notify_task_assigned(db: Session, *, company_id: int, task: Task) -> None:
+    """Push + inbox alert when a task is assigned to a staff member with a login."""
+    if not task.guard_id or task.status not in OPEN_STATUSES:
+        return
+    uid = _guard_user_id(db, company_id, task.guard_id)
+    if not uid:
+        return
+    site_label = ""
+    if task.site_id:
+        site = db.query(Site).filter(Site.id == task.site_id).first()
+        if site and (site.name or "").strip():
+            site_label = f" at {site.name.strip()}"
+    due = f" · due {task.due_date.isoformat()}" if task.due_date else ""
+    title = "New task assigned"
+    body = f"{(task.title or 'Task').strip()}{site_label}{due}"[:500]
+    try:
+        from app.models import AppNotification
+        from app.services import fcm_push_service
+
+        row = AppNotification(
+            company_id=company_id,
+            user_id=uid,
+            kind="task_assigned",
+            title=title,
+            body=body,
+            entity_type="task",
+            entity_id=task.id,
+        )
+        db.add(row)
+        db.commit()
+        try:
+            db.refresh(row)
+        except Exception:
+            pass
+        fcm_push_service.notify_after_app_notification(
+            db,
+            user_id=uid,
+            notification_id=getattr(row, "id", None),
+            kind="task_assigned",
+            title=title,
+            body=body,
+            entity_type="task",
+            entity_id=task.id,
+            tag=f"task-{task.id}",
+        )
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+    except Exception:
+        try:
+            db.rollback()
+        except Exception:
+            pass
+
+
 def create_task(db: Session, user: User, data: TaskCreate) -> TaskResponse:
     company = get_company_by_user_id(db, user.id)
     if is_portal_role(user):
@@ -155,6 +218,7 @@ def create_task(db: Session, user: User, data: TaskCreate) -> TaskResponse:
     db.add(row)
     db.commit()
     db.refresh(row)
+    _notify_task_assigned(db, company_id=company.id, task=row)
     return get_task(db, user, row.id)
 
 
@@ -217,6 +281,7 @@ def update_task(db: Session, user: User, task_id: int, data: TaskUpdate) -> Task
     company = get_company_by_user_id(db, user.id)
     row = _row_for_write(db, user, company.id, task_id)
     payload = data.model_dump(exclude_unset=True)
+    previous_guard_id = row.guard_id
 
     if is_portal_role(user):
         # The assignee may move their own task along; they may not re-assign it,
@@ -235,6 +300,10 @@ def update_task(db: Session, user: User, task_id: int, data: TaskUpdate) -> Task
     for key, value in payload.items():
         setattr(row, key, value.strip() if isinstance(value, str) else value)
     db.commit()
+    db.refresh(row)
+    # Notify only when a staff member newly receives the task (not on every edit).
+    if row.guard_id and row.guard_id != previous_guard_id and row.status in OPEN_STATUSES:
+        _notify_task_assigned(db, company_id=company.id, task=row)
     return get_task(db, user, task_id)
 
 

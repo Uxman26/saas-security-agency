@@ -1261,14 +1261,3 @@ select:-webkit-autofill {
   pointer-events: auto;
 }
 
-/* BorderBeam (components/ui/border-beam.tsx): CSS-driven travel along the offset path. */
-@keyframes border-beam-travel {
-  from { offset-distance: var(--beam-from, 0%); }
-  to { offset-distance: var(--beam-to, 100%); }
-}
-.border-beam-travel {
-  offset-distance: var(--beam-from, 0%);
-  animation-name: border-beam-travel;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-}

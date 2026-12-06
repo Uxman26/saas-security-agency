@@ -25,7 +25,16 @@ def _client_email(client: Client) -> Optional[str]:
     return None
 
 
-def _safe_send(db: Session, user_id: int, recipient: Optional[str], subject: str, template_key: str, **ctx) -> None:
+def _safe_send(
+    db: Session,
+    user_id: int,
+    recipient: Optional[str],
+    subject: str,
+    template_key: str,
+    trigger: Optional[str] = None,
+    **ctx,
+) -> None:
+    """`trigger` is the on/off switch in Settings → Email → Triggers; defaults to the template key."""
     if not recipient:
         return
     try:
@@ -37,7 +46,9 @@ def _safe_send(db: Session, user_id: int, recipient: Optional[str], subject: str
         # Escaped: templates are HTML and the context carries site names, notes and
         # other values typed by users.
         body = tpl.format(**esc_map(ctx))
-        email_service.send_and_log(db, company.id, recipient, subject, body, template_key)
+        email_service.send_and_log(
+            db, company.id, recipient, subject, body, template_key, trigger=trigger or template_key
+        )
     except Exception:
         pass
 
@@ -94,6 +105,7 @@ def _safe_send_invoice_email(
             "payment_reminder" if kind == "reminder" else "invoice_sent",
             msg["attachments"],
             msg["inline_images"],
+            trigger="payment_reminder" if kind == "reminder" else "invoice_sent",
         )
         return recipient
     except Exception:
@@ -144,7 +156,7 @@ def send_payment_reminder(
         raise HTTPException(status_code=400, detail="Enter a valid email address.")
     email_config_service.send_tenant_email(
         db, user_id, recipient, msg["subject"], msg["body"], "payment_reminder",
-        msg["attachments"], msg["inline_images"],
+        msg["attachments"], msg["inline_images"], trigger="payment_reminder_manual",
     )
     return recipient
 
@@ -156,5 +168,6 @@ def notify_contract_expiry(db: Session, company_id: int, admin: User, site_name:
         admin.email,
         "Contract expiry alert",
         "alert",
+        trigger="contract_expiry",
         message=f"Site contract for {site_name} expires on {end_date}.",
     )

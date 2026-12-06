@@ -1206,6 +1206,7 @@ export const api = {
     config: (): Promise<import('./types').EmailConfig> => request<import('./types').EmailConfig>('/email/config'),
     updateConfig: (data: {
       templates?: Record<string, string>;
+      triggers?: Record<string, boolean>;
       mail_server?: string;
       mail_port?: number | null;
       mail_username?: string;

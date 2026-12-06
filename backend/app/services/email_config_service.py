@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import EmailLog
 from app.services.company_service import get_company_by_user_id
 from app.services import email_service
+from app.services.email_trigger_settings import EMAIL_TRIGGERS, dump_triggers, parse_triggers
 from app.services.module_service import is_module_enabled
 
 DEFAULT_TEMPLATES = {
@@ -62,6 +63,8 @@ def get_email_config(db: Session, user_id: int) -> dict:
         "mail_from_name": company.smtp_from_name or "",
         "templates": parse_templates(company.email_templates_json),
         "enabled": is_module_enabled(company, "email"),
+        "triggers": parse_triggers(company.email_triggers_json),
+        "trigger_catalog": EMAIL_TRIGGERS,
     }
 
 
@@ -69,6 +72,8 @@ def update_email_config(db: Session, user_id: int, payload: dict) -> dict:
     company = get_company_by_user_id(db, user_id)
     if "templates" in payload and payload["templates"] is not None:
         company.email_templates_json = json.dumps(payload["templates"])
+    if payload.get("triggers") is not None:
+        company.email_triggers_json = dump_triggers(company.email_triggers_json, payload["triggers"])
     if "mail_server" in payload and payload["mail_server"] is not None:
         company.smtp_server = payload["mail_server"].strip() or None
     if "mail_port" in payload and payload["mail_port"] is not None:
@@ -121,6 +126,7 @@ def send_tenant_email(
     attachments: Optional[list[tuple[str, bytes]]] = None,
     inline_images: Optional[list[tuple[str, bytes]]] = None,
     cc: Optional[list[str]] = None,
+    trigger: Optional[str] = None,
 ) -> EmailLog:
     company = get_company_by_user_id(db, user_id)
     if not is_module_enabled(company, "email"):
@@ -128,5 +134,5 @@ def send_tenant_email(
     if not email_service.is_company_configured(company):
         raise HTTPException(status_code=400, detail="SMTP not configured. Add your mail server settings first.")
     return email_service.send_and_log(
-        db, company.id, to_email.strip(), subject, body, template_key, attachments, inline_images, cc
+        db, company.id, to_email.strip(), subject, body, template_key, attachments, inline_images, cc, trigger
     )

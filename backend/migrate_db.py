@@ -1334,6 +1334,7 @@ def _run_migrations():
         ("twilio_auth_token", "TEXT"),
         ("twilio_phone_number", "TEXT"),
         ("sms_templates_json", "TEXT"),
+        ("email_triggers_json", "TEXT"),
     ]:
         if table_exists(cur, "companies") and not column_exists(cur, "companies", col):
             try:

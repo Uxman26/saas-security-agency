@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 from app.middleware.client_source import get_client_source
 from app.models import (
     AppNotification,
+    Company,
     Guard,
     LoneWorkerCheck,
     LoneWorkerEscalationContact,
@@ -61,6 +62,7 @@ from app.schemas import (
     LoneWorkerSessionStart,
 )
 from app.services.company_service import get_company_by_user_id
+from app.services.email_trigger_settings import is_trigger_enabled
 from app.services.portal_access import is_staff_portal_user, pinned_site_ids
 from app.services.recycle_bin import archive as _bin_archive
 
@@ -514,12 +516,21 @@ def notify_level(db: Session, inc: LoneWorkerIncident, level: int, actor: Option
     ).strip()
 
     sent = 0
+    # Settings → Email → Triggers: when off, skip the email (SMS and in-app still go).
+    _company = db.query(Company).filter(Company.id == inc.company_id).first()
+    emails_on = is_trigger_enabled(_company, "lone_worker_escalation")
     for c in contacts:
         email = c.email or (c.user.email if c.user else None)
         phone = c.phone
         name = c.name or (c.user.full_name if c.user else "") or email or phone or "contact"
-        if email:
-            ok = _try_send(db, lambda: email_service.send_and_log(db, inc.company_id, email, subject, body, "lone_worker_escalation"))
+        if email and emails_on:
+            ok = _try_send(
+                db,
+                lambda: email_service.send_and_log(
+                    db, inc.company_id, email, subject, body, "lone_worker_escalation",
+                    trigger="lone_worker_escalation",
+                ),
+            )
             log_event(
                 db,
                 company_id=inc.company_id,

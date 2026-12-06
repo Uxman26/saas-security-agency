@@ -213,6 +213,8 @@ class Company(Base):
     registration_number = Column(String)
     vat_number = Column(String)
     email_templates_json = Column(Text)
+    # {trigger_key: bool}; see email_trigger_settings. Missing key = on.
+    email_triggers_json = Column(Text, nullable=True)
     smtp_server = Column(String)
     smtp_port = Column(Integer, default=587)
     smtp_username = Column(String)

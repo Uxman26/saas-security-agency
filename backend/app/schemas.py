@@ -1479,10 +1479,13 @@ class EmailConfigResponse(BaseModel):
     mail_from_name: Optional[str] = None
     templates: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
+    triggers: dict[str, bool] = Field(default_factory=dict)
+    trigger_catalog: list[dict[str, str]] = Field(default_factory=list)
 
 
 class EmailConfigUpdate(BaseModel):
     templates: Optional[dict[str, str]] = None
+    triggers: Optional[dict[str, bool]] = None
     mail_server: Optional[str] = None
     mail_port: Optional[int] = None
     mail_username: Optional[str] = None

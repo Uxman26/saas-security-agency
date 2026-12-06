@@ -434,6 +434,7 @@ def send_invoice_receipt(
     email_config_service.send_tenant_email(
         db, user_id, recipient, subject, body, "payment_receipt",
         [(receipt_filename(inv), pdf)], [(LOGO_CID, logo)] if logo else None, cc,
+        trigger="payment_receipt",
     )
     invoice_service.log_invoice_audit(
         db, inv.company_id, user_id, inv.id, "receipt_sent", {"recipient": recipient, "cc": cc or []}
@@ -469,6 +470,7 @@ def send_invoice_email(
     email_config_service.send_tenant_email(
         db, user_id, recipient, msg["subject"], msg["html"], "invoice_sent",
         msg["attachments"], msg["inline_images"], cc,
+        trigger="invoice_manual",
     )
     audit = {"recipient": recipient, "cc": cc or []}
     if custom_message:
@@ -497,6 +499,7 @@ def send_remittance(db: Session, expense_id: int, user_id: int, to: Optional[str
     email_config_service.send_tenant_email(
         db, user_id, recipient, f"Remittance advice — {reference}", body, "remittance_advice",
         [(remittance_filename(exp), pdf)],
+        trigger="remittance_advice",
     )
     return recipient
 
@@ -589,6 +592,7 @@ def send_custom_receipt(db: Session, r, user_id: int, to: Optional[str], cc: Opt
     email_config_service.send_tenant_email(
         db, user_id, recipient, subject, body, "custom_receipt",
         [(custom_receipt_filename(r), _render(doc))], [(LOGO_CID, logo)] if logo else None, cc,
+        trigger="custom_receipt",
     )
     r.sent_at = datetime.now(timezone.utc)
     db.commit()

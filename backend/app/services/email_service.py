@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models import Company, EmailLog
+from app.services.email_trigger_settings import is_trigger_enabled, trigger_label
 from app.services.platform_smtp_service import _safe_smtp_error, get_smtp_config, send_with_config
 
 logger = logging.getLogger(__name__)
@@ -114,10 +115,18 @@ def send_and_log(
     attachments: Optional[list[tuple[str, bytes]]] = None,
     inline_images: Optional[list[tuple[str, bytes]]] = None,
     cc: Optional[list[str]] = None,
+    trigger: Optional[str] = None,
 ) -> EmailLog:
     company = db.query(Company).filter(Company.id == company_id).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
+    if not is_trigger_enabled(company, trigger):
+        # Raised before the log row is written. Automatic senders swallow this;
+        # a person who clicked Send sees the reason.
+        raise HTTPException(
+            status_code=409,
+            detail=f"{trigger_label(trigger)} emails are turned off in Settings → Email → Triggers.",
+        )
     log = EmailLog(
         company_id=company_id,
         recipient=to_email + (f" (cc: {', '.join(cc)})" if cc else ""),

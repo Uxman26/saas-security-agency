@@ -83,7 +83,7 @@ def notify_admin_contract_expiry(db: Session, company_id: int) -> None:
     )
     body = f"""<p>The following client contract(s) expire within 30 days:</p><ul>{lines}</ul><p>Open Clients in your dashboard to renew or update dates.</p>"""
     try:
-        send_and_log(db, company_id, admin.email, f"Client contract expiry reminder ({len(need_send)} client(s))", body, "alert")
+        send_and_log(db, company_id, admin.email, f"Client contract expiry reminder ({len(need_send)} client(s))", body, "alert", trigger="contract_expiry")
     except Exception:
         return
     for c in need_send:

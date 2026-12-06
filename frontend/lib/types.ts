@@ -2167,6 +2167,16 @@ export interface EmailConfig {
   mail_from_name?: string | null;
   templates: Record<string, string>;
   enabled: boolean;
+  triggers?: Record<string, boolean>;
+  trigger_catalog?: EmailTriggerInfo[];
+}
+
+export interface EmailTriggerInfo {
+  key: string;
+  label: string;
+  audience: 'staff' | 'client' | 'supplier' | 'internal';
+  mode: 'automatic' | 'manual';
+  description: string;
 }
 
 export interface EmailLog {

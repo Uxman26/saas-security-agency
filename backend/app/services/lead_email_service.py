@@ -42,7 +42,9 @@ def notify_lead_email(
         tpl = templates.get(template_key) or _lead_templates().get(template_key, "<p>{message}</p>")
         # Escaped: the context carries lead titles and notes typed by users.
         body = tpl.format(**esc_map(ctx))
-        email_service.send_and_log(db, company.id, user.email, subject, body, template_key)
+        email_service.send_and_log(
+            db, company.id, user.email, subject, body, template_key, trigger="lead_notifications"
+        )
     except Exception:
         pass
 

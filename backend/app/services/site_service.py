@@ -746,7 +746,11 @@ def _instructions_hash(text: str | None) -> str:
 
 
 def instructions_acknowledged_for(db: Session, user: User, site: Site) -> bool:
-    """True when this user has acknowledged the current instructions text."""
+    """True when *this* user has acknowledged the current instructions text.
+
+    Other staff members' acknowledgement rows are ignored — status is always
+    evaluated with ``SiteInstructionAck.user_id == user.id``.
+    """
     from app.models import SiteInstructionAck
 
     text = (getattr(site, "assignment_instructions", None) or "").strip()
@@ -766,7 +770,7 @@ def instructions_acknowledged_for(db: Session, user: User, site: Site) -> bool:
 
 
 def attach_instruction_ack(db: Session, user: User, sites: List[Site]) -> List[Site]:
-    """Stamp ``instructions_acknowledged`` onto site instances for SiteResponse."""
+    """Stamp per-request ``instructions_acknowledged`` for the calling user only."""
     for site in sites:
         try:
             site.instructions_acknowledged = instructions_acknowledged_for(db, user, site)
@@ -776,7 +780,11 @@ def attach_instruction_ack(db: Session, user: User, sites: List[Site]) -> List[S
 
 
 def acknowledge_instructions(db: Session, site_id: int, user: User) -> Site:
-    """Record that the current user has read the site assignment instructions."""
+    """Record that *this* user has read the site assignment instructions.
+
+    Inserts a ``SiteInstructionAck`` row keyed by ``(site_id, user_id, hash)``.
+    Does not mark the instruction complete for any other staff member.
+    """
     from datetime import datetime, timezone
 
     from app.models import SiteInstructionAck
@@ -807,5 +815,6 @@ def acknowledge_instructions(db: Session, site_id: int, user: User) -> Site:
             )
         )
         db.commit()
+    # Response flag is for the acknowledging user only; other users still see pending.
     site.instructions_acknowledged = True
     return site

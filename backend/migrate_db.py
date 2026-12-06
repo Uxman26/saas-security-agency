@@ -3471,6 +3471,12 @@ def _run_migrations():
                     cur_forms.execute(
                         "CREATE INDEX IF NOT EXISTS ix_site_instruction_acks_user ON site_instruction_acks(user_id)"
                     )
+                if table_exists(cur_forms, "site_instruction_acks"):
+                    # One acknowledgement row per staff member per instructions version.
+                    cur_forms.execute(
+                        """CREATE UNIQUE INDEX IF NOT EXISTS uq_site_instruction_ack_user_hash
+                        ON site_instruction_acks(site_id, user_id, instructions_hash)"""
+                    )
                 c_forms.commit()
             finally:
                 c_forms.close()

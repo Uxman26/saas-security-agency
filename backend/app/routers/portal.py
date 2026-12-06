@@ -28,6 +28,7 @@ from app.schemas import (
     PortalPushTokenRequest,
     PortalThreadCreateRequest,
     RotaDetailResponse,
+    SiteInstructionAckRequest,
     SiteResponse,
 )
 from app.services import attendance_service, incident_service, lead_service, patrol_service, portal_messaging_service, portal_service
@@ -90,6 +91,24 @@ def portal_sites(
     current_user: User = Depends(require_module("my_portal", "view")),
 ):
     return portal_service.list_portal_sites(db, current_user)
+
+
+@router.post("/sites/{site_id}/acknowledge-instructions", response_model=SiteResponse)
+def portal_acknowledge_site_instructions(
+    site_id: int,
+    body: SiteInstructionAckRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("my_portal", "view")),
+):
+    """Staff Mark as Done for site assignment instructions (keeps history server-side)."""
+    from app.services import site_service
+    from app.services.portal_access import assert_site_visible
+
+    if not body.acknowledged:
+        raise HTTPException(status_code=400, detail="acknowledged must be true")
+    assert_site_visible(db, current_user, site_id)
+    site = site_service.acknowledge_instructions(db, site_id, current_user)
+    return site_service.attach_instruction_ack(db, current_user, [site])[0]
 
 
 @router.get("/rota/current", response_model=list[RotaDetailResponse])

@@ -1210,9 +1210,21 @@ class Site(Base):
 
 
 class SiteInstructionAck(Base):
-    """Staff confirmation that they have read a site's assignment instructions."""
+    """Per-user confirmation that they have read a site's assignment instructions.
+
+    Completion is never shared across staff: each row is scoped to one
+    ``user_id`` (and optionally ``guard_id``) for the current instructions hash.
+    """
 
     __tablename__ = "site_instruction_acks"
+    __table_args__ = (
+        UniqueConstraint(
+            "site_id",
+            "user_id",
+            "instructions_hash",
+            name="uq_site_instruction_ack_user_hash",
+        ),
+    )
     id = Column(Integer, primary_key=True, index=True)
     site_id = Column(Integer, ForeignKey("sites.id"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)

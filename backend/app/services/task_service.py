@@ -31,12 +31,23 @@ def _out(row: Task) -> TaskResponse:
     overdue = bool(
         row.due_date and row.status in OPEN_STATUSES and row.due_date < date.today()
     )
+
+    def _name(rel) -> Optional[str]:
+        try:
+            value = getattr(rel, "full_name", None) if rel is not None else None
+            if value is None and rel is not None:
+                value = getattr(rel, "name", None)
+            text = (value or "").strip()
+            return text or None
+        except Exception:
+            return None
+
     return data.model_copy(
         update={
-            "guard_name": row.guard.full_name if row.guard else None,
-            "site_name": row.site.name if row.site else None,
-            "created_by_name": row.created_by.full_name if row.created_by else None,
-            "completed_by_name": row.completed_by.full_name if row.completed_by else None,
+            "guard_name": _name(row.guard),
+            "site_name": _name(row.site),
+            "created_by_name": _name(row.created_by),
+            "completed_by_name": _name(row.completed_by),
             "is_overdue": overdue,
         }
     )
@@ -134,7 +145,7 @@ def _base(db: Session, company_id: int):
             joinedload(Task.created_by),
             joinedload(Task.completed_by),
         )
-        .filter(Task.company_id == company_id)
+        .filter(Task.company_id == company_id, Task.deleted_at.is_(None))
     )
 
 
@@ -249,7 +260,11 @@ def list_tasks(
 
 def counts(db: Session, user: User) -> TaskCounts:
     company = get_company_by_user_id(db, user.id)
-    rows = _scope(db, user, db.query(Task).filter(Task.company_id == company.id)).all()
+    rows = _scope(
+        db,
+        user,
+        db.query(Task).filter(Task.company_id == company.id, Task.deleted_at.is_(None)),
+    ).all()
     today = date.today()
     out = TaskCounts()
     for r in rows:
@@ -270,7 +285,11 @@ def get_task(db: Session, user: User, task_id: int) -> TaskResponse:
 
 
 def _row_for_write(db: Session, user: User, company_id: int, task_id: int) -> Task:
-    q = db.query(Task).filter(Task.id == task_id, Task.company_id == company_id)
+    q = db.query(Task).filter(
+        Task.id == task_id,
+        Task.company_id == company_id,
+        Task.deleted_at.is_(None),
+    )
     row = _scope(db, user, q).first()
     if not row:
         raise HTTPException(status_code=404, detail="Task not found")

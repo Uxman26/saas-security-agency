@@ -395,6 +395,7 @@ export default function ReceiptsPage() {
       return res;
     },
     pdf: { load: () => api.customerReceipts.pdf(r.id), filename: `Receipt-${r.reference}.pdf` },
+    onEdit: canEdit ? () => openEdit(r) : undefined,
   });
 
   const invoiceSendRequest = (r: InvoiceReceiptRow): SendDocumentRequest => ({

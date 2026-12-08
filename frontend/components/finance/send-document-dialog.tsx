@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Download, Loader2, Plus, Printer, Send, X } from 'lucide-react';
+import { ArrowLeft, Download, Loader2, Plus, Printer, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -32,6 +32,8 @@ export type SendDocumentRequest = {
   sendLabel?: string;
   /** An extra action beside Send, e.g. marking an invoice sent without emailing it. */
   secondary?: { label: string; run: () => Promise<{ message: string }> };
+  /** A "Back to edit" link above the preview: closes this dialog and reopens the form. */
+  onEdit?: () => void;
 };
 
 const EMAIL_RE = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
@@ -162,6 +164,21 @@ export function SendDocumentDialog({
           <DialogTitle>{request?.title}</DialogTitle>
           <DialogDescription>{request?.description}</DialogDescription>
         </DialogHeader>
+        {request?.onEdit ? (
+          <button
+            type="button"
+            disabled={sending}
+            onClick={() => {
+              const edit = request.onEdit;
+              onClose();
+              edit?.();
+            }}
+            className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-primary hover:underline disabled:opacity-50"
+          >
+            <ArrowLeft className="size-4" />
+            Back to edit
+          </button>
+        ) : null}
         {hasPdf ? (
           <div className="h-[60vh] overflow-hidden rounded-md border bg-muted/30">
             {pdfUrl ? (

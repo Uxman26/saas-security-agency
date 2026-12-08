@@ -42,6 +42,8 @@ class _Document:
     closing_note: str
     balance_text: Optional[str] = None
     table: list[list[str]] = field(default_factory=list)
+    # "Bank name: …" style lines, shown under the payment method.
+    bank_lines: list[str] = field(default_factory=list)
     amount_label: str = "Payment Amount"
     date_label: str = "paid on"
     due_text: Optional[str] = None
@@ -167,6 +169,11 @@ def _render(d: _Document) -> bytes:
     story += [Spacer(1, 6), rule, Spacer(1, 10)]
     if d.method_label:
         story.append(Paragraph(f"<b>PAYMENT METHOD:</b> {escape(d.method_label)}", small))
+    if d.bank_lines:
+        story.append(Spacer(1, 4))
+        story.append(Paragraph("<b>BANK DETAILS</b>", small))
+        for line in d.bank_lines:
+            story.append(Paragraph(escape(line), small))
 
     if d.table:
         rows = [
@@ -375,6 +382,13 @@ def render_receipt_email_html(
         if d.method_label
         else ""
     )
+    bank = ""
+    if d.bank_lines:
+        bank = (
+            f'<div style="font-size:12px;color:{MUTED};margin-top:8px;line-height:1.6"><strong style="color:{INK}">BANK DETAILS</strong><br>'
+            + "<br>".join(h(x) for x in d.bank_lines)
+            + "</div>"
+        )
     table = ""
     if d.table:
         head, *rows = d.table
@@ -407,7 +421,7 @@ def render_receipt_email_html(
   {balance}
 </td></tr>
 <tr><td style="padding:0 32px"><div style="border-top:1px solid {LINE};font-size:0;line-height:0">&nbsp;</div></td></tr>
-<tr><td align="center" style="padding:14px 32px 8px">{method}</td></tr>
+<tr><td align="center" style="padding:14px 32px 8px">{method}{bank}</td></tr>
 {table}
 <tr><td align="center" style="padding:18px 32px 8px">
   <span style="display:inline-block;padding:8px 26px;border:3px solid {d.stamp_color};border-radius:8px;color:{d.stamp_color};font-size:26px;font-weight:800;letter-spacing:1px">{h(d.stamp)}</span>
@@ -553,6 +567,33 @@ def custom_receipt_total(r) -> float:
     return round(custom_receipt_subtotal(r) + custom_receipt_tax(r), 2)
 
 
+def custom_receipt_bank(r) -> Optional[dict]:
+    """The bank account snapshot saved on the receipt, if any."""
+    import json
+
+    try:
+        data = json.loads(getattr(r, "bank_json", None) or "null")
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+_BANK_LINE_LABELS = (
+    ("account_name", "Account name"),
+    ("bank_name", "Bank"),
+    ("sort_code", "Sort code"),
+    ("account_number", "Account number"),
+    ("iban", "IBAN"),
+    ("swift_code", "SWIFT/BIC"),
+)
+
+
+def _bank_lines(bank: Optional[dict]) -> list[str]:
+    if not bank:
+        return []
+    return [f"{label}: {str(bank.get(k)).strip()}" for k, label in _BANK_LINE_LABELS if str(bank.get(k) or "").strip()]
+
+
 CUSTOM_RECEIPT_STATUSES = ("paid", "part_paid", "pending")
 
 
@@ -640,6 +681,7 @@ def _custom_receipt_document(db: Session, r) -> _Document:
         amount_text=f"{_money(total if unpaid else paid, code)} {code}",
         balance_text=f"{_money(balance, code)} {code}" if balance > 0 and not unpaid else None,
         method_label=_method_label(r.payment_method) if not unpaid else "",
+        bank_lines=_bank_lines(custom_receipt_bank(r)),
         stamp=stamp,
         stamp_color=stamp_color,
         closing_note=closing,

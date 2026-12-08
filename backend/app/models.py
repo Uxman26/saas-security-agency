@@ -1766,6 +1766,11 @@ class CustomReceipt(Base):
     amount_paid = Column(Float, nullable=True)
     due_date = Column(Date, nullable=True)
     reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
+    # The bank account the form picked: "co:<id>" (company), "cl:<id>" (client) or NULL
+    # (company default). bank_json snapshots its details so later edits to the account
+    # never change a receipt already issued.
+    bank_choice = Column(String, nullable=True)
+    bank_json = Column(Text, nullable=True)
     notes = Column(Text)
     sent_at = Column(DateTime(timezone=True), nullable=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)

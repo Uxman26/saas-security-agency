@@ -3227,6 +3227,10 @@ export interface CustomReceipt {
   balance: number;
   due_date: string | null;
   reminder_sent_at: string | null;
+  /** "co:<id>", "cl:<id>" or "" (company default), as on invoices. */
+  bank_account: string;
+  /** The account details printed on the receipt. */
+  bank: Partial<Record<'label' | 'account_name' | 'bank_name' | 'sort_code' | 'account_number' | 'iban' | 'swift_code', string>> | null;
   notes: string | null;
   sent_at: string | null;
   created_at: string | null;
@@ -3247,6 +3251,7 @@ export type CustomReceiptInput = Omit<
   | 'amount_paid'
   | 'balance'
   | 'reminder_sent_at'
+  | 'bank'
   | 'sent_at'
   | 'created_at'
 > & { status: CustomReceiptStatus; amount_paid: number | null };

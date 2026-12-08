@@ -17,7 +17,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Client, CustomReceipt, User
+from app.models import Client, ClientBankAccount, CompanyBankAccount, CustomReceipt, User
 from app.rbac import require_internal_module
 from app.schemas import SendPaymentDocumentRequest
 from app.services import payment_documents as pd
@@ -56,6 +56,8 @@ class CustomReceiptIn(BaseModel):
     # Only for part_paid: the money received so far.
     amount_paid: Optional[float] = Field(default=None, ge=0, le=10_000_000)
     due_date: Optional[date] = None
+    # "co:<id>", "cl:<id>" or empty for the company's default account, as on invoices.
+    bank_account: Optional[str] = Field(default=None, max_length=32)
     notes: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -86,6 +88,8 @@ def _out(r: CustomReceipt) -> dict:
         "balance": pd.custom_receipt_balance(r),
         "due_date": r.due_date.isoformat() if r.due_date else None,
         "reminder_sent_at": r.reminder_sent_at.isoformat() if r.reminder_sent_at else None,
+        "bank_account": r.bank_choice or "",
+        "bank": pd.custom_receipt_bank(r),
         "notes": r.notes,
         "sent_at": r.sent_at.isoformat() if r.sent_at else None,
         "created_at": r.created_at.isoformat() if r.created_at else None,
@@ -112,7 +116,38 @@ def _apply(db: Session, company_id: int, r: CustomReceipt, body: CustomReceiptIn
     r.tax_rate = round(body.tax_rate or 0, 2)
     r.notes = (body.notes or "").strip() or None
     r.due_date = body.due_date
+    _set_bank(db, company_id, r, (body.bank_account or "").strip())
     _set_status(r, body.status, body.amount_paid)
+
+
+_BANK_FIELDS = ("label", "account_name", "bank_name", "sort_code", "account_number", "iban", "swift_code")
+
+
+def _set_bank(db: Session, company_id: int, r: CustomReceipt, choice: str) -> None:
+    """Snapshot the chosen account; nothing chosen means the company's default account."""
+    acct = None
+    kind, _, raw_id = choice.partition(":")
+    if choice:
+        if kind not in ("co", "cl") or not raw_id.isdigit():
+            raise HTTPException(400, "Choose a bank account from the list")
+        model = CompanyBankAccount if kind == "co" else ClientBankAccount
+        acct = db.query(model).filter(model.id == int(raw_id), model.company_id == company_id).first()
+        if acct is None:
+            # Unchanged on an edit: keep the details the receipt was issued with.
+            if choice == r.bank_choice and r.bank_json:
+                return
+            raise HTTPException(400, "That bank account no longer exists")
+        if kind == "cl" and acct.client_id != r.client_id:
+            raise HTTPException(400, "That bank account belongs to a different client")
+    else:
+        acct = (
+            db.query(CompanyBankAccount)
+            .filter(CompanyBankAccount.company_id == company_id)
+            .order_by(CompanyBankAccount.is_default.desc(), CompanyBankAccount.id.asc())
+            .first()
+        )
+    r.bank_choice = choice or None
+    r.bank_json = json.dumps({k: (getattr(acct, k, None) or "") for k in _BANK_FIELDS}) if acct else None
 
 
 def _set_status(r: CustomReceipt, status: str, amount_paid: Optional[float]) -> None:

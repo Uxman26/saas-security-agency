@@ -30,6 +30,7 @@ import { DEFAULT_COUNTRY } from '@/lib/countries';
 import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
 import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
 import { invoiceStatusColors } from '@/lib/invoice-status-colors';
+import { InvoiceBankSelect, rememberBankChoice } from '@/components/invoices/invoice-form-dialog';
 import type { Client, CustomReceipt, CustomReceiptInput, CustomReceiptStatus, InvoiceReceiptRow } from '@/lib/types';
 
 type RowStatus = 'paid' | 'part_paid' | 'pending' | 'overdue';
@@ -72,6 +73,8 @@ type FormState = {
   /** Received so far; only for part paid. */
   amount_paid: string;
   due_date: string;
+  /** "co:<id>", "cl:<id>" or "" for the company default. */
+  bank_account: string;
   notes: string;
 };
 
@@ -90,6 +93,7 @@ const emptyForm = (): FormState => ({
   status: 'paid',
   amount_paid: '',
   due_date: '',
+  bank_account: '',
   notes: '',
 });
 
@@ -283,6 +287,7 @@ export default function ReceiptsPage() {
       status: r.saved_status,
       amount_paid: r.saved_status === 'part_paid' ? String(r.amount_paid) : '',
       due_date: r.due_date ?? '',
+      bank_account: r.bank_account ?? '',
       notes: r.notes ?? '',
     });
     setFormOpen(true);
@@ -362,8 +367,10 @@ export default function ReceiptsPage() {
       status: form.status,
       amount_paid: form.status === 'part_paid' ? amountPaid : null,
       due_date: form.status !== 'paid' && form.due_date ? form.due_date : null,
+      bank_account: form.bank_account,
       notes: form.notes.trim() || null,
     };
+    rememberBankChoice(form.bank_account);
     setSaving(true);
     try {
       const saved = editId ? await api.customerReceipts.update(editId, body) : await api.customerReceipts.create(body);
@@ -713,6 +720,16 @@ export default function ReceiptsPage() {
                       </SelectContent>
                     </Select>
                   </div>
+                </div>
+
+                <div>
+                  <Label>Bank account</Label>
+                  <InvoiceBankSelect
+                    clientId={form.client_id === NO_CLIENT ? undefined : form.client_id}
+                    value={form.bank_account}
+                    onChange={(v) => setForm((f) => (f.bank_account === v ? f : { ...f, bank_account: v }))}
+                  />
+                  <p className="mt-1 text-[11px] text-muted-foreground">Its details are printed on the receipt, as on invoices.</p>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">

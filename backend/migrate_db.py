@@ -858,6 +858,8 @@ _CUSTOM_RECEIPT_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("amount_paid", "DOUBLE PRECISION", "REAL"),
     ("due_date", "DATE", "DATE"),
     ("reminder_sent_at", "TIMESTAMP WITH TIME ZONE", "DATETIME"),
+    ("bank_choice", "VARCHAR(32)", "TEXT"),
+    ("bank_json", "TEXT", "TEXT"),
 )
 
 

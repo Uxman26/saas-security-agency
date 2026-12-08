@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Download, ExternalLink, FilePlus2, Mail, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCircle2, Clock, Download, ExternalLink, FilePlus2, Mail, Pencil, PieChart, Plus, Trash2, X } from 'lucide-react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
 import { ModuleHeader, ModulePage } from '@/components/module-layout';
@@ -16,7 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { FilterBar, FilterField, ResultsCard } from '@/components/module-dashboard';
+import { FilterBar, FilterField, ResultsCard, StatCards, type StatCardSpec } from '@/components/module-dashboard';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAuth } from '@/contexts/auth-context';
 import { api } from '@/lib/api';
@@ -29,12 +29,31 @@ import { CLIENT_BILLING_KEYS, EMPTY_ADDRESS, STD_ADDRESS_KEYS, readAddress, writ
 import { DEFAULT_COUNTRY } from '@/lib/countries';
 import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
 import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
-import type { Client, CustomReceipt, CustomReceiptInput, InvoiceReceiptRow } from '@/lib/types';
+import { invoiceStatusColors } from '@/lib/invoice-status-colors';
+import type { Client, CustomReceipt, CustomReceiptInput, CustomReceiptStatus, InvoiceReceiptRow } from '@/lib/types';
+
+type RowStatus = 'paid' | 'part_paid' | 'pending' | 'overdue';
+
+/** Fields both kinds of receipt share in the list. */
+type RowBase = {
+  key: string;
+  reference: string;
+  customer: string;
+  email: string | null;
+  paidOn: string | null;
+  /** Total the receipt is for. */
+  amount: number;
+  /** Received so far. */
+  received: number;
+  /** Still to pay. */
+  balance: number;
+  dueDate: string | null;
+  currency: string;
+  status: RowStatus;
+};
 
 /** Both kinds of receipt in one list. */
-type Row =
-  | { kind: 'invoice'; key: string; reference: string; customer: string; email: string | null; paidOn: string | null; amount: number; currency: string; status: 'paid' | 'part_paid'; data: InvoiceReceiptRow }
-  | { kind: 'custom'; key: string; reference: string; customer: string; email: string | null; paidOn: string | null; amount: number; currency: string; status: 'paid'; data: CustomReceipt };
+type Row = (RowBase & { kind: 'invoice'; data: InvoiceReceiptRow }) | (RowBase & { kind: 'custom'; data: CustomReceipt });
 
 type ItemDraft = { description: string; amount: string };
 
@@ -49,6 +68,10 @@ type FormState = {
   items: ItemDraft[];
   /** VAT percentage; '' or 0 means no VAT. */
   tax_rate: string;
+  status: CustomReceiptStatus;
+  /** Received so far; only for part paid. */
+  amount_paid: string;
+  due_date: string;
   notes: string;
 };
 
@@ -64,13 +87,21 @@ const emptyForm = (): FormState => ({
   currency: 'GBP',
   items: [{ description: '', amount: '' }],
   tax_rate: '',
+  status: 'paid',
+  amount_paid: '',
+  due_date: '',
   notes: '',
 });
 
-const STATUS_STYLE: Record<string, string> = {
-  paid: 'bg-green-50 text-green-700 border-green-200 dark:bg-green-950 dark:text-green-400 dark:border-green-900',
-  part_paid: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-400 dark:border-amber-900',
+/** Label and the invoice palette entry each receipt status borrows, so both lists read alike. */
+const STATUS_META: Record<RowStatus, { label: string; palette: string }> = {
+  paid: { label: 'Paid', palette: 'paid' },
+  part_paid: { label: 'Part paid', palette: 'partial' },
+  pending: { label: 'Pending', palette: 'sent' },
+  overdue: { label: 'Overdue', palette: 'overdue' },
 };
+
+const STATUS_FILTERS: RowStatus[] = ['paid', 'part_paid', 'pending', 'overdue'];
 
 export default function ReceiptsPage() {
   const { user } = useAuth();
@@ -88,6 +119,7 @@ export default function ReceiptsPage() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<'all' | 'invoice' | 'custom'>('all');
+  const [statusFilter, setStatusFilter] = useState<RowStatus | 'all'>('all');
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -121,8 +153,8 @@ export default function ReceiptsPage() {
     }
   }, [searchParams, canCreate]);
 
-  const rows = useMemo<Row[]>(() => {
-    const all: Row[] = [
+  const allRows = useMemo<Row[]>(
+    () => [
       ...invoiceRows.map((r): Row => ({
         kind: 'invoice',
         key: `i${r.invoice_id}`,
@@ -130,7 +162,11 @@ export default function ReceiptsPage() {
         customer: r.customer_name ?? '—',
         email: r.customer_email,
         paidOn: r.paid_on,
-        amount: r.amount,
+        // An invoice receipt is for the money received; what is left is the invoice's balance.
+        amount: r.amount + r.balance,
+        received: r.amount,
+        balance: r.balance,
+        dueDate: null,
         currency: r.currency,
         status: r.status,
         data: r,
@@ -143,17 +179,87 @@ export default function ReceiptsPage() {
         email: r.customer_email,
         paidOn: r.paid_on,
         amount: r.amount,
+        received: r.amount_paid,
+        balance: r.balance,
+        dueDate: r.due_date,
         currency: r.currency,
-        status: 'paid',
+        status: r.status,
         data: r,
       })),
-    ];
+    ],
+    [invoiceRows, customRows]
+  );
+
+  const rows = useMemo<Row[]>(() => {
     const q = query.trim().toLowerCase();
-    return all
+    return allRows
       .filter((r) => kind === 'all' || r.kind === kind)
-      .filter((r) => !q || `${r.reference} ${r.customer} ${r.email ?? ''}`.toLowerCase().includes(q))
+      .filter((r) => statusFilter === 'all' || r.status === statusFilter)
+      .filter(
+        (r) =>
+          !q ||
+          `${r.reference} ${r.customer} ${r.email ?? ''} ${STATUS_META[r.status].label}`.toLowerCase().includes(q)
+      )
       .sort((a, b) => (b.paidOn ?? '').localeCompare(a.paidOn ?? ''));
-  }, [invoiceRows, customRows, query, kind]);
+  }, [allRows, query, kind, statusFilter]);
+
+  /** Money in, and what is still owed by status: the cards along the top. */
+  const stats = useMemo(() => {
+    const sum = (list: Row[], f: (r: Row) => number) => Math.round(list.reduce((n, r) => n + f(r), 0) * 100) / 100;
+    const by = (s: RowStatus) => allRows.filter((r) => r.status === s);
+    return {
+      received: sum(allRows, (r) => r.received),
+      count: allRows.length,
+      pending: by('pending'),
+      partPaid: by('part_paid'),
+      overdue: by('overdue'),
+      owed: (list: Row[]) => sum(list, (r) => r.balance),
+    };
+  }, [allRows]);
+
+  const money = (n: number) => formatInvoiceMoney(n, 'GBP');
+  const viewStatus = (s: RowStatus) => () => {
+    setStatusFilter(s);
+    setKind('all');
+  };
+  const statCards: StatCardSpec[] = [
+    {
+      key: 'received',
+      label: 'Payment received',
+      value: money(stats.received),
+      icon: CheckCircle2,
+      tone: 'positive',
+      caption: `${stats.count} receipt${stats.count === 1 ? '' : 's'}`,
+      action: { label: 'View', onClick: viewStatus('paid') },
+    },
+    {
+      key: 'pending',
+      label: 'Pending',
+      value: money(stats.owed(stats.pending)),
+      icon: Clock,
+      tone: 'neutral',
+      caption: `${stats.pending.length} awaiting payment`,
+      action: stats.pending.length ? { label: 'View', onClick: viewStatus('pending') } : undefined,
+    },
+    {
+      key: 'part_paid',
+      label: 'Part paid',
+      value: money(stats.owed(stats.partPaid)),
+      icon: PieChart,
+      tone: 'warning',
+      caption: `${stats.partPaid.length} with a balance left`,
+      action: stats.partPaid.length ? { label: 'View', onClick: viewStatus('part_paid') } : undefined,
+    },
+    {
+      key: 'overdue',
+      label: 'Overdue',
+      value: money(stats.owed(stats.overdue)),
+      icon: AlertTriangle,
+      tone: 'danger',
+      caption: `${stats.overdue.length} past the due date`,
+      action: stats.overdue.length ? { label: 'View', onClick: viewStatus('overdue') } : undefined,
+    },
+  ];
 
   const closeForm = () => {
     setFormOpen(false);
@@ -174,6 +280,9 @@ export default function ReceiptsPage() {
       currency: r.currency,
       items: r.items.map((i) => ({ description: i.description, amount: String(i.amount) })),
       tax_rate: r.tax_rate ? String(r.tax_rate) : '',
+      status: r.saved_status,
+      amount_paid: r.saved_status === 'part_paid' ? String(r.amount_paid) : '',
+      due_date: r.due_date ?? '',
       notes: r.notes ?? '',
     });
     setFormOpen(true);
@@ -237,6 +346,9 @@ export default function ReceiptsPage() {
     if (items.some((i) => !i.description)) return toast.error('Every line needs a description');
     if (items.some((i) => !Number.isFinite(i.amount) || i.amount < 0)) return toast.error('Every line needs an amount of 0 or more');
     if (taxRate < 0 || taxRate > 100) return toast.error('VAT must be between 0% and 100%');
+    const amountPaid = Number(form.amount_paid) || 0;
+    if (form.status === 'part_paid' && !(amountPaid > 0)) return toast.error('Enter how much has been paid so far');
+    if (form.status === 'part_paid' && amountPaid >= total) return toast.error('That covers the total: mark the receipt as paid instead');
     const body: CustomReceiptInput = {
       client_id: form.client_id === NO_CLIENT ? null : Number(form.client_id),
       customer_name: form.customer_name.trim(),
@@ -247,6 +359,9 @@ export default function ReceiptsPage() {
       currency: form.currency,
       items,
       tax_rate: taxRate,
+      status: form.status,
+      amount_paid: form.status === 'part_paid' ? amountPaid : null,
+      due_date: form.status !== 'paid' && form.due_date ? form.due_date : null,
       notes: form.notes.trim() || null,
     };
     setSaving(true);
@@ -261,6 +376,31 @@ export default function ReceiptsPage() {
       toast.error(e instanceof Error ? e.message : 'Could not save the receipt');
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** Chase what is still owed on a pending, part-paid or overdue custom receipt. */
+  const reminderRequest = (r: CustomReceipt): SendDocumentRequest => ({
+    title: `Send reminder for ${r.reference}`,
+    description: `${formatInvoiceMoney(r.balance, r.currency)} is still owed${r.due_date ? `, due ${formatDateUK(r.due_date)}` : ''}. The receipt is attached to the reminder.`,
+    email: r.customer_email,
+    allowCc: true,
+    documentLabel: `Reminder for ${r.reference} (${formatInvoiceMoney(r.balance, r.currency)} outstanding)`,
+    send: async (to, cc) => {
+      const res = await api.customerReceipts.remind(r.id, to, cc);
+      void load();
+      return res;
+    },
+    pdf: { load: () => api.customerReceipts.pdf(r.id), filename: `Receipt-${r.reference}.pdf` },
+  });
+
+  const markPaid = async (r: CustomReceipt) => {
+    try {
+      await api.customerReceipts.setStatus(r.id, 'paid');
+      toast.success(`${r.reference} marked as paid`);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not update the receipt');
     }
   };
 
@@ -317,11 +457,14 @@ export default function ReceiptsPage() {
             }
           />
 
+          <StatCards cards={statCards} />
+
           <FilterBar
-            showClear={Boolean(query) || kind !== 'all'}
+            showClear={Boolean(query) || kind !== 'all' || statusFilter !== 'all'}
             onClear={() => {
               setQuery('');
               setKind('all');
+              setStatusFilter('all');
             }}
           >
             <FilterField label="Search" className="min-w-[220px] flex-1">
@@ -343,6 +486,21 @@ export default function ReceiptsPage() {
                 </SelectContent>
               </Select>
             </FilterField>
+            <FilterField label="Status">
+              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All statuses</SelectItem>
+                  {STATUS_FILTERS.map((st) => (
+                    <SelectItem key={st} value={st}>
+                      {STATUS_META[st].label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FilterField>
           </FilterBar>
 
           <ResultsCard title="Receipts" count={rows.length}>
@@ -353,8 +511,9 @@ export default function ReceiptsPage() {
                     <TableHead>Receipt</TableHead>
                     <TableHead>Type</TableHead>
                     <TableHead>Customer</TableHead>
-                    <TableHead>Paid on</TableHead>
+                    <TableHead>Date</TableHead>
                     <TableHead className="text-end">Amount</TableHead>
+                    <TableHead className="text-end">Balance</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-end">Actions</TableHead>
                   </TableRow>
@@ -362,12 +521,12 @@ export default function ReceiptsPage() {
                 <TableBody>
                   {loading ? (
                     <TableRow>
-                      <TableCell colSpan={7}>Loading…</TableCell>
+                      <TableCell colSpan={8}>Loading…</TableCell>
                     </TableRow>
                   ) : rows.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="text-muted-foreground">
-                        {query || kind !== 'all'
+                      <TableCell colSpan={8} className="text-muted-foreground">
+                        {query || kind !== 'all' || statusFilter !== 'all'
                           ? 'No receipts match.'
                           : 'No receipts yet. They appear here once a payment is recorded on an invoice, or when you create a custom receipt.'}
                       </TableCell>
@@ -391,12 +550,34 @@ export default function ReceiptsPage() {
                         <TableCell className="text-end whitespace-nowrap font-medium">
                           {formatInvoiceMoney(row.amount, row.currency)}
                         </TableCell>
+                        <TableCell className="text-end whitespace-nowrap">
+                          {row.balance > 0 ? (
+                            <>
+                              <div className={cn('font-medium', invoiceStatusColors(STATUS_META[row.status].palette).amount)}>
+                                {formatInvoiceMoney(row.balance, row.currency)}
+                              </div>
+                              {row.dueDate ? (
+                                <div className="text-xs text-muted-foreground">Due {formatDateUK(row.dueDate)}</div>
+                              ) : null}
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </TableCell>
                         <TableCell>
-                          <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium', STATUS_STYLE[row.status])}>
-                            {row.status === 'paid' ? 'Paid' : 'Part paid'}
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium',
+                              invoiceStatusColors(STATUS_META[row.status].palette).badge
+                            )}
+                          >
+                            <span className={cn('size-1.5 rounded-full', invoiceStatusColors(STATUS_META[row.status].palette).dot)} />
+                            {STATUS_META[row.status].label}
                           </span>
-                          {row.kind === 'custom' && row.data.sent_at ? (
-                            <span className="ms-2 text-xs text-muted-foreground">Emailed</span>
+                          {row.kind === 'custom' && row.data.reminder_sent_at ? (
+                            <div className="mt-0.5 text-xs text-muted-foreground">Reminded {formatDateUK(row.data.reminder_sent_at.slice(0, 10))}</div>
+                          ) : row.kind === 'custom' && row.data.sent_at ? (
+                            <div className="mt-0.5 text-xs text-muted-foreground">Emailed</div>
                           ) : null}
                         </TableCell>
                         <TableCell>
@@ -426,6 +607,28 @@ export default function ReceiptsPage() {
                               </Button>
                             ) : (
                               <>
+                                {canSend && row.balance > 0 ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-8 text-amber-700 dark:text-amber-400"
+                                    title="Send reminder"
+                                    onClick={() => setSendRequest(reminderRequest(row.data))}
+                                  >
+                                    <BellRing className="size-4" />
+                                  </Button>
+                                ) : null}
+                                {canEdit && row.balance > 0 ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="size-8 text-green-700 dark:text-green-400"
+                                    title="Mark as paid"
+                                    onClick={() => void markPaid(row.data)}
+                                  >
+                                    <CheckCircle2 className="size-4" />
+                                  </Button>
+                                ) : null}
                                 {canEdit ? (
                                   <Button variant="ghost" size="icon" className="size-8" title="Edit receipt" onClick={() => openEdit(row.data)}>
                                     <Pencil className="size-4" />
@@ -477,7 +680,7 @@ export default function ReceiptsPage() {
                 <AddressFields idPrefix="receipt" value={form.address} onChange={(a) => setForm((f) => ({ ...f, address: a }))} />
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <Label htmlFor="rc-date">Paid on</Label>
+                    <Label htmlFor="rc-date">{form.status === 'paid' ? 'Paid on' : 'Receipt date'}</Label>
                     <Input id="rc-date" type="date" value={form.paid_on} onChange={(e) => setForm((f) => ({ ...f, paid_on: e.target.value }))} />
                   </div>
                   <div>
@@ -510,6 +713,48 @@ export default function ReceiptsPage() {
                       </SelectContent>
                     </Select>
                   </div>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <Label>Payment status</Label>
+                    <Select value={form.status} onValueChange={(v) => setForm((f) => ({ ...f, status: v as CustomReceiptStatus }))}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="paid">Paid in full</SelectItem>
+                        <SelectItem value="part_paid">Part paid</SelectItem>
+                        <SelectItem value="pending">Pending (not paid yet)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  {form.status === 'part_paid' ? (
+                    <div>
+                      <Label htmlFor="rc-paid">Amount paid so far</Label>
+                      <Input
+                        id="rc-paid"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={form.amount_paid}
+                        onChange={(e) => setForm((f) => ({ ...f, amount_paid: e.target.value }))}
+                      />
+                    </div>
+                  ) : null}
+                  {form.status !== 'paid' ? (
+                    <div>
+                      <Label htmlFor="rc-due">Due date</Label>
+                      <Input
+                        id="rc-due"
+                        type="date"
+                        value={form.due_date}
+                        onChange={(e) => setForm((f) => ({ ...f, due_date: e.target.value }))}
+                      />
+                      <p className="mt-1 text-[11px] text-muted-foreground">Shows as overdue once this date has passed.</p>
+                    </div>
+                  ) : null}
                 </div>
 
                 <div className="space-y-2">
@@ -595,6 +840,11 @@ export default function ReceiptsPage() {
                       <div className="text-end font-semibold">
                         Total{taxRate ? ' inc VAT' : ''} {formatInvoiceMoney(total, form.currency)}
                       </div>
+                      {form.status === 'part_paid' && Number(form.amount_paid) > 0 ? (
+                        <div className="text-end text-amber-700 dark:text-amber-400">
+                          Balance {formatInvoiceMoney(Math.max(0, total - Number(form.amount_paid)), form.currency)}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </div>

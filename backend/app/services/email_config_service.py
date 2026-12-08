@@ -30,6 +30,13 @@ DEFAULT_TEMPLATES = {
     ),
     "payment_receipt": "<p>Thank you for your payment. Your receipt for invoice #{invoice_id}, showing {amount} received, is attached.</p>",
     "custom_receipt": "<p>Thank you for your payment. Your receipt {receipt_number}, showing {amount} received, is attached.</p>",
+    "custom_receipt_reminder": (
+        "<p>Hi {client_name},</p>"
+        "<p>This is a friendly reminder that <strong>{amount}</strong> is still outstanding on "
+        "<strong>{receipt_number}</strong>{due_text}. A copy is attached.</p>"
+        "<p>If you have already paid, please ignore this message.</p>"
+        "<p>Thank you,<br>{company_name}</p>"
+    ),
     "remittance_advice": "<p>Please find attached our remittance advice confirming a payment of {amount}, reference {reference}.</p>",
     "appointment": "<p>Appointment reminder for {date} at {time}.</p>",
     "alert": "<p>{message}</p>",

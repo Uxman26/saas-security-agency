@@ -1759,6 +1759,13 @@ class CustomReceipt(Base):
     items_json = Column(Text, nullable=False, default="[]")
     # VAT as a percentage (20 = 20%), charged on the sum of the lines.
     tax_rate = Column(Float, nullable=True, default=0)
+    # "paid", "part_paid" or "pending". Overdue is not stored: it is an unpaid receipt
+    # whose due_date has passed. NULL on rows made before statuses existed = paid.
+    status = Column(String, nullable=True, default="paid")
+    # Money received so far; only read for part_paid (paid = the total, pending = 0).
+    amount_paid = Column(Float, nullable=True)
+    due_date = Column(Date, nullable=True)
+    reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
     notes = Column(Text)
     sent_at = Column(DateTime(timezone=True), nullable=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)

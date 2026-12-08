@@ -854,6 +854,10 @@ def _ensure_invoice_line_site_nullable():
 # Columns added to custom_receipts after the table first shipped (2026-12-05).
 _CUSTOM_RECEIPT_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("tax_rate", "DOUBLE PRECISION DEFAULT 0", "REAL DEFAULT 0"),
+    ("status", "VARCHAR(20) DEFAULT 'paid'", "TEXT DEFAULT 'paid'"),
+    ("amount_paid", "DOUBLE PRECISION", "REAL"),
+    ("due_date", "DATE", "DATE"),
+    ("reminder_sent_at", "TIMESTAMP WITH TIME ZONE", "DATETIME"),
 )
 
 

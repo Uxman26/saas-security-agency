@@ -6,6 +6,7 @@ for, the amount and method, a stamp, and the "Powered by ControlOps" footer.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from io import BytesIO
 from typing import Optional
 from xml.sax.saxutils import escape
@@ -22,6 +23,7 @@ from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
 
 GREEN = "#15803D"
 AMBER = "#B45309"
+RED = "#B91C1C"
 
 
 @dataclass
@@ -40,6 +42,9 @@ class _Document:
     closing_note: str
     balance_text: Optional[str] = None
     table: list[list[str]] = field(default_factory=list)
+    amount_label: str = "Payment Amount"
+    date_label: str = "paid on"
+    due_text: Optional[str] = None
 
 
 
@@ -144,7 +149,9 @@ def _render(d: _Document) -> bytes:
     if d.party_detail.strip():
         story.append(Paragraph(escape(d.party_detail).replace("\n", "<br/>"), small))
     if d.paid_on:
-        story.append(Paragraph(f"paid on {escape(_long_date(d.paid_on))}", body))
+        story.append(Paragraph(f"{escape(d.date_label)} {escape(_long_date(d.paid_on))}", body))
+    if d.due_text:
+        story.append(Paragraph(escape(d.due_text), body))
     story.append(Spacer(1, 14))
 
     email, phone, address = _company_contact(d.company, d.admin)
@@ -154,7 +161,7 @@ def _render(d: _Document) -> bytes:
             story.append(Paragraph(escape(bit).replace("\n", "<br/>"), small))
 
     story += [Spacer(1, 16), rule, Spacer(1, 14)]
-    story.append(Paragraph(f"Payment Amount: {escape(d.amount_text)}", amount))
+    story.append(Paragraph(f"{escape(d.amount_label)}: {escape(d.amount_text)}", amount))
     if d.balance_text:
         story.append(Paragraph(f"Balance remaining: {escape(d.balance_text)}", body))
     story += [Spacer(1, 6), rule, Spacer(1, 10)]
@@ -345,7 +352,11 @@ def render_receipt_email_html(
     )
     party = "".join(
         f'<div style="font-size:14px;color:{MUTED};margin-top:2px">{h(t)}</div>'
-        for t in (d.party_line.strip(), f"paid on {_long_date(d.paid_on)}" if d.paid_on else "")
+        for t in (
+            d.party_line.strip(),
+            f"{d.date_label} {_long_date(d.paid_on)}" if d.paid_on else "",
+            d.due_text or "",
+        )
         if t
     )
     email, phone, address = _company_contact(d.company, d.admin)
@@ -392,7 +403,7 @@ def render_receipt_email_html(
 </td></tr>
 <tr><td style="padding:0 32px"><div style="border-top:1px solid {LINE};font-size:0;line-height:0">&nbsp;</div></td></tr>
 <tr><td align="center" style="padding:18px 32px">
-  <div style="font-size:22px;font-weight:800;color:{INK}">Payment Amount: {h(d.amount_text)}</div>
+  <div style="font-size:22px;font-weight:800;color:{INK}">{h(d.amount_label)}: {h(d.amount_text)}</div>
   {balance}
 </td></tr>
 <tr><td style="padding:0 32px"><div style="border-top:1px solid {LINE};font-size:0;line-height:0">&nbsp;</div></td></tr>
@@ -542,6 +553,45 @@ def custom_receipt_total(r) -> float:
     return round(custom_receipt_subtotal(r) + custom_receipt_tax(r), 2)
 
 
+CUSTOM_RECEIPT_STATUSES = ("paid", "part_paid", "pending")
+
+
+def custom_receipt_status(r, today: Optional[date] = None) -> str:
+    """paid, part_paid, pending, or overdue (unpaid with its due date passed)."""
+    saved = (getattr(r, "status", None) or "paid").lower()
+    if saved not in CUSTOM_RECEIPT_STATUSES:
+        saved = "paid"
+    if saved == "paid":
+        return "paid"
+    due = getattr(r, "due_date", None)
+    if due and due < (today or date.today()):
+        return "overdue"
+    return saved
+
+
+def custom_receipt_paid(r) -> float:
+    """What has been received so far."""
+    saved = (getattr(r, "status", None) or "paid").lower()
+    total = custom_receipt_total(r)
+    if saved == "pending":
+        return 0.0
+    if saved == "part_paid":
+        return round(min(max(float(getattr(r, "amount_paid", 0) or 0), 0.0), total), 2)
+    return total
+
+
+def custom_receipt_balance(r) -> float:
+    return round(custom_receipt_total(r) - custom_receipt_paid(r), 2)
+
+
+_STATUS_STAMP = {
+    "paid": ("PAID", GREEN),
+    "part_paid": ("PART PAID", AMBER),
+    "pending": ("PAYMENT PENDING", AMBER),
+    "overdue": ("OVERDUE", RED),
+}
+
+
 def _rate_text(rate: float) -> str:
     return f"{rate:g}%"
 
@@ -570,6 +620,12 @@ def _custom_receipt_document(db: Session, r) -> _Document:
     )
     if (r.notes or "").strip():
         closing = f"{r.notes.strip()} {closing}"
+    status = custom_receipt_status(r)
+    stamp, stamp_color = _STATUS_STAMP[status]
+    paid = custom_receipt_paid(r)
+    balance = custom_receipt_balance(r)
+    unpaid = status in ("pending", "overdue") and paid <= 0
+    due = getattr(r, "due_date", None)
     return _Document(
         company=company,
         admin=admin,
@@ -578,10 +634,14 @@ def _custom_receipt_document(db: Session, r) -> _Document:
         party_line=f"for {r.customer_name.strip()}" if (r.customer_name or "").strip() else "",
         party_detail=_vendor_address(r),
         paid_on=r.paid_on,
-        amount_text=f"{_money(total, code)} {code}",
-        method_label=_method_label(r.payment_method),
-        stamp="PAID",
-        stamp_color=GREEN,
+        date_label="dated" if status != "paid" else "paid on",
+        due_text=f"payment due by {_long_date(due)}" if due and status != "paid" else None,
+        amount_label="Amount Due" if unpaid else "Payment Amount",
+        amount_text=f"{_money(total if unpaid else paid, code)} {code}",
+        balance_text=f"{_money(balance, code)} {code}" if balance > 0 and not unpaid else None,
+        method_label=_method_label(r.payment_method) if not unpaid else "",
+        stamp=stamp,
+        stamp_color=stamp_color,
         closing_note=closing,
         table=table,
     )
@@ -614,6 +674,48 @@ def send_custom_receipt(db: Session, r, user_id: int, to: Optional[str], cc: Opt
         trigger="custom_receipt",
     )
     r.sent_at = datetime.now(timezone.utc)
+    db.commit()
+    return recipient
+
+
+def send_custom_receipt_reminder(db: Session, r, user_id: int, to: Optional[str], cc: Optional[list[str]] = None) -> str:
+    """Chase the outstanding balance on a pending, part-paid or overdue custom receipt."""
+    from datetime import datetime, timezone
+
+    from app.services import email_config_service
+    from app.services.invoice_email import LOGO_CID, logo_png
+
+    if custom_receipt_status(r) == "paid" or custom_receipt_balance(r) <= 0:
+        raise HTTPException(status_code=400, detail="This receipt is fully paid, so there is nothing to chase.")
+    recipient = (to or r.customer_email or "").strip()
+    if not recipient:
+        raise HTTPException(status_code=400, detail="There is no email address on record. Enter one to send the reminder.")
+    code = (r.currency or "GBP").upper()
+    label = custom_receipt_label(r)
+    company = r.company or db.query(Company).filter(Company.id == r.company_id).first()
+    due = getattr(r, "due_date", None)
+    message = _email_body(
+        company,
+        "custom_receipt_reminder",
+        {
+            "receipt_number": label,
+            "amount": _money(custom_receipt_balance(r), code),
+            "client_name": (r.customer_name or "").strip() or "there",
+            "company_name": company.name or "",
+            "due_date": _long_date(due) if due else "",
+            "due_text": f", due on {_long_date(due)}" if due else "",
+        },
+    )
+    logo = logo_png(company)
+    subject = f"Payment reminder — {label}"
+    doc = _custom_receipt_document(db, r)
+    body = render_receipt_email_html(doc, subject, message, custom_receipt_filename(r), f"cid:{LOGO_CID}" if logo else None)
+    email_config_service.send_tenant_email(
+        db, user_id, recipient, subject, body, "custom_receipt_reminder",
+        [(custom_receipt_filename(r), _render(doc))], [(LOGO_CID, logo)] if logo else None, cc,
+        trigger="custom_receipt_reminder",
+    )
+    r.reminder_sent_at = datetime.now(timezone.utc)
     db.commit()
     return recipient
 

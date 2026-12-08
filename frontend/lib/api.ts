@@ -1778,6 +1778,14 @@ export const api = {
     pdf: (id: number): Promise<Blob> => requestBlob(`/client-receipts/custom/${id}/pdf`),
     send: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
       request(`/client-receipts/custom/${id}/send`, { method: 'POST', body: JSON.stringify({ to: to || null, cc }) }),
+    remind: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
+      request(`/client-receipts/custom/${id}/remind`, { method: 'POST', body: JSON.stringify({ to: to || null, cc }) }),
+    setStatus: (
+      id: number,
+      status: import('./types').CustomReceiptStatus,
+      amount_paid: number | null = null
+    ): Promise<import('./types').CustomReceipt> =>
+      request(`/client-receipts/custom/${id}/status`, { method: 'POST', body: JSON.stringify({ status, amount_paid }) }),
   },
   vendors: {
     list: (): Promise<import('./types').Vendor[]> => request<import('./types').Vendor[]>('/vendors'),

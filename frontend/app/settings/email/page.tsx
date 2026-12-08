@@ -26,6 +26,7 @@ const TEMPLATE_LABELS: Record<string, string> = {
   payment_reminder: 'Payment reminder',
   payment_receipt: 'Payment receipt (invoice)',
   custom_receipt: 'Custom receipt',
+  custom_receipt_reminder: 'Custom receipt reminder',
   appointment: 'Appointment reminder',
   alert: 'System alert',
 };
@@ -36,6 +37,7 @@ const TEMPLATE_VARS: Record<string, string> = {
   payment_reminder: '{invoice_number}, {amount}, {due_date}, {client_name}, {company_name}',
   payment_receipt: '{invoice_number}, {amount}',
   custom_receipt: '{receipt_number}, {amount}',
+  custom_receipt_reminder: '{receipt_number}, {amount}, {due_date}, {due_text}, {client_name}, {company_name}',
   appointment: '{date}, {time}',
   alert: '{message}',
 };

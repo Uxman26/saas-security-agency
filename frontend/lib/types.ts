@@ -3217,15 +3217,39 @@ export interface CustomReceipt {
   tax_amount: number;
   /** Total including VAT. */
   amount: number;
+  /** What the list shows: overdue is an unpaid receipt past its due date. */
+  status: CustomReceiptStatus | 'overdue';
+  /** What was saved, for the form. */
+  saved_status: CustomReceiptStatus;
+  /** Received so far. */
+  amount_paid: number;
+  /** Still to pay. */
+  balance: number;
+  due_date: string | null;
+  reminder_sent_at: string | null;
   notes: string | null;
   sent_at: string | null;
   created_at: string | null;
 }
 
+export type CustomReceiptStatus = 'paid' | 'part_paid' | 'pending';
+
 export type CustomReceiptInput = Omit<
   CustomReceipt,
-  'id' | 'reference' | 'receipt_number' | 'subtotal' | 'tax_amount' | 'amount' | 'sent_at' | 'created_at'
->;
+  | 'id'
+  | 'reference'
+  | 'receipt_number'
+  | 'subtotal'
+  | 'tax_amount'
+  | 'amount'
+  | 'status'
+  | 'saved_status'
+  | 'amount_paid'
+  | 'balance'
+  | 'reminder_sent_at'
+  | 'sent_at'
+  | 'created_at'
+> & { status: CustomReceiptStatus; amount_paid: number | null };
 
 // --- Holidays (company-wide leave planner) -------------------------------------------
 

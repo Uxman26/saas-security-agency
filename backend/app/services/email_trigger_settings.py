@@ -77,6 +77,13 @@ EMAIL_TRIGGERS: list[dict[str, str]] = [
         "mode": "manual",
         "description": "Emailing a hand-made receipt from Client receipts.",
     },
+    {
+        "key": "custom_receipt_reminder",
+        "label": "Custom receipt reminders",
+        "audience": "client",
+        "mode": "manual",
+        "description": "The Send reminder button on a pending, part-paid or overdue custom receipt.",
+    },
     # Suppliers
     {
         "key": "remittance_advice",

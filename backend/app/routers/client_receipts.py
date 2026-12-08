@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -32,6 +32,11 @@ class ReceiptItem(BaseModel):
     amount: float = Field(ge=0, le=10_000_000)
 
 
+class ReceiptStatusIn(BaseModel):
+    status: Literal["paid", "part_paid", "pending"]
+    amount_paid: Optional[float] = Field(default=None, ge=0, le=10_000_000)
+
+
 class CustomReceiptIn(BaseModel):
     client_id: Optional[int] = None
     customer_name: str = Field(min_length=1, max_length=255)
@@ -47,6 +52,10 @@ class CustomReceiptIn(BaseModel):
     currency: str = Field(default="GBP", max_length=3)
     items: list[ReceiptItem] = Field(min_length=1, max_length=100)
     tax_rate: float = Field(default=0, ge=0, le=100)
+    status: Literal["paid", "part_paid", "pending"] = "paid"
+    # Only for part_paid: the money received so far.
+    amount_paid: Optional[float] = Field(default=None, ge=0, le=10_000_000)
+    due_date: Optional[date] = None
     notes: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -70,6 +79,13 @@ def _out(r: CustomReceipt) -> dict:
         "tax_rate": float(r.tax_rate or 0),
         "tax_amount": pd.custom_receipt_tax(r),
         "amount": pd.custom_receipt_total(r),
+        # status is what the list shows (overdue included); saved_status is what the form edits.
+        "status": pd.custom_receipt_status(r),
+        "saved_status": (r.status or "paid"),
+        "amount_paid": pd.custom_receipt_paid(r),
+        "balance": pd.custom_receipt_balance(r),
+        "due_date": r.due_date.isoformat() if r.due_date else None,
+        "reminder_sent_at": r.reminder_sent_at.isoformat() if r.reminder_sent_at else None,
         "notes": r.notes,
         "sent_at": r.sent_at.isoformat() if r.sent_at else None,
         "created_at": r.created_at.isoformat() if r.created_at else None,
@@ -95,6 +111,23 @@ def _apply(db: Session, company_id: int, r: CustomReceipt, body: CustomReceiptIn
     r.items_json = json.dumps([{"description": i.description.strip(), "amount": round(i.amount, 2)} for i in body.items])
     r.tax_rate = round(body.tax_rate or 0, 2)
     r.notes = (body.notes or "").strip() or None
+    r.due_date = body.due_date
+    _set_status(r, body.status, body.amount_paid)
+
+
+def _set_status(r: CustomReceipt, status: str, amount_paid: Optional[float]) -> None:
+    """Paid and pending need no amount; part paid needs one between nothing and the total."""
+    if status == "part_paid":
+        total = pd.custom_receipt_total(r)
+        paid = round(amount_paid or 0, 2)
+        if paid <= 0:
+            raise HTTPException(400, "Enter how much has been paid so far")
+        if paid >= total:
+            raise HTTPException(400, "The amount paid covers the total: mark the receipt as paid instead")
+        r.amount_paid = paid
+    else:
+        r.amount_paid = None
+    r.status = status
 
 
 def _get(db: Session, user: User, receipt_id: int) -> CustomReceipt:
@@ -166,6 +199,35 @@ def custom_receipt_pdf(receipt_id: int, db: Session = Depends(get_db), user: Use
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{pd.custom_receipt_filename(r)}"'},
     )
+
+
+@router.post("/custom/{receipt_id}/status")
+def set_custom_receipt_status(
+    receipt_id: int,
+    body: ReceiptStatusIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_internal_module("receipts", "edit")),
+):
+    """Mark paid, part paid or pending without opening the whole form."""
+    r = _get(db, user, receipt_id)
+    _set_status(r, body.status, body.amount_paid)
+    db.commit()
+    db.refresh(r)
+    return _out(r)
+
+
+@router.post("/custom/{receipt_id}/remind")
+def remind_custom_receipt(
+    receipt_id: int,
+    data: SendPaymentDocumentRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_internal_module("receipts", "send")),
+):
+    r = _get(db, user, receipt_id)
+    cc = [str(a) for a in data.cc]
+    recipient = pd.send_custom_receipt_reminder(db, r, user.id, data.to, cc)
+    cc_note = f" (cc {len(cc)})" if cc else ""
+    return {"message": f"Reminder sent to {recipient}{cc_note}", "recipient": recipient}
 
 
 @router.post("/custom/{receipt_id}/send")

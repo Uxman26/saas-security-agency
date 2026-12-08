@@ -787,6 +787,10 @@ def run_recurring_invoices(db: Session) -> dict:
                 InvoiceLineBase(
                     site_id=int(sid) if sid else None,
                     description=ln.get("description") or "Service",
+                    service_detail=ln.get("service_detail") or None,
+                    shift_start=ln.get("shift_start") or None,
+                    shift_end=ln.get("shift_end") or None,
+                    break_minutes=int(ln["break_minutes"]) if ln.get("break_minutes") else None,
                     hours=hours,
                     rate=rate,
                     amount=amount,
@@ -803,7 +807,8 @@ def run_recurring_invoices(db: Session) -> dict:
                 client_id=ri.client_id,
                 period_start=ri.next_run,
                 period_end=ri.next_run,
-                tax_rate=ri.tax_rate or 20,
+                # 0 is a real rate (no VAT); only a missing rate falls back to 20%.
+                tax_rate=ri.tax_rate if ri.tax_rate is not None else 20,
                 notes=ri.notes,
                 currency=(getattr(ri, "currency", None) or "GBP"),
                 lines=lines,

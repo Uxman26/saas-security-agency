@@ -1813,6 +1813,8 @@ export const api = {
       request<import('./types').RecurringInvoice[]>('/recurring-invoices'),
     create: (data: Partial<import('./types').RecurringInvoice> & { template_json?: string }): Promise<{ id: number }> =>
       request<{ id: number }>('/recurring-invoices', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: Partial<import('./types').RecurringInvoice> & { template_json?: string }): Promise<{ id: number }> =>
+      request<{ id: number }>(`/recurring-invoices/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     setStatus: (id: number, status: string): Promise<{ id: number; status: string }> =>
       request<{ id: number; status: string }>(
         `/recurring-invoices/${id}/status?status=${encodeURIComponent(status)}`,

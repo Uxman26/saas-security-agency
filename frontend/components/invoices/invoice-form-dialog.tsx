@@ -425,12 +425,15 @@ export function LineItemsEditor({
   emptyText,
   allowEmpty = false,
   showStaff = true,
+  showDate = true,
 }: {
   lines: FormLine[];
   onChange: (updater: (prev: FormLine[]) => FormLine[]) => void;
   showSite: boolean;
   /** Hide the Staff picker where lines are not tied to staff (custom receipts). */
   showStaff?: boolean;
+  /** Hide the date where each run picks its own (recurring schedules). */
+  showDate?: boolean;
   siteOptions: Option[];
   guardOptions: Option[];
   money: (n: number) => string;
@@ -533,11 +536,14 @@ export function LineItemsEditor({
               <div
                 className={cn(
                   'grid grid-cols-2 gap-3',
-                  showSite && showStaff
-                    ? 'sm:grid-cols-[1.5fr_1.3fr_1.2fr_1fr_1fr_1fr]'
-                    : showSite || showStaff
-                      ? 'sm:grid-cols-[1.5fr_1.2fr_1fr_1fr_1fr]'
-                      : 'sm:grid-cols-[1.2fr_1fr_1fr_1fr]'
+                  {
+                    5: 'sm:grid-cols-[1.5fr_1.3fr_1.2fr_1fr_1fr_1fr]',
+                    4: 'sm:grid-cols-[1.5fr_1.2fr_1fr_1fr_1fr]',
+                    3: 'sm:grid-cols-[1.2fr_1fr_1fr_1fr]',
+                    2: 'sm:grid-cols-[1.5fr_1fr_1fr_1fr]',
+                    1: 'sm:grid-cols-3',
+                    0: 'sm:grid-cols-3',
+                  }[(showSite ? 1 : 0) + (showStaff ? 1 : 0) + (showDate ? 1 : 0) + 2]
                 )}
               >
                 {showSite ? (
@@ -568,11 +574,13 @@ export function LineItemsEditor({
                     />
                   </div>
                 ) : null}
-                <div className="col-span-2 space-y-1.5 sm:col-span-1">
-                  <InvoiceFieldLabel icon={CalendarDays}>Shift date</InvoiceFieldLabel>
-                  <ClearableInput type="date" value={line.shift_date} onChange={(v) => setLine(line.key, { shift_date: v })} label="date" />
-                  {!line.shift_date ? <p className="text-[11px] text-muted-foreground">No date: none is shown on the invoice</p> : null}
-                </div>
+                {showDate ? (
+                  <div className="col-span-2 space-y-1.5 sm:col-span-1">
+                    <InvoiceFieldLabel icon={CalendarDays}>Shift date</InvoiceFieldLabel>
+                    <ClearableInput type="date" value={line.shift_date} onChange={(v) => setLine(line.key, { shift_date: v })} label="date" />
+                    {!line.shift_date ? <p className="text-[11px] text-muted-foreground">No date: none is shown on the invoice</p> : null}
+                  </div>
+                ) : null}
                 <div className="space-y-1.5">
                   <InvoiceFieldLabel icon={Clock}>Start</InvoiceFieldLabel>
                   <ClearableInput type="time" value={line.shift_start} onChange={(v) => setLine(line.key, { shift_start: v })} label="start time" />

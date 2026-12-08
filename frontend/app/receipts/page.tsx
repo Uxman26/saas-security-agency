@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, BellRing, CheckCircle2, Clock, Download, ExternalLink, FilePlus2, Mail, Pencil, PieChart, Plus, Trash2, X } from 'lucide-react';
@@ -59,6 +59,8 @@ type Row = (RowBase & { kind: 'invoice'; data: InvoiceReceiptRow }) | (RowBase &
 type ItemDraft = { description: string; amount: string };
 
 type FormState = {
+  /** Typed receipt number; blank uses the next RCPT-0001 style number. */
+  receipt_number: string;
   client_id: string;
   customer_name: string;
   customer_email: string;
@@ -81,6 +83,7 @@ type FormState = {
 const NO_CLIENT = 'none';
 
 const emptyForm = (): FormState => ({
+  receipt_number: '',
   client_id: NO_CLIENT,
   customer_name: '',
   customer_email: '',
@@ -156,6 +159,32 @@ export default function ReceiptsPage() {
       setFormOpen(true);
     }
   }, [searchParams, canCreate]);
+
+  // Suggest the next number when a new receipt is opened or its client changes, the way
+  // the invoice form does. Only an empty box or our own earlier suggestion is replaced.
+  const [lastNumber, setLastNumber] = useState<string | null>(null);
+  const suggestedNumber = useRef('');
+  const formClient = form.client_id;
+  useEffect(() => {
+    if (!formOpen || editId) return;
+    let cancelled = false;
+    api.customerReceipts
+      .nextNumber(formClient === NO_CLIENT ? null : Number(formClient))
+      .then(({ next_number, last_number }) => {
+        if (cancelled) return;
+        setLastNumber(last_number);
+        setForm((f) => {
+          const current = f.receipt_number.trim();
+          if (current && current !== suggestedNumber.current) return f;
+          suggestedNumber.current = next_number;
+          return { ...f, receipt_number: next_number };
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [formOpen, editId, formClient]);
 
   const allRows = useMemo<Row[]>(
     () => [
@@ -266,6 +295,8 @@ export default function ReceiptsPage() {
   ];
 
   const closeForm = () => {
+    suggestedNumber.current = '';
+    setLastNumber(null);
     setFormOpen(false);
     setEditId(null);
     setForm(emptyForm());
@@ -275,6 +306,7 @@ export default function ReceiptsPage() {
   const openEdit = (r: CustomReceipt) => {
     setEditId(r.id);
     setForm({
+      receipt_number: r.reference,
       client_id: r.client_id ? String(r.client_id) : NO_CLIENT,
       customer_name: r.customer_name,
       customer_email: r.customer_email ?? '',
@@ -355,6 +387,7 @@ export default function ReceiptsPage() {
     if (form.status === 'part_paid' && !(amountPaid > 0)) return toast.error('Enter how much has been paid so far');
     if (form.status === 'part_paid' && amountPaid >= total) return toast.error('That covers the total: mark the receipt as paid instead');
     const body: CustomReceiptInput = {
+      receipt_number: form.receipt_number.trim() || null,
       client_id: form.client_id === NO_CLIENT ? null : Number(form.client_id),
       customer_name: form.customer_name.trim(),
       customer_email: form.customer_email.trim() || null,
@@ -664,15 +697,30 @@ export default function ReceiptsPage() {
                 <DialogTitle>{editId ? 'Edit custom receipt' : 'New custom receipt'}</DialogTitle>
               </DialogHeader>
               <div className="space-y-4">
-                <div>
-                  <Label>Client (optional)</Label>
-                  <SearchableSelect
-                    value={form.client_id}
-                    onChange={pickClient}
-                    options={clientOptions}
-                    noneOption={{ value: NO_CLIENT, label: 'No client, type the details' }}
-                    placeholder="Pick a client to fill in their details"
-                  />
+                <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
+                  <div>
+                    <Label htmlFor="rc-number">Receipt number</Label>
+                    <Input
+                      id="rc-number"
+                      maxLength={50}
+                      placeholder="e.g. RCPT-0001"
+                      value={form.receipt_number}
+                      onChange={(e) => setForm((f) => ({ ...f, receipt_number: e.target.value }))}
+                    />
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {!editId && lastNumber ? `Last used: ${lastNumber}. ` : ''}Type your own or leave blank for the next one.
+                    </p>
+                  </div>
+                  <div>
+                    <Label>Client (optional)</Label>
+                    <SearchableSelect
+                      value={form.client_id}
+                      onChange={pickClient}
+                      options={clientOptions}
+                      noneOption={{ value: NO_CLIENT, label: 'No client, type the details' }}
+                      placeholder="Pick a client to fill in their details"
+                    />
+                  </div>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>

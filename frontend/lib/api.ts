@@ -1778,6 +1778,8 @@ export const api = {
     pdf: (id: number): Promise<Blob> => requestBlob(`/client-receipts/custom/${id}/pdf`),
     send: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
       request(`/client-receipts/custom/${id}/send`, { method: 'POST', body: JSON.stringify({ to: to || null, cc }) }),
+    nextNumber: (clientId?: number | null): Promise<{ next_number: string; last_number: string | null }> =>
+      request(`/client-receipts/next-number${clientId ? `?client_id=${clientId}` : ''}`),
     remind: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
       request(`/client-receipts/custom/${id}/remind`, { method: 'POST', body: JSON.stringify({ to: to || null, cc }) }),
     setStatus: (

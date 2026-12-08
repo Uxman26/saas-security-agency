@@ -38,6 +38,8 @@ class ReceiptStatusIn(BaseModel):
 
 
 class CustomReceiptIn(BaseModel):
+    # Typed receipt number; blank = the next RCPT-0001 style number.
+    receipt_number: Optional[str] = Field(default=None, max_length=50)
     client_id: Optional[int] = None
     customer_name: str = Field(min_length=1, max_length=255)
     customer_email: Optional[str] = Field(default=None, max_length=255)
@@ -69,6 +71,7 @@ def _out(r: CustomReceipt) -> dict:
         "id": r.id,
         "reference": pd.custom_receipt_label(r),
         "receipt_number": r.receipt_number,
+        "custom_number": r.custom_number or "",
         "client_id": r.client_id,
         "customer_name": r.customer_name,
         "customer_email": r.customer_email,
@@ -96,6 +99,37 @@ def _out(r: CustomReceipt) -> dict:
     }
 
 
+def _taken_labels(db: Session, company_id: int, exclude_id: Optional[int] = None) -> set[str]:
+    """Every receipt number in use by the company, lower-cased."""
+    q = db.query(CustomReceipt.id, CustomReceipt.receipt_number, CustomReceipt.custom_number).filter(
+        CustomReceipt.company_id == company_id
+    )
+    return {
+        ((custom or "").strip() or pd.auto_receipt_label(num)).lower()
+        for rid, num, custom in q.all()
+        if rid != exclude_id
+    }
+
+
+def _clean_number(db: Session, company_id: int, raw: Optional[str], exclude_id: Optional[int]) -> Optional[str]:
+    num = (raw or "").strip()
+    if not num:
+        return None
+    if num.lower() in _taken_labels(db, company_id, exclude_id):
+        raise HTTPException(400, f"Receipt number {num} is already used by another receipt")
+    return num
+
+
+def _next_auto_number(db: Session, company_id: int) -> int:
+    """The next running number whose RCPT-0001 label no typed number has taken."""
+    last = db.query(func.max(CustomReceipt.receipt_number)).filter(CustomReceipt.company_id == company_id).scalar()
+    n = int(last or 0) + 1
+    taken = _taken_labels(db, company_id)
+    while pd.auto_receipt_label(n).lower() in taken:
+        n += 1
+    return n
+
+
 def _apply(db: Session, company_id: int, r: CustomReceipt, body: CustomReceiptIn) -> None:
     code = (body.currency or "GBP").upper()
     if code not in INVOICE_CURRENCIES:
@@ -104,6 +138,7 @@ def _apply(db: Session, company_id: int, r: CustomReceipt, body: CustomReceiptIn
         ok = db.query(Client.id).filter(Client.id == body.client_id, Client.company_id == company_id).first()
         if not ok:
             raise HTTPException(400, "Client not found")
+    r.custom_number = _clean_number(db, company_id, body.receipt_number, r.id)
     r.client_id = body.client_id
     r.customer_name = body.customer_name.strip()
     r.customer_email = (body.customer_email or "").strip() or None
@@ -185,13 +220,40 @@ def list_receipts(db: Session = Depends(get_db), user: User = Depends(require_in
     return {"invoice_receipts": pd.invoice_receipt_rows(db, company.id), "custom_receipts": [_out(r) for r in custom]}
 
 
+@router.get("/next-number")
+def next_receipt_number(
+    client_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_internal_module("receipts", "view")),
+):
+    """Suggest the next number: the last one used (for this client, else the company's)
+    with its last digits stepped up, as invoice numbers are; RCPT-0001 style otherwise."""
+    from app.services.invoice_service import _increment_number
+
+    company = get_company_by_user_id(db, user.id)
+    q = db.query(CustomReceipt).filter(CustomReceipt.company_id == company.id)
+    last = None
+    if client_id:
+        last = q.filter(CustomReceipt.client_id == client_id).order_by(CustomReceipt.id.desc()).first()
+    last = last or q.order_by(CustomReceipt.id.desc()).first()
+    taken = _taken_labels(db, company.id)
+    last_label = pd.custom_receipt_label(last) if last else None
+    nxt = None
+    if last and (last.custom_number or "").strip():
+        nxt = _increment_number(last_label)
+        while nxt and nxt.lower() in taken:
+            nxt = _increment_number(nxt)
+    if not nxt:
+        nxt = pd.auto_receipt_label(_next_auto_number(db, company.id))
+    return {"next_number": nxt, "last_number": last_label}
+
+
 @router.post("/custom", status_code=201)
 def create_custom_receipt(
     body: CustomReceiptIn, db: Session = Depends(get_db), user: User = Depends(require_internal_module("receipts", "create"))
 ):
     company = get_company_by_user_id(db, user.id)
-    last = db.query(func.max(CustomReceipt.receipt_number)).filter(CustomReceipt.company_id == company.id).scalar()
-    r = CustomReceipt(company_id=company.id, receipt_number=int(last or 0) + 1, created_by_user_id=user.id)
+    r = CustomReceipt(company_id=company.id, receipt_number=_next_auto_number(db, company.id), created_by_user_id=user.id)
     _apply(db, company.id, r, body)
     db.add(r)
     db.commit()

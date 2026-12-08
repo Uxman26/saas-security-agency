@@ -3197,6 +3197,8 @@ export interface CustomReceipt {
   id: number;
   reference: string;
   receipt_number: number;
+  /** The typed number, '' when it uses the automatic RCPT-0001 style. */
+  custom_number: string;
   client_id: number | null;
   customer_name: string;
   customer_email: string | null;
@@ -3254,7 +3256,13 @@ export type CustomReceiptInput = Omit<
   | 'bank'
   | 'sent_at'
   | 'created_at'
-> & { status: CustomReceiptStatus; amount_paid: number | null };
+  | 'custom_number'
+> & {
+  /** Typed number; blank for the next automatic one. */
+  receipt_number: string | null;
+  status: CustomReceiptStatus;
+  amount_paid: number | null;
+};
 
 // --- Holidays (company-wide leave planner) -------------------------------------------
 

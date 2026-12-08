@@ -1741,8 +1741,10 @@ class CustomReceipt(Base):
     __tablename__ = "custom_receipts"
     id = Column(Integer, primary_key=True, index=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
-    # Per-company running number, shown as RCPT-0001.
+    # Per-company running number, shown as RCPT-0001 unless custom_number is set.
     receipt_number = Column(Integer, nullable=False)
+    # A number typed on the form (e.g. XFG-R-001), shown instead of RCPT-0001.
+    custom_number = Column(String, nullable=True)
     client_id = Column(Integer, ForeignKey("clients.id"), nullable=True)
     customer_name = Column(String, nullable=False)
     customer_email = Column(String)

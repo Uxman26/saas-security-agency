@@ -532,8 +532,12 @@ def send_remittance(db: Session, expense_id: int, user_id: int, to: Optional[str
 # ── Custom receipts: typed in by hand, for money taken without an invoice ──────────
 
 
+def auto_receipt_label(n: int) -> str:
+    return f"RCPT-{int(n):04d}"
+
+
 def custom_receipt_label(r) -> str:
-    return f"RCPT-{int(r.receipt_number):04d}"
+    return (getattr(r, "custom_number", None) or "").strip() or auto_receipt_label(r.receipt_number)
 
 
 def custom_receipt_filename(r) -> str:

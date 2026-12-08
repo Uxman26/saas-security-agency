@@ -7,12 +7,13 @@ without an invoice in the app, the way a custom invoice is raised without a rota
 from __future__ import annotations
 
 import json
+import datetime as dt
 from datetime import date
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -28,8 +29,22 @@ router = APIRouter(prefix="/client-receipts", tags=["receipts"])
 
 
 class ReceiptItem(BaseModel):
-    description: str = Field(min_length=1, max_length=500)
-    amount: float = Field(ge=0, le=10_000_000)
+    """One line, shaped like an invoice line: a date and times, hours at a rate, or a flat amount."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    description: str = Field(default="", max_length=500)
+    service_detail: Optional[str] = Field(default=None, max_length=500)
+    # "date" in JSON; named line_date here so the field does not shadow the date type.
+    line_date: Optional[dt.date] = Field(default=None, alias="date")
+    start: Optional[str] = Field(default=None, max_length=5)
+    end: Optional[str] = Field(default=None, max_length=5)
+    break_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
+    quantity: Optional[float] = Field(default=None, ge=0, le=100_000)
+    hours: Optional[float] = Field(default=None, ge=0, le=100_000)
+    rate: Optional[float] = Field(default=None, ge=0, le=10_000_000)
+    # The line total; worked out from hours x rate when both are given.
+    amount: float = Field(default=0, ge=0, le=10_000_000)
 
 
 class ReceiptStatusIn(BaseModel):
@@ -99,6 +114,40 @@ def _out(r: CustomReceipt) -> dict:
     }
 
 
+def _clean_time(t: Optional[str]) -> Optional[str]:
+    t = (t or "").strip()
+    if not t:
+        return None
+    hh, _, mm = t.partition(":")
+    if not (hh.isdigit() and mm.isdigit() and int(hh) < 24 and int(mm) < 60):
+        raise HTTPException(400, f"{t} is not a time (use HH:MM)")
+    return f"{int(hh):02d}:{int(mm):02d}"
+
+
+def _item(i: ReceiptItem) -> dict:
+    """A line as stored: hours x rate rounded to the penny, as invoice lines are."""
+    description = i.description.strip()
+    detail = (i.service_detail or "").strip()
+    if not (description or detail or i.line_date):
+        raise HTTPException(400, "Every line needs a description, a service detail or a date")
+    hours = round(i.hours or 0, 2)
+    rate = round(i.rate or 0, 2)
+    amount = round(hours * rate, 2) if hours and rate else round(i.amount or 0, 2)
+    out = {"description": description, "amount": amount}
+    extra = {
+        "service_detail": detail or None,
+        "date": i.line_date.isoformat() if i.line_date else None,
+        "start": _clean_time(i.start),
+        "end": _clean_time(i.end),
+        "break_minutes": i.break_minutes or None,
+        "quantity": i.quantity or None,
+        "hours": hours or None,
+        "rate": rate or None,
+    }
+    out.update({k: v for k, v in extra.items() if v is not None})
+    return out
+
+
 def _taken_labels(db: Session, company_id: int, exclude_id: Optional[int] = None) -> set[str]:
     """Every receipt number in use by the company, lower-cased."""
     q = db.query(CustomReceipt.id, CustomReceipt.receipt_number, CustomReceipt.custom_number).filter(
@@ -147,7 +196,7 @@ def _apply(db: Session, company_id: int, r: CustomReceipt, body: CustomReceiptIn
     r.paid_on = body.paid_on
     r.payment_method = (body.payment_method or "").strip() or None
     r.currency = code
-    r.items_json = json.dumps([{"description": i.description.strip(), "amount": round(i.amount, 2)} for i in body.items])
+    r.items_json = json.dumps([_item(i) for i in body.items])
     r.tax_rate = round(body.tax_rate or 0, 2)
     r.notes = (body.notes or "").strip() or None
     r.due_date = body.due_date

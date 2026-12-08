@@ -424,10 +424,13 @@ export function LineItemsEditor({
   hint,
   emptyText,
   allowEmpty = false,
+  showStaff = true,
 }: {
   lines: FormLine[];
   onChange: (updater: (prev: FormLine[]) => FormLine[]) => void;
   showSite: boolean;
+  /** Hide the Staff picker where lines are not tied to staff (custom receipts). */
+  showStaff?: boolean;
   siteOptions: Option[];
   guardOptions: Option[];
   money: (n: number) => string;
@@ -530,7 +533,11 @@ export function LineItemsEditor({
               <div
                 className={cn(
                   'grid grid-cols-2 gap-3',
-                  showSite ? 'sm:grid-cols-[1.5fr_1.3fr_1.2fr_1fr_1fr_1fr]' : 'sm:grid-cols-[1.5fr_1.2fr_1fr_1fr_1fr]'
+                  showSite && showStaff
+                    ? 'sm:grid-cols-[1.5fr_1.3fr_1.2fr_1fr_1fr_1fr]'
+                    : showSite || showStaff
+                      ? 'sm:grid-cols-[1.5fr_1.2fr_1fr_1fr_1fr]'
+                      : 'sm:grid-cols-[1.2fr_1fr_1fr_1fr]'
                 )}
               >
                 {showSite ? (
@@ -547,18 +554,20 @@ export function LineItemsEditor({
                     />
                   </div>
                 ) : null}
-                <div className="col-span-2 space-y-1.5 sm:col-span-1">
-                  <InvoiceFieldLabel icon={UserRound}>Staff (optional)</InvoiceFieldLabel>
-                  <SearchableSelect
-                    value={line.guard_id}
-                    onChange={(v) => setLine(line.key, { guard_id: v })}
-                    options={guardOptions}
-                    noneOption={{ value: '', label: '—' }}
-                    placeholder="—"
-                    searchPlaceholder="Search staff…"
-                    emptyText="No matching staff"
-                  />
-                </div>
+                {showStaff ? (
+                  <div className="col-span-2 space-y-1.5 sm:col-span-1">
+                    <InvoiceFieldLabel icon={UserRound}>Staff (optional)</InvoiceFieldLabel>
+                    <SearchableSelect
+                      value={line.guard_id}
+                      onChange={(v) => setLine(line.key, { guard_id: v })}
+                      options={guardOptions}
+                      noneOption={{ value: '', label: '—' }}
+                      placeholder="—"
+                      searchPlaceholder="Search staff…"
+                      emptyText="No matching staff"
+                    />
+                  </div>
+                ) : null}
                 <div className="col-span-2 space-y-1.5 sm:col-span-1">
                   <InvoiceFieldLabel icon={CalendarDays}>Shift date</InvoiceFieldLabel>
                   <ClearableInput type="date" value={line.shift_date} onChange={(v) => setLine(line.key, { shift_date: v })} label="date" />

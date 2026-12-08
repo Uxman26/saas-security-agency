@@ -180,11 +180,23 @@ def _render(d: _Document) -> bytes:
             [Paragraph(escape(cell), style(f"Cell{i}{j}", 9, 12, dark, i == 0)) for j, cell in enumerate(row)]
             for i, row in enumerate(d.table)
         ]
-        grid = Table(rows, colWidths=[width * 0.3, width * 0.42, width * 0.28], repeatRows=1)
+        ncols = len(d.table[0])
+        spans = []
+        if ncols > 3:
+            # Subtotal / VAT / Total rows: the label spans the empty columns, right-aligned.
+            label_style = style("TotalLabel", 9, 12, dark)
+            label_style.alignment = 2
+            for i, row in enumerate(d.table[1:], 1):
+                if all(c == "" for c in row[:-2]) and row[-2]:
+                    rows[i][0] = Paragraph(escape(row[-2]), label_style)
+                    rows[i][-2] = ""
+                    spans.append(("SPAN", (0, i), (-2, i)))
+        grid = Table(rows, colWidths=_col_widths(d.table[0], width), repeatRows=1)
         grid.setStyle(TableStyle([
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F4F4F5")),
             ("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#E4E4E7")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            *spans,
         ]))
         story += [Spacer(1, 12), grid]
 
@@ -193,6 +205,16 @@ def _render(d: _Document) -> bytes:
 
     build_branded(doc, story, powered_by=True)
     return buf.getvalue()
+
+
+def _col_widths(head: list[str], width: float) -> list[float]:
+    """Three columns keep the classic 30/42/28 split; wider tables give Description the slack."""
+    if len(head) == 3:
+        return [width * 0.3, width * 0.42, width * 0.28]
+    weights = {"No.": 0.8, "Date": 1.6, "Description": 2.7, "Time": 1.9, "Qty": 0.8, "Hours": 1.15, "Rate": 1.1, "Amount": 1.3}
+    w = [weights.get(h, 1.2) for h in head]
+    total = sum(w)
+    return [width * x / total for x in w]
 
 
 def _admin(db: Session, company: Company) -> Optional[User]:
@@ -544,18 +566,66 @@ def custom_receipt_filename(r) -> str:
     return f"Receipt-{custom_receipt_label(r)}.pdf"
 
 
+_ITEM_EXTRA_KEYS = ("service_detail", "date", "start", "end", "break_minutes", "quantity", "hours", "rate")
+
+
 def custom_receipt_items(r) -> list[dict]:
+    """Stored lines: description and amount always; date, times, hours and rate when given."""
     import json
 
     try:
         items = json.loads(r.items_json or "[]")
     except ValueError:
         items = []
-    return [
-        {"description": str(i.get("description") or "").strip(), "amount": round(float(i.get("amount") or 0), 2)}
-        for i in items
-        if isinstance(i, dict)
-    ]
+    out = []
+    for i in items:
+        if not isinstance(i, dict):
+            continue
+        row = {"description": str(i.get("description") or "").strip(), "amount": round(float(i.get("amount") or 0), 2)}
+        row.update({k: i[k] for k in _ITEM_EXTRA_KEYS if i.get(k) not in (None, "")})
+        out.append(row)
+    return out
+
+
+def _qty_text(n) -> str:
+    return f"{float(n):g}"
+
+
+def _custom_receipt_table(items: list[dict], code: str) -> list[list[str]]:
+    """The lines as a table, with only the columns some line fills in (as on invoices)."""
+    has = lambda k: any(i.get(k) for i in items)  # noqa: E731
+    cols: list[tuple[str, object]] = [("No.", None)]
+    if has("date"):
+        cols.append(("Date", lambda i: date.fromisoformat(i["date"]).strftime("%d/%m/%Y") if i.get("date") else ""))
+    cols.append(
+        (
+            "Description",
+            lambda i: " — ".join(x for x in (i["description"], str(i.get("service_detail") or "").strip()) if x) or "—",
+        )
+    )
+    if has("start") or has("end"):
+        cols.append(
+            (
+                "Time",
+                lambda i: (
+                    f"{i.get('start') or '?'}–{i.get('end') or '?'}"
+                    + (f" ({int(i['break_minutes'])}m break)" if i.get("break_minutes") else "")
+                )
+                if i.get("start") or i.get("end")
+                else "",
+            )
+        )
+    if has("quantity"):
+        cols.append(("Qty", lambda i: _qty_text(i["quantity"]) if i.get("quantity") else ""))
+    if has("hours"):
+        cols.append(("Hours", lambda i: _qty_text(i["hours"]) if i.get("hours") else ""))
+    if has("rate"):
+        cols.append(("Rate", lambda i: _money(i["rate"], code) if i.get("rate") else ""))
+    cols.append(("Amount", lambda i: _money(i["amount"], code)))
+    table = [[c[0] for c in cols]]
+    for n, i in enumerate(items, 1):
+        table.append([str(n)] + [fn(i) for _, fn in cols[1:]])
+    return table
 
 
 def custom_receipt_subtotal(r) -> float:
@@ -648,16 +718,15 @@ def _custom_receipt_document(db: Session, r) -> _Document:
     code = (r.currency or "GBP").upper()
     total = custom_receipt_total(r)
     items = custom_receipt_items(r)
-    table = [["No.", "Description", "Amount"]] + [
-        [str(n), i["description"] or "—", _money(i["amount"], code)] for n, i in enumerate(items, 1)
-    ]
+    table = _custom_receipt_table(items, code)
+    pad = [""] * (len(table[0]) - 2)
     rate = float(getattr(r, "tax_rate", 0) or 0)
     if rate:
-        table.append(["", "Subtotal", _money(custom_receipt_subtotal(r), code)])
-        table.append(["", f"VAT ({_rate_text(rate)})", _money(custom_receipt_tax(r), code)])
-        table.append(["", "Total inc VAT", _money(total, code)])
+        table.append(pad + ["Subtotal", _money(custom_receipt_subtotal(r), code)])
+        table.append(pad + [f"VAT ({_rate_text(rate)})", _money(custom_receipt_tax(r), code)])
+        table.append(pad + ["Total inc VAT", _money(total, code)])
     else:
-        table.append(["", "Total", _money(total, code)])
+        table.append(pad + ["Total", _money(total, code)])
     closing = (
         f"Thanks for your business. If you have any questions about this receipt, please contact {email}."
         if email and email != "—"

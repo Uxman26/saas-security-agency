@@ -3187,9 +3187,19 @@ export interface InvoiceReceiptRow {
   status: 'paid' | 'part_paid';
 }
 
+/** A custom receipt line, shaped like an invoice line. */
 export interface CustomReceiptItem {
   description: string;
+  /** Line total: hours × rate when both are given, otherwise typed. */
   amount: number;
+  service_detail?: string | null;
+  date?: string | null;
+  start?: string | null;
+  end?: string | null;
+  break_minutes?: number | null;
+  quantity?: number | null;
+  hours?: number | null;
+  rate?: number | null;
 }
 
 /** A receipt typed in by hand, for money taken without an invoice in the app. */

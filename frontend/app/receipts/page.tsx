@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, BellRing, CheckCircle2, Clock, Download, ExternalLink, FilePlus2, Mail, Pencil, PieChart, Plus, Trash2, X } from 'lucide-react';
+import { AlertTriangle, BellRing, CheckCircle2, Clock, Download, ExternalLink, FilePlus2, Mail, Pencil, PieChart, Trash2 } from 'lucide-react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
 import { ModuleHeader, ModulePage } from '@/components/module-layout';
@@ -30,7 +30,16 @@ import { DEFAULT_COUNTRY } from '@/lib/countries';
 import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
 import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
 import { invoiceStatusColors } from '@/lib/invoice-status-colors';
-import { InvoiceBankSelect, rememberBankChoice } from '@/components/invoices/invoice-form-dialog';
+import {
+  InvoiceBankSelect,
+  LineItemsEditor,
+  emptyLine,
+  invoiceTotals,
+  isBlankLine,
+  lineAmount,
+  rememberBankChoice,
+  type FormLine,
+} from '@/components/invoices/invoice-form-dialog';
 import type { Client, CustomReceipt, CustomReceiptInput, CustomReceiptStatus, InvoiceReceiptRow } from '@/lib/types';
 
 type RowStatus = 'paid' | 'part_paid' | 'pending' | 'overdue';
@@ -56,7 +65,36 @@ type RowBase = {
 /** Both kinds of receipt in one list. */
 type Row = (RowBase & { kind: 'invoice'; data: InvoiceReceiptRow }) | (RowBase & { kind: 'custom'; data: CustomReceipt });
 
-type ItemDraft = { description: string; amount: string };
+/** A saved receipt line, back in the invoice line editor's shape. */
+const lineFromItem = (i: CustomReceipt['items'][number]): FormLine => ({
+  ...emptyLine(),
+  description: i.description ?? '',
+  service_detail: i.service_detail ?? '',
+  shift_date: i.date ?? '',
+  shift_start: i.start ?? '',
+  shift_end: i.end ?? '',
+  break_minutes: i.break_minutes ? String(i.break_minutes) : '',
+  quantity: i.quantity ? String(i.quantity) : '',
+  hours: i.hours ? String(i.hours) : '',
+  rate: i.rate ? String(i.rate) : '',
+  amount: i.rate ? '' : String(i.amount ?? ''),
+});
+
+const numOrNull = (v: string) => (parseFloat(v) > 0 ? parseFloat(v) : null);
+
+/** The line as the API takes it; the amount is worked out the way invoices work it out. */
+const itemFromLine = (l: FormLine): CustomReceipt['items'][number] => ({
+  description: l.description.trim(),
+  service_detail: l.service_detail.trim() || null,
+  date: l.shift_date || null,
+  start: l.shift_start || null,
+  end: l.shift_end || null,
+  break_minutes: parseInt(l.break_minutes, 10) || null,
+  quantity: numOrNull(l.quantity),
+  hours: numOrNull(l.hours),
+  rate: numOrNull(l.rate),
+  amount: lineAmount(l),
+});
 
 type FormState = {
   /** Typed receipt number; blank uses the next RCPT-0001 style number. */
@@ -68,7 +106,7 @@ type FormState = {
   paid_on: string;
   payment_method: string;
   currency: string;
-  items: ItemDraft[];
+  items: FormLine[];
   /** VAT percentage; '' or 0 means no VAT. */
   tax_rate: string;
   status: CustomReceiptStatus;
@@ -91,7 +129,7 @@ const emptyForm = (): FormState => ({
   paid_on: localDateKey(),
   payment_method: 'bank_transfer',
   currency: 'GBP',
-  items: [{ description: '', amount: '' }],
+  items: [emptyLine()],
   tax_rate: '',
   status: 'paid',
   amount_paid: '',
@@ -314,7 +352,7 @@ export default function ReceiptsPage() {
       paid_on: r.paid_on,
       payment_method: r.payment_method ?? '',
       currency: r.currency,
-      items: r.items.map((i) => ({ description: i.description, amount: String(i.amount) })),
+      items: r.items.length ? r.items.map(lineFromItem) : [emptyLine()],
       tax_rate: r.tax_rate ? String(r.tax_rate) : '',
       status: r.saved_status,
       amount_paid: r.saved_status === 'part_paid' ? String(r.amount_paid) : '',
@@ -341,14 +379,9 @@ export default function ReceiptsPage() {
     );
   };
 
-  const setItem = (i: number, patch: Partial<ItemDraft>) =>
-    setForm((f) => ({ ...f, items: f.items.map((it, n) => (n === i ? { ...it, ...patch } : it)) }));
-
-  // Same rounding as the server: lines to the penny, then VAT on the subtotal.
-  const subtotal = Math.round(form.items.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) * 100) / 100;
+  // Same rounding as the server and the invoice form: lines to the penny, then VAT on the subtotal.
   const taxRate = Number(form.tax_rate) || 0;
-  const taxAmount = Math.round(subtotal * taxRate) / 100;
-  const total = Math.round((subtotal + taxAmount) * 100) / 100;
+  const { subtotal, tax: taxAmount, total } = invoiceTotals(form.items, form.tax_rate);
 
   const customSendRequest = (r: CustomReceipt): SendDocumentRequest => ({
     title: `Receipt ${r.reference}`,
@@ -374,13 +407,13 @@ export default function ReceiptsPage() {
   });
 
   const submit = async () => {
-    const items = form.items
-      .filter((i) => i.description.trim() || i.amount.trim())
-      .map((i) => ({ description: i.description.trim(), amount: Number(i.amount) }));
+    const lines = form.items.filter((l) => !isBlankLine(l));
+    const items = lines.map(itemFromLine);
     if (!form.customer_name.trim()) return toast.error('Enter who the receipt is for');
     if (!form.paid_on) return toast.error('Enter the date the payment was made');
     if (items.length === 0) return toast.error('Add at least one line');
-    if (items.some((i) => !i.description)) return toast.error('Every line needs a description');
+    if (items.some((i) => !i.description && !i.service_detail && !i.date))
+      return toast.error('Every line needs a description, a service detail or a date');
     if (items.some((i) => !Number.isFinite(i.amount) || i.amount < 0)) return toast.error('Every line needs an amount of 0 or more');
     if (taxRate < 0 || taxRate > 100) return toast.error('VAT must be between 0% and 100%');
     const amountPaid = Number(form.amount_paid) || 0;
@@ -692,7 +725,7 @@ export default function ReceiptsPage() {
           </ResultsCard>
 
           <Dialog open={formOpen} onOpenChange={(o) => (o ? setFormOpen(true) : closeForm())}>
-            <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
                 <DialogTitle>{editId ? 'Edit custom receipt' : 'New custom receipt'}</DialogTitle>
               </DialogHeader>
@@ -822,50 +855,20 @@ export default function ReceiptsPage() {
                   ) : null}
                 </div>
 
-                <div className="space-y-2">
-                  <Label>What the payment was for</Label>
-                  {form.items.map((it, i) => (
-                    <div key={i} className="flex items-center gap-2">
-                      <Input
-                        aria-label={`Line ${i + 1} description`}
-                        placeholder="Description"
-                        value={it.description}
-                        onChange={(e) => setItem(i, { description: e.target.value })}
-                      />
-                      <Input
-                        aria-label={`Line ${i + 1} amount`}
-                        placeholder="0.00"
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        className="w-32 text-end"
-                        value={it.amount}
-                        onChange={(e) => setItem(i, { amount: e.target.value })}
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 shrink-0"
-                        title="Remove line"
-                        disabled={form.items.length === 1}
-                        onClick={() => setForm((f) => ({ ...f, items: f.items.filter((_, n) => n !== i) }))}
-                      >
-                        <X className="size-4" />
-                      </Button>
-                    </div>
-                  ))}
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setForm((f) => ({ ...f, items: [...f.items, { description: '', amount: '' }] }))}
-                    >
-                      <Plus className="size-3.5" />
-                      Add line
-                    </Button>
-                    <div className="space-y-1 pe-10 text-sm">
+                <div className="space-y-3">
+                  <LineItemsEditor
+                    title="What the payment was for"
+                    lines={form.items}
+                    onChange={(updater) => setForm((f) => ({ ...f, items: updater(f.items) }))}
+                    showSite={false}
+                    showStaff={false}
+                    siteOptions={[]}
+                    guardOptions={[]}
+                    money={(n) => formatInvoiceMoney(n, form.currency)}
+                    hint="Add the date, times, hours and rate as on an invoice, or just a description and an amount."
+                  />
+                  <div className="flex justify-end">
+                    <div className="space-y-1 text-sm">
                       <div className="flex items-center justify-end gap-2">
                         <Label htmlFor="rc-vat" className="text-muted-foreground">
                           VAT %

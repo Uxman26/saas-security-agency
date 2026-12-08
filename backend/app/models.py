@@ -1757,6 +1757,8 @@ class CustomReceipt(Base):
     currency = Column(String, nullable=False, default="GBP")
     # JSON list of {"description": str, "amount": float}.
     items_json = Column(Text, nullable=False, default="[]")
+    # VAT as a percentage (20 = 20%), charged on the sum of the lines.
+    tax_rate = Column(Float, nullable=True, default=0)
     notes = Column(Text)
     sent_at = Column(DateTime(timezone=True), nullable=True)
     created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)

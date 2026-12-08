@@ -529,8 +529,21 @@ def custom_receipt_items(r) -> list[dict]:
     ]
 
 
-def custom_receipt_total(r) -> float:
+def custom_receipt_subtotal(r) -> float:
     return round(sum(i["amount"] for i in custom_receipt_items(r)), 2)
+
+
+def custom_receipt_tax(r) -> float:
+    """VAT on the lines, rounded to the penny the way invoices round it."""
+    return round(custom_receipt_subtotal(r) * float(getattr(r, "tax_rate", 0) or 0) / 100, 2)
+
+
+def custom_receipt_total(r) -> float:
+    return round(custom_receipt_subtotal(r) + custom_receipt_tax(r), 2)
+
+
+def _rate_text(rate: float) -> str:
+    return f"{rate:g}%"
 
 
 def _custom_receipt_document(db: Session, r) -> _Document:
@@ -543,7 +556,13 @@ def _custom_receipt_document(db: Session, r) -> _Document:
     table = [["No.", "Description", "Amount"]] + [
         [str(n), i["description"] or "—", _money(i["amount"], code)] for n, i in enumerate(items, 1)
     ]
-    table.append(["", "Total", _money(total, code)])
+    rate = float(getattr(r, "tax_rate", 0) or 0)
+    if rate:
+        table.append(["", "Subtotal", _money(custom_receipt_subtotal(r), code)])
+        table.append(["", f"VAT ({_rate_text(rate)})", _money(custom_receipt_tax(r), code)])
+        table.append(["", "Total inc VAT", _money(total, code)])
+    else:
+        table.append(["", "Total", _money(total, code)])
     closing = (
         f"Thanks for your business. If you have any questions about this receipt, please contact {email}."
         if email and email != "—"

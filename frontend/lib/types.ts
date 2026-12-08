@@ -3210,13 +3210,22 @@ export interface CustomReceipt {
   payment_method: string | null;
   currency: string;
   items: CustomReceiptItem[];
+  /** Sum of the lines, before VAT. */
+  subtotal: number;
+  /** VAT as a percentage (20 = 20%). */
+  tax_rate: number;
+  tax_amount: number;
+  /** Total including VAT. */
   amount: number;
   notes: string | null;
   sent_at: string | null;
   created_at: string | null;
 }
 
-export type CustomReceiptInput = Omit<CustomReceipt, 'id' | 'reference' | 'receipt_number' | 'amount' | 'sent_at' | 'created_at'>;
+export type CustomReceiptInput = Omit<
+  CustomReceipt,
+  'id' | 'reference' | 'receipt_number' | 'subtotal' | 'tax_amount' | 'amount' | 'sent_at' | 'created_at'
+>;
 
 // --- Holidays (company-wide leave planner) -------------------------------------------
 

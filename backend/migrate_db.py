@@ -851,6 +851,33 @@ def _ensure_invoice_line_site_nullable():
         pass
 
 
+# Columns added to custom_receipts after the table first shipped (2026-12-05).
+_CUSTOM_RECEIPT_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("tax_rate", "DOUBLE PRECISION DEFAULT 0", "REAL DEFAULT 0"),
+)
+
+
+def _ensure_custom_receipt_columns():
+    """Postgres-safe: add any custom_receipts column the model has and the table lacks."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("custom_receipts"):
+            return
+        cols = {c["name"] for c in insp.get_columns("custom_receipts")}
+        pg = engine.dialect.name == "postgresql"
+        with engine.begin() as conn:
+            for name, pg_type, lite_type in _CUSTOM_RECEIPT_COLUMNS:
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE custom_receipts ADD COLUMN {name} {pg_type if pg else lite_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("custom_receipts column migration failed")
+
+
 def _sync_module_catalogue():
     """Bring app_modules, role grants and stored sidebars in line with MODULE_SEED.
 
@@ -906,6 +933,7 @@ def _run_migrations():
     _ensure_address_block_columns()
     _ensure_standard_address_columns()
     _ensure_company_workforce_size()
+    _ensure_custom_receipt_columns()
     path = get_db_path()
     if not path:
         # Non-SQLite: remaining migrations are SQLite-specific DDL. Currency ensure above

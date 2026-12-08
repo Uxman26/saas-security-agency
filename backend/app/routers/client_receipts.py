@@ -46,6 +46,7 @@ class CustomReceiptIn(BaseModel):
     payment_method: Optional[str] = Field(default=None, max_length=50)
     currency: str = Field(default="GBP", max_length=3)
     items: list[ReceiptItem] = Field(min_length=1, max_length=100)
+    tax_rate: float = Field(default=0, ge=0, le=100)
     notes: Optional[str] = Field(default=None, max_length=2000)
 
 
@@ -65,6 +66,9 @@ def _out(r: CustomReceipt) -> dict:
         "payment_method": r.payment_method,
         "currency": r.currency,
         "items": pd.custom_receipt_items(r),
+        "subtotal": pd.custom_receipt_subtotal(r),
+        "tax_rate": float(r.tax_rate or 0),
+        "tax_amount": pd.custom_receipt_tax(r),
         "amount": pd.custom_receipt_total(r),
         "notes": r.notes,
         "sent_at": r.sent_at.isoformat() if r.sent_at else None,
@@ -89,6 +93,7 @@ def _apply(db: Session, company_id: int, r: CustomReceipt, body: CustomReceiptIn
     r.payment_method = (body.payment_method or "").strip() or None
     r.currency = code
     r.items_json = json.dumps([{"description": i.description.strip(), "amount": round(i.amount, 2)} for i in body.items])
+    r.tax_rate = round(body.tax_rate or 0, 2)
     r.notes = (body.notes or "").strip() or None
 
 

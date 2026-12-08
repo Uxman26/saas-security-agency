@@ -46,6 +46,8 @@ type FormState = {
   payment_method: string;
   currency: string;
   items: ItemDraft[];
+  /** VAT percentage; '' or 0 means no VAT. */
+  tax_rate: string;
   notes: string;
 };
 
@@ -60,6 +62,7 @@ const emptyForm = (): FormState => ({
   payment_method: 'bank_transfer',
   currency: 'GBP',
   items: [{ description: '', amount: '' }],
+  tax_rate: '',
   notes: '',
 });
 
@@ -169,6 +172,7 @@ export default function ReceiptsPage() {
       payment_method: r.payment_method ?? '',
       currency: r.currency,
       items: r.items.map((i) => ({ description: i.description, amount: String(i.amount) })),
+      tax_rate: r.tax_rate ? String(r.tax_rate) : '',
       notes: r.notes ?? '',
     });
     setFormOpen(true);
@@ -193,7 +197,11 @@ export default function ReceiptsPage() {
   const setItem = (i: number, patch: Partial<ItemDraft>) =>
     setForm((f) => ({ ...f, items: f.items.map((it, n) => (n === i ? { ...it, ...patch } : it)) }));
 
-  const total = form.items.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+  // Same rounding as the server: lines to the penny, then VAT on the subtotal.
+  const subtotal = Math.round(form.items.reduce((sum, i) => sum + (Number(i.amount) || 0), 0) * 100) / 100;
+  const taxRate = Number(form.tax_rate) || 0;
+  const taxAmount = Math.round(subtotal * taxRate) / 100;
+  const total = Math.round((subtotal + taxAmount) * 100) / 100;
 
   const customSendRequest = (r: CustomReceipt): SendDocumentRequest => ({
     title: `Receipt ${r.reference}`,
@@ -227,6 +235,7 @@ export default function ReceiptsPage() {
     if (items.length === 0) return toast.error('Add at least one line');
     if (items.some((i) => !i.description)) return toast.error('Every line needs a description');
     if (items.some((i) => !Number.isFinite(i.amount) || i.amount < 0)) return toast.error('Every line needs an amount of 0 or more');
+    if (taxRate < 0 || taxRate > 100) return toast.error('VAT must be between 0% and 100%');
     const body: CustomReceiptInput = {
       client_id: form.client_id === NO_CLIENT ? null : Number(form.client_id),
       customer_name: form.customer_name.trim(),
@@ -236,6 +245,7 @@ export default function ReceiptsPage() {
       payment_method: form.payment_method || null,
       currency: form.currency,
       items,
+      tax_rate: taxRate,
       notes: form.notes.trim() || null,
     };
     setSaving(true);
@@ -512,7 +522,7 @@ export default function ReceiptsPage() {
                       </Button>
                     </div>
                   ))}
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
                     <Button
                       type="button"
                       variant="outline"
@@ -522,7 +532,47 @@ export default function ReceiptsPage() {
                       <Plus className="size-3.5" />
                       Add line
                     </Button>
-                    <div className="text-sm font-semibold pe-10">Total {formatInvoiceMoney(total, form.currency)}</div>
+                    <div className="space-y-1 pe-10 text-sm">
+                      <div className="flex items-center justify-end gap-2">
+                        <Label htmlFor="rc-vat" className="text-muted-foreground">
+                          VAT %
+                        </Label>
+                        <Input
+                          id="rc-vat"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.01"
+                          placeholder="0"
+                          className="h-8 w-20 text-end"
+                          value={form.tax_rate}
+                          onChange={(e) => setForm((f) => ({ ...f, tax_rate: e.target.value }))}
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-8 px-2 text-xs"
+                          title="Standard UK VAT rate"
+                          onClick={() => setForm((f) => ({ ...f, tax_rate: '20' }))}
+                        >
+                          20%
+                        </Button>
+                      </div>
+                      {taxRate ? (
+                        <>
+                          <div className="text-end text-muted-foreground">
+                            Subtotal <span className="tabular-nums text-foreground">{formatInvoiceMoney(subtotal, form.currency)}</span>
+                          </div>
+                          <div className="text-end text-muted-foreground">
+                            VAT ({taxRate}%) <span className="tabular-nums text-foreground">{formatInvoiceMoney(taxAmount, form.currency)}</span>
+                          </div>
+                        </>
+                      ) : null}
+                      <div className="text-end font-semibold">
+                        Total{taxRate ? ' inc VAT' : ''} {formatInvoiceMoney(total, form.currency)}
+                      </div>
+                    </div>
                   </div>
                 </div>
 

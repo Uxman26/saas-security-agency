@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { setLocale } from '@/actions/locale';
 import { LoginHeroPanel } from '@/components/auth/login-hero-panel';
 import { ThemeToggle } from '@/components/theme-toggle';
+import { cn } from '@/lib/utils';
 
 export const AUTH_ORANGE = '#F45100';
 
@@ -18,7 +19,7 @@ export const authLightFieldClass =
 
 /** Dropdown trigger matching authLightFieldClass (no leading icon). */
 export const authLightSelectClass =
-  'h-12 w-full rounded-xl border border-neutral-200 bg-white px-3 text-[15px] text-neutral-800 shadow-none data-[placeholder]:text-neutral-400 focus-visible:ring-2 focus-visible:ring-[#F45100]/25 focus-visible:border-[#F45100] dark:border-white/10 dark:bg-white/[0.04] dark:text-neutral-100 dark:hover:bg-white/[0.06] dark:data-[placeholder]:text-neutral-500';
+  'h-12 data-[size=default]:h-12 w-full rounded-xl border border-neutral-200 bg-white px-3 text-[15px] text-neutral-800 shadow-none data-[placeholder]:text-neutral-400 focus-visible:ring-2 focus-visible:ring-[#F45100]/25 focus-visible:border-[#F45100] dark:border-white/10 dark:bg-white/[0.04] dark:text-neutral-100 dark:hover:bg-white/[0.06] dark:data-[placeholder]:text-neutral-500';
 
 /** Secondary (social sign-in) button. */
 export const authLightSecondaryBtnClass =
@@ -76,12 +77,16 @@ function AuthLocale() {
 export function AuthLightShell({
   title,
   subtitle,
+  wide = false,
   children,
 }: {
   title: React.ReactNode;
   subtitle?: React.ReactNode;
+  /** Wider form column and card, for multi-column forms such as sign-up. */
+  wide?: boolean;
   children: React.ReactNode;
 }) {
+  const cardWidth = wide ? 'max-w-[640px]' : 'max-w-[440px]';
   return (
     <div className="relative min-h-svh overflow-hidden bg-[#F7F8FB] text-neutral-900 dark:bg-[#0B0E13] dark:text-neutral-100">
       <div
@@ -93,7 +98,14 @@ export function AuthLightShell({
         }}
       />
 
-      <div className="relative z-10 grid min-h-svh w-full lg:grid-cols-[minmax(0,1.2fr)_minmax(460px,0.8fr)]">
+      <div
+        className={cn(
+          'relative z-10 grid min-h-svh w-full',
+          wide
+            ? 'lg:grid-cols-[minmax(0,1fr)_minmax(620px,1fr)]'
+            : 'lg:grid-cols-[minmax(0,1.2fr)_minmax(460px,0.8fr)]'
+        )}
+      >
         <section className="relative hidden min-h-svh lg:block">
           <LoginHeroPanel />
         </section>
@@ -113,7 +125,7 @@ export function AuthLightShell({
             </div>
           </div>
           <div className="flex flex-1 flex-col items-center justify-center">
-            <div className="w-full max-w-[440px] rounded-[32px] border border-white bg-white px-7 py-8 shadow-[0_24px_60px_rgba(15,23,42,0.08)] sm:px-10 sm:py-10 dark:border-white/10 dark:bg-[#12161D] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
+            <div className={cn('w-full rounded-[32px]', cardWidth, ' border border-white bg-white px-7 py-8 shadow-[0_24px_60px_rgba(15,23,42,0.08)] sm:px-10 sm:py-10 dark:border-white/10 dark:bg-[#12161D] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)]')}>
               <div className="mb-6 flex justify-center">
                 <Image
                   src="/ControlOps-Logos/controlOps-horizontal-logo-card.png"
@@ -145,7 +157,7 @@ export function AuthLightShell({
               {children}
             </div>
 
-            <footer className="mt-6 flex w-full max-w-[440px] flex-wrap items-center justify-between gap-2 px-1 text-xs text-neutral-400 dark:text-neutral-500">
+            <footer className={cn('mt-6 flex w-full flex-wrap items-center justify-between gap-2 px-1 text-xs text-neutral-400 dark:text-neutral-500', cardWidth)}>
               <span>© {new Date().getFullYear()} ControlOps. All rights reserved.</span>
               <span className="flex items-center gap-2">
                 <Link href="/privacy" className="hover:text-neutral-600 dark:hover:text-neutral-300">

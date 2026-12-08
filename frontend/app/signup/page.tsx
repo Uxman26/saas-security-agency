@@ -28,7 +28,11 @@ import { toast } from '@/lib/toast';
 import { useTranslations } from 'next-intl';
 import { Building2, ChevronRight, Eye, EyeOff, Lock, Mail, User, Loader2 } from 'lucide-react';
 import { parseEmailVerificationRequired } from '@/lib/sidebar-modules';
-import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } from '@/lib/email-availability';
+import {
+  assertEmailAvailable,
+  DUPLICATE_EMAIL_MESSAGE,
+  isDuplicateEmailError,
+} from '@/lib/email-availability';
 import { INDUSTRY_VALUES, WORKFORCE_VALUES } from '@/lib/industry-options';
 import { cn } from '@/lib/utils';
 import { analytics } from '@/lib/analytics';
@@ -115,9 +119,14 @@ function SignupForm() {
         toast.error(dup);
         return;
       }
-      const res = await api.auth.signup({ ...data, subscription_tier, start_trial: wantsTrial, billing_cycle });
+      const res = await api.auth.signup({
+        ...data,
+        subscription_tier,
+        start_trial: wantsTrial,
+        billing_cycle,
+      });
       completedRef.current = true;
-      const trialDays = res.trial?.started ? res.trial.days ?? 0 : 0;
+      const trialDays = res.trial?.started ? (res.trial.days ?? 0) : 0;
       analytics.signUp({ tier: subscription_tier, trial: Boolean(trialDays) });
       if (trialDays) analytics.trialStarted(subscription_tier, trialDays);
       const ref = encodeURIComponent(res.receipt.ref_id);
@@ -131,7 +140,7 @@ function SignupForm() {
         router.push(
           res.email_verification_required
             ? `/verify-email?email=${email}&ref=${ref}${cycleQ}&sent=1`
-            : `/payment-pending?ref=${ref}${cycleQ}&checkout=1`
+            : `/payment-pending?ref=${ref}${cycleQ}&checkout=1`,
         );
       } else if (res.email_verification_required) {
         toast.success(t('accountCreatedVerify'));
@@ -171,123 +180,128 @@ function SignupForm() {
   return (
     <AuthLightShell
       title={t('signupTitle')}
-      subtitle={subscription_tier ? t('signupSubtitlePlan', { tier: subscription_tier }) : t('signupSubtitle')}
+      subtitle={
+        subscription_tier ? t('signupSubtitlePlan', { tier: subscription_tier }) : t('signupSubtitle')
+      }
+      wide
     >
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="full_name" className={authLightLabelClass}>
-            {t('fullName')}
-          </Label>
-          <div className="relative">
-            <User className={authLightIconClass} />
-            <Input
-              id="full_name"
-              autoComplete="name"
-              placeholder="John Smith"
-              className={authLightFieldClass}
-              {...register('full_name')}
-            />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="full_name" className={authLightLabelClass}>
+              {t('fullName')}
+            </Label>
+            <div className="relative">
+              <User className={authLightIconClass} />
+              <Input
+                id="full_name"
+                autoComplete="name"
+                placeholder="John Smith"
+                className={authLightFieldClass}
+                {...register('full_name')}
+              />
+            </div>
+            {errors.full_name && <p className={authLightErrorClass}>{errors.full_name.message as string}</p>}
           </div>
-          {errors.full_name && <p className={authLightErrorClass}>{errors.full_name.message as string}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="email" className={authLightLabelClass}>
-            {t('email')}
-          </Label>
-          <div className="relative">
-            <Mail className={authLightIconClass} />
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              placeholder="name@company.com"
-              className={authLightFieldClass}
-              {...register('email', {
-                onBlur: async (e) => {
-                  const dup = await assertEmailAvailable(e.target.value);
-                  if (dup) setError('email', { type: 'manual', message: dup });
-                },
-              })}
-            />
+          <div className="space-y-1.5">
+            <Label htmlFor="email" className={authLightLabelClass}>
+              {t('email')}
+            </Label>
+            <div className="relative">
+              <Mail className={authLightIconClass} />
+              <Input
+                id="email"
+                type="email"
+                autoComplete="email"
+                placeholder="name@company.com"
+                className={authLightFieldClass}
+                {...register('email', {
+                  onBlur: async (e) => {
+                    const dup = await assertEmailAvailable(e.target.value);
+                    if (dup) setError('email', { type: 'manual', message: dup });
+                  },
+                })}
+              />
+            </div>
+            {errors.email && <p className={authLightErrorClass}>{errors.email.message as string}</p>}
           </div>
-          {errors.email && <p className={authLightErrorClass}>{errors.email.message as string}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="password" className={authLightLabelClass}>
-            {t('password')}
-          </Label>
-          <div className="relative">
-            <Lock className={authLightIconClass} />
-            <Input
-              id="password"
-              type={showPassword ? 'text' : 'password'}
-              autoComplete="new-password"
-              placeholder="Create a password"
-              className={cn(authLightFieldClass, 'pr-11')}
-              {...register('password')}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
-              aria-label={showPassword ? t('hidePassword') : t('showPassword')}
-            >
-              {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            </button>
+          <div className="space-y-1.5">
+            <Label htmlFor="password" className={authLightLabelClass}>
+              {t('password')}
+            </Label>
+            <div className="relative">
+              <Lock className={authLightIconClass} />
+              <Input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="Create a password"
+                className={cn(authLightFieldClass, 'pr-11')}
+                {...register('password')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
+                aria-label={showPassword ? t('hidePassword') : t('showPassword')}
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+            {errors.password && <p className={authLightErrorClass}>{errors.password.message as string}</p>}
           </div>
-          {errors.password && <p className={authLightErrorClass}>{errors.password.message as string}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="company_name" className={authLightLabelClass}>
-            {t('companyName')}
-          </Label>
-          <div className="relative">
-            <Building2 className={authLightIconClass} />
-            <Input
-              id="company_name"
-              autoComplete="organization"
-              placeholder="Acme Services Ltd"
-              className={authLightFieldClass}
-              {...register('company_name')}
-            />
+          <div className="space-y-1.5">
+            <Label htmlFor="company_name" className={authLightLabelClass}>
+              {t('companyName')}
+            </Label>
+            <div className="relative">
+              <Building2 className={authLightIconClass} />
+              <Input
+                id="company_name"
+                autoComplete="organization"
+                placeholder="Acme Services Ltd"
+                className={authLightFieldClass}
+                {...register('company_name')}
+              />
+            </div>
+            {errors.company_name && (
+              <p className={authLightErrorClass}>{errors.company_name.message as string}</p>
+            )}
           </div>
-          {errors.company_name && (
-            <p className={authLightErrorClass}>{errors.company_name.message as string}</p>
-          )}
-        </div>
-        <div className="space-y-1.5">
-          <Label className={authLightLabelClass}>{t('industry')}</Label>
-          <Select onValueChange={(v) => setValue('industry', v, { shouldValidate: true })}>
-            <SelectTrigger className={authLightSelectClass}>
-              <SelectValue placeholder={t('selectIndustry')} />
-            </SelectTrigger>
-            <SelectContent>
-              {INDUSTRIES.map((v, i) => (
-                <SelectItem key={v} value={v}>
-                  {industryLabels[i] ?? v}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {errors.industry && <p className={authLightErrorClass}>{errors.industry.message as string}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label className={authLightLabelClass}>{t('workforceSize')}</Label>
-          <Select onValueChange={(v) => setValue('workforce_size', v, { shouldValidate: true })}>
-            <SelectTrigger className={authLightSelectClass}>
-              <SelectValue placeholder={t('selectSize')} />
-            </SelectTrigger>
-            <SelectContent>
-              {WORKFORCE.map((v, i) => (
-                <SelectItem key={v} value={v}>
-                  {workforceLabels[i] ?? v}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {errors.workforce_size && (
-            <p className={authLightErrorClass}>{errors.workforce_size.message as string}</p>
-          )}
+          <div className="space-y-1.5">
+            <Label className={authLightLabelClass}>{t('industry')}</Label>
+            <Select onValueChange={(v) => setValue('industry', v, { shouldValidate: true })}>
+              <SelectTrigger className={authLightSelectClass}>
+                <SelectValue placeholder={t('selectIndustry')} />
+              </SelectTrigger>
+              <SelectContent>
+                {INDUSTRIES.map((v, i) => (
+                  <SelectItem key={v} value={v}>
+                    {industryLabels[i] ?? v}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {errors.industry && <p className={authLightErrorClass}>{errors.industry.message as string}</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label className={authLightLabelClass}>{t('workforceSize')}</Label>
+            <Select onValueChange={(v) => setValue('workforce_size', v, { shouldValidate: true })}>
+              <SelectTrigger className={authLightSelectClass}>
+                <SelectValue placeholder={t('selectSize')} />
+              </SelectTrigger>
+              <SelectContent>
+                {WORKFORCE.map((v, i) => (
+                  <SelectItem key={v} value={v}>
+                    {workforceLabels[i] ?? v}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {errors.workforce_size && (
+              <p className={authLightErrorClass}>{errors.workforce_size.message as string}</p>
+            )}
+          </div>
         </div>
         <p className={cn('text-xs leading-relaxed', authLightMutedClass)}>
           {t('signupPrivacyPrefix')}{' '}

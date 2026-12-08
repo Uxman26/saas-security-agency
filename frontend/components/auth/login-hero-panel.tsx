@@ -59,7 +59,16 @@ export function LoginHeroPanel() {
             height={44}
             priority
             unoptimized
-            className="h-9 w-9 object-contain"
+            className="h-9 w-9 object-contain dark:hidden"
+          />
+          <Image
+            src="/ControlOps-Logos/controlOps-icon-dark.png"
+            alt=""
+            width={44}
+            height={44}
+            priority
+            unoptimized
+            className="hidden h-9 w-9 object-contain dark:block"
           />
           <span
             className="text-[17px] font-semibold tracking-tight"
@@ -69,7 +78,7 @@ export function LoginHeroPanel() {
           </span>
         </div>
 
-        <h2 className="mt-7 text-[40px] font-bold leading-[1.08] tracking-tight text-neutral-900 xl:text-[46px]">
+        <h2 className="mt-7 text-[40px] font-bold leading-[1.08] tracking-tight text-neutral-900 xl:text-[46px] dark:text-white">
           Smart Workforce
           <br />
           Management for
@@ -78,7 +87,7 @@ export function LoginHeroPanel() {
           <span style={{ color: ORANGE }}>.</span>
         </h2>
 
-        <p className="mt-5 max-w-[30rem] text-[17px] leading-relaxed text-neutral-600">
+        <p className="mt-5 max-w-[30rem] text-[17px] leading-relaxed text-neutral-600 dark:text-neutral-300">
           One platform to plan, manage, track, and optimise your workforce operations in real
           time.
         </p>
@@ -87,16 +96,16 @@ export function LoginHeroPanel() {
           {FEATURES.map(({ icon: Icon, title, body }) => (
             <li key={title} className="flex gap-3.5">
               <span
-                className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white shadow-[0_8px_20px_rgba(244,81,0,0.14)] ring-1 ring-[#F45100]/12"
+                className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white shadow-[0_8px_20px_rgba(244,81,0,0.14)] ring-1 ring-[#F45100]/12 dark:bg-white/[0.05] dark:shadow-none dark:ring-[#F45100]/25"
                 aria-hidden
               >
                 <Icon className="size-[22px]" strokeWidth={1.75} style={{ color: ORANGE }} />
               </span>
               <span className="min-w-0">
-                <span className="block text-[15px] font-semibold leading-snug text-neutral-900">
+                <span className="block text-[15px] font-semibold leading-snug text-neutral-900 dark:text-white">
                   {title}
                 </span>
-                <span className="mt-1 block text-[13.5px] leading-snug text-neutral-600">
+                <span className="mt-1 block text-[13.5px] leading-snug text-neutral-600 dark:text-neutral-400">
                   {body}
                 </span>
               </span>
@@ -142,7 +151,7 @@ function SecurityBackdrop() {
       </defs>
 
       <rect width="900" height="1200" fill="url(#lhp-grid)" />
-      <rect width="900" height="1200" fill="url(#lhp-wash)" />
+      <rect width="900" height="1200" fill="url(#lhp-wash)" className="dark:hidden" />
       <circle cx="760" cy="200" r="280" fill="url(#lhp-glow)" />
       <circle cx="120" cy="1020" r="260" fill="url(#lhp-glow)" />
 

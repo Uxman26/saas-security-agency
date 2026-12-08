@@ -3,28 +3,35 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import Image from 'next/image';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { homePathForRole } from '@/lib/nav-modules';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { loginSchema } from '@/lib/validation';
 import { useAuth } from '@/contexts/auth-context';
 import { toast } from '@/lib/toast';
 import { parsePaymentPending, parseEmailVerificationRequired, parseAccountLocked, parsePasswordResetRequired } from '@/lib/sidebar-modules';
 import { api } from '@/lib/api';
 import { GoogleIcon } from '@/components/auth/google-icon';
-import { setLocale } from '@/actions/locale';
-import { Building2, ChevronLeft, ChevronRight, Eye, EyeOff, Globe, Lock, Mail } from 'lucide-react';
+import { Building2, ChevronRight, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { LoginHeroPanel } from '@/components/auth/login-hero-panel';
+import {
+  AUTH_ORANGE,
+  AuthLightShell,
+  authLightErrorClass,
+  authLightFieldClass,
+  authLightIconClass,
+  authLightLabelClass,
+  authLightMutedClass,
+  authLightPrimaryStyle,
+  authLightSecondaryBtnClass,
+} from '@/components/auth/auth-light-shell';
 import { TurnstileWidget } from '@/components/auth/turnstile-widget';
 
-const ORANGE = '#F45100';
+const ORANGE = AUTH_ORANGE;
 
 function MicrosoftIcon({ className }: { className?: string }) {
   return (
@@ -42,37 +49,6 @@ function AppleIcon({ className }: { className?: string }) {
     <svg className={className} viewBox="0 0 24 24" aria-hidden fill="currentColor">
       <path d="M16.7 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3-1.7-1.3-.1-2.5.8-3.1.8-.7 0-1.7-.7-2.8-.7-1.4 0-2.8.9-3.5 2.2-1.5 2.6-.4 6.5 1.1 8.6.7 1 1.6 2.2 2.7 2.1 1.1 0 1.5-.7 2.8-.7s1.7.7 2.8.7c1.2 0 1.9-1 2.6-2 .8-1.2 1.1-2.3 1.1-2.4-.1 0-2.2-.8-2.2-3.4zM14.4 6.4c.6-.7 1-1.7.9-2.7-0.9.1-2 .6-2.6 1.3-.6.6-1.1 1.6-.9 2.5 1 .1 2-.5 2.6-1.1z" />
     </svg>
-  );
-}
-
-function LoginLocale() {
-  const locale = useLocale();
-  const router = useRouter();
-
-  return (
-    <div className="flex items-center text-neutral-500">
-      <Globe className="size-4 shrink-0" aria-hidden />
-      <Select
-        value={locale}
-        onValueChange={async (next) => {
-          if (next === locale) return;
-          await setLocale(next);
-          router.refresh();
-        }}
-      >
-        <SelectTrigger
-          size="sm"
-          aria-label="Language"
-          className="h-8 border-0 bg-transparent px-1.5 text-[13px] font-medium text-neutral-600 shadow-none hover:bg-transparent dark:bg-transparent dark:hover:bg-transparent"
-        >
-          {locale === 'ar' ? 'العربية' : 'English'}
-        </SelectTrigger>
-        <SelectContent align="end" className="min-w-[9rem]">
-          <SelectItem value="en">English</SelectItem>
-          <SelectItem value="ar">العربية</SelectItem>
-        </SelectContent>
-      </Select>
-    </div>
   );
 }
 
@@ -255,293 +231,228 @@ function LoginForm() {
     window.location.href = api.auth.oauthStartUrl(provider, !!rememberMe, cid);
   };
 
-  const fieldClass =
-    'h-12 rounded-xl border border-neutral-200 bg-white pl-10 pr-3 text-[15px] text-neutral-800 placeholder:text-neutral-400 shadow-none focus-visible:ring-2 focus-visible:ring-[#F45100]/25 focus-visible:border-[#F45100]';
-
   return (
-    <div className="relative min-h-svh overflow-hidden bg-[#F7F8FB] text-neutral-900 scheme-light">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 48% 52% at 4% -4%, rgba(255,140,50,0.34), transparent 58%), radial-gradient(ellipse 32% 36% at 96% 108%, rgba(255,176,110,0.14), transparent 52%)',
-        }}
-      />
-
-      <div className="relative z-10 grid min-h-svh w-full lg:grid-cols-[minmax(0,1.2fr)_minmax(460px,0.8fr)]">
-        <section className="relative hidden min-h-svh lg:block">
-          <LoginHeroPanel />
-        </section>
-
-        <section className="relative flex min-h-svh flex-col px-4 pb-8 sm:px-8 lg:px-8 lg:pr-14">
-          <div className="flex items-center justify-between pt-4 lg:pt-5">
-            <Link
-              href="/"
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[13px] font-medium text-neutral-600 transition-colors hover:text-neutral-900"
-            >
-              <ChevronLeft className="size-4" aria-hidden />
-              Back to home
-            </Link>
-            <LoginLocale />
+    <AuthLightShell
+      title={mfaToken ? t('mfaTitle') : 'Welcome back'}
+      subtitle={mfaToken ? t('mfaSubtitle') : 'Sign in to manage your workforce'}
+    >
+      {mfaToken ? (
+        <form onSubmit={onMfaSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="mfa_code" className={authLightLabelClass}>
+              {t('mfaCode')}
+            </Label>
+            <Input
+              id="mfa_code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={8}
+              placeholder="000000"
+              className={cn(authLightFieldClass, 'pl-3 text-center text-lg tracking-[0.3em]')}
+              value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+              autoFocus
+            />
           </div>
-          <div className="flex flex-1 flex-col items-center justify-center">
-          <div className="w-full max-w-[440px] rounded-[32px] border border-white bg-white px-7 py-8 shadow-[0_24px_60px_rgba(15,23,42,0.08)] sm:px-10 sm:py-10">
-            <div className="mb-6 flex justify-center">
-              <Image
-                src="/ControlOps-Logos/controlOps-horizontal-logo-card.png"
-                alt="Control Operations — Command with Clarity"
-                width={320}
-                height={86}
-                priority
-                unoptimized
-                className="h-[82px] w-auto object-contain"
-              />
+          <Button
+            type="submit"
+            disabled={loading || mfaCode.length < 6}
+            className="h-12 w-full rounded-xl text-white hover:opacity-95"
+            style={{ background: ORANGE }}
+          >
+            {loading ? t('verifyingMfa') : t('verifyMfa')}
+          </Button>
+          <button
+            type="button"
+            className="w-full text-center text-sm font-medium"
+            style={{ color: ORANGE }}
+            onClick={() => {
+              setMfaToken(null);
+              setMfaCode('');
+            }}
+          >
+            {t('mfaBack')}
+          </button>
+        </form>
+      ) : (
+        <>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSubmit(onSubmit)(e);
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="company_id" className={authLightLabelClass}>
+                {t('companyId')}
+              </Label>
+              <div className="relative">
+                <Building2 className={authLightIconClass} />
+                <Input
+                  id="company_id"
+                  autoComplete="organization"
+                  placeholder="CO7K2M9QP4"
+                  className={cn(authLightFieldClass, 'uppercase tracking-wide')}
+                  {...register('company_id')}
+                />
+              </div>
+              {errors.company_id && (
+                <p className={authLightErrorClass}>{errors.company_id.message as string}</p>
+              )}
             </div>
 
-            <div className="mb-7 text-center">
-              <h1 className="text-[32px] font-bold leading-tight tracking-tight text-neutral-900">
-                {mfaToken ? t('mfaTitle') : 'Welcome back'}
-              </h1>
-              <p className="mt-1.5 text-[15px] text-neutral-500">
-                {mfaToken ? t('mfaSubtitle') : 'Sign in to manage your workforce'}
-              </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="email" className={authLightLabelClass}>
+                Email or mobile number
+              </Label>
+              <div className="relative">
+                <Mail className={authLightIconClass} />
+                <Input
+                  id="email"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="you@example.com or 07700 900123"
+                  className={authLightFieldClass}
+                  {...register('email')}
+                />
+              </div>
+              {errors.email && (
+                <p className={authLightErrorClass}>{errors.email.message as string}</p>
+              )}
             </div>
 
-            {mfaToken ? (
-              <form onSubmit={onMfaSubmit} className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="mfa_code" className="text-sm font-medium text-neutral-700">
-                    {t('mfaCode')}
-                  </Label>
-                  <Input
-                    id="mfa_code"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={8}
-                    placeholder="000000"
-                    className={cn(fieldClass, 'pl-3 text-center text-lg tracking-[0.3em]')}
-                    value={mfaCode}
-                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
-                    autoFocus
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  disabled={loading || mfaCode.length < 6}
-                  className="h-12 w-full rounded-xl text-white hover:opacity-95"
-                  style={{ background: ORANGE }}
-                >
-                  {loading ? t('verifyingMfa') : t('verifyMfa')}
-                </Button>
+            <div className="space-y-1.5">
+              <Label htmlFor="password" className={authLightLabelClass}>
+                {t('password')}
+              </Label>
+              <div className="relative">
+                <Lock className={authLightIconClass} />
+                <Input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  className={cn(authLightFieldClass, 'pr-11')}
+                  {...register('password')}
+                />
                 <button
                   type="button"
-                  className="w-full text-center text-sm font-medium"
-                  style={{ color: ORANGE }}
-                  onClick={() => {
-                    setMfaToken(null);
-                    setMfaCode('');
-                  }}
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
+                  aria-label={showPassword ? t('hidePassword') : t('showPassword')}
                 >
-                  {t('mfaBack')}
+                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
                 </button>
-              </form>
-            ) : (
-              <>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleSubmit(onSubmit)(e);
-                  }}
-                  className="space-y-4"
-                >
-                  <div className="space-y-1.5">
-                    <Label htmlFor="company_id" className="text-sm font-medium text-neutral-700">
-                      {t('companyId')}
-                    </Label>
-                    <div className="relative">
-                      <Building2 className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
-                      <Input
-                        id="company_id"
-                        autoComplete="organization"
-                        placeholder="CO7K2M9QP4"
-                        className={cn(fieldClass, 'uppercase tracking-wide')}
-                        {...register('company_id')}
-                      />
-                    </div>
-                    {errors.company_id && (
-                      <p className="text-xs text-red-600">{errors.company_id.message as string}</p>
-                    )}
-                  </div>
+              </div>
+              {errors.password && (
+                <p className={authLightErrorClass}>{errors.password.message as string}</p>
+              )}
+            </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="email" className="text-sm font-medium text-neutral-700">
-                      Email or mobile number
-                    </Label>
-                    <div className="relative">
-                      <Mail className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
-                      <Input
-                        id="email"
-                        type="text"
-                        inputMode="email"
-                        autoComplete="username"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        placeholder="you@example.com or 07700 900123"
-                        className={fieldClass}
-                        {...register('email')}
-                      />
-                    </div>
-                    {errors.email && (
-                      <p className="text-xs text-red-600">{errors.email.message as string}</p>
-                    )}
-                  </div>
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <label className="flex cursor-pointer items-center gap-2 text-neutral-600 dark:text-neutral-300">
+                <input
+                  type="checkbox"
+                  className="size-4 rounded border-neutral-300 dark:border-white/20"
+                  style={{ accentColor: ORANGE }}
+                  {...register('remember_me')}
+                />
+                <span>{t('rememberMe')}</span>
+              </label>
+              <Link href="/forgot-password" className="font-medium" style={{ color: ORANGE }}>
+                {t('forgotPassword')}
+              </Link>
+            </div>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="password" className="text-sm font-medium text-neutral-700">
-                      {t('password')}
-                    </Label>
-                    <div className="relative">
-                      <Lock className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
-                      <Input
-                        id="password"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="current-password"
-                        placeholder="••••••••"
-                        className={cn(fieldClass, 'pr-11')}
-                        {...register('password')}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
-                        aria-label={showPassword ? t('hidePassword') : t('showPassword')}
-                      >
-                        {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                      </button>
-                    </div>
-                    {errors.password && (
-                      <p className="text-xs text-red-600">{errors.password.message as string}</p>
-                    )}
-                  </div>
+            {lockoutSeconds > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+                <p className="font-medium">Account temporarily locked</p>
+                <p className="mt-0.5 text-amber-800/90 dark:text-amber-200/80">
+                  Too many failed sign-in attempts. Try again in{' '}
+                  <span className="font-semibold tabular-nums">{formatLockout(lockoutSeconds)}</span>.
+                </p>
+              </div>
+            )}
 
-                  <div className="flex items-center justify-between gap-3 text-sm">
-                    <label className="flex cursor-pointer items-center gap-2 text-neutral-600">
-                      <input
-                        type="checkbox"
-                        className="size-4 rounded border-neutral-300"
-                        style={{ accentColor: ORANGE }}
-                        {...register('remember_me')}
-                      />
-                      <span>{t('rememberMe')}</span>
-                    </label>
-                    <Link href="/forgot-password" className="font-medium" style={{ color: ORANGE }}>
-                      {t('forgotPassword')}
-                    </Link>
-                  </div>
-
-                  {lockoutSeconds > 0 && (
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
-                      <p className="font-medium">Account temporarily locked</p>
-                      <p className="mt-0.5 text-amber-800/90">
-                        Too many failed sign-in attempts. Try again in{' '}
-                        <span className="font-semibold tabular-nums">{formatLockout(lockoutSeconds)}</span>.
-                      </p>
-                    </div>
-                  )}
-
-                  {passwordResetRequired && (
-                    <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900">
-                      <p className="font-medium">Password reset required</p>
-                      <p className="mt-0.5">
-                        Your account is locked until you reset your password.{' '}
-                        <Link href="/forgot-password" className="font-semibold underline">
-                          Reset password
-                        </Link>
-                      </p>
-                    </div>
-                  )}
-
-                  <TurnstileWidget action="login" />
-
-                  <Button
-                    type="submit"
-                    disabled={signInDisabled}
-                    className="relative h-12 w-full rounded-xl text-[15px] font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                    style={{ background: `linear-gradient(180deg, #FF6A1F 0%, ${ORANGE} 100%)` }}
-                  >
-                    <span>
-                      {loading
-                        ? t('signingIn')
-                        : lockoutSeconds > 0
-                          ? `Locked (${formatLockout(lockoutSeconds)})`
-                          : passwordResetRequired
-                            ? 'Reset required'
-                            : 'Sign In'}
-                    </span>
-                    {!loading && lockoutSeconds <= 0 && !passwordResetRequired && (
-                      <ChevronRight className="absolute right-4 size-5" />
-                    )}
-                  </Button>
-                </form>
-
-                {socialButtons.length > 0 && (
-                <>
-                <div className="my-5 flex items-center gap-3">
-                  <span className="h-px flex-1 bg-neutral-200" />
-                  <span className="text-xs text-neutral-400">or</span>
-                  <span className="h-px flex-1 bg-neutral-200" />
-                </div>
-
-                <div className="space-y-2.5">
-                  {socialButtons.map(({ id, label, Icon }) => (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => startOAuth(id)}
-                      disabled={loading}
-                      className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-neutral-800 transition-colors hover:bg-neutral-50"
-                    >
-                      <Icon className="size-5 shrink-0" />
-                      <span>{label}</span>
-                    </button>
-                  ))}
-                </div>
-                </>
-                )}
-
-                <p className="mt-5 text-center text-sm text-neutral-500">
-                  {tc('dontHaveAccount')}{' '}
-                  <Link href="/pricing" className="font-semibold" style={{ color: ORANGE }}>
-                    {tc('signUp')}
+            {passwordResetRequired && (
+              <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
+                <p className="font-medium">Password reset required</p>
+                <p className="mt-0.5">
+                  Your account is locked until you reset your password.{' '}
+                  <Link href="/forgot-password" className="font-semibold underline">
+                    Reset password
                   </Link>
                 </p>
-              </>
+              </div>
             )}
+
+            <TurnstileWidget action="login" />
+
+            <Button
+              type="submit"
+              disabled={signInDisabled}
+              className="relative h-12 w-full rounded-xl text-[15px] font-semibold text-white hover:opacity-95 disabled:opacity-60"
+              style={authLightPrimaryStyle}
+            >
+              <span>
+                {loading
+                  ? t('signingIn')
+                  : lockoutSeconds > 0
+                    ? `Locked (${formatLockout(lockoutSeconds)})`
+                    : passwordResetRequired
+                      ? 'Reset required'
+                      : 'Sign In'}
+              </span>
+              {!loading && lockoutSeconds <= 0 && !passwordResetRequired && (
+                <ChevronRight className="absolute right-4 size-5" />
+              )}
+            </Button>
+          </form>
+
+          {socialButtons.length > 0 && (
+          <>
+          <div className="my-5 flex items-center gap-3">
+            <span className="h-px flex-1 bg-neutral-200 dark:bg-white/10" />
+            <span className="text-xs text-neutral-400 dark:text-neutral-500">or</span>
+            <span className="h-px flex-1 bg-neutral-200 dark:bg-white/10" />
           </div>
 
-          <footer className="mt-6 flex w-full max-w-[440px] flex-wrap items-center justify-between gap-2 px-1 text-xs text-neutral-400">
-            <span>© {new Date().getFullYear()} ControlOps. All rights reserved.</span>
-            <span className="flex items-center gap-2">
-              <Link href="/privacy" className="hover:text-neutral-600">
-                Privacy Policy
-              </Link>
-              <span aria-hidden>|</span>
-              <Link href="/help" className="hover:text-neutral-600">
-                Support
-              </Link>
-            </span>
-          </footer>
+          <div className="space-y-2.5">
+            {socialButtons.map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => startOAuth(id)}
+                disabled={loading}
+                className={authLightSecondaryBtnClass}
+              >
+                <Icon className="size-5 shrink-0" />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
-        </section>
-      </div>
-    </div>
+          </>
+          )}
+
+          <p className={cn('mt-5 text-center text-sm', authLightMutedClass)}>
+            {tc('dontHaveAccount')}{' '}
+            <Link href="/pricing" className="font-semibold" style={{ color: ORANGE }}>
+              {tc('signUp')}
+            </Link>
+          </p>
+        </>
+      )}
+    </AuthLightShell>
   );
 }
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={<div className="min-h-svh bg-[#F7F8FB]" />}>
+    <Suspense fallback={<div className="min-h-svh bg-[#F7F8FB] dark:bg-[#0B0E13]" />}>
       <LoginForm />
     </Suspense>
   );

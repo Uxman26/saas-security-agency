@@ -16,7 +16,10 @@ import {
   authLightFieldClass,
   authLightIconClass,
   authLightLabelClass,
+  authLightMutedClass,
   authLightPrimaryStyle,
+  authLightSecondaryBtnClass,
+  authLightSelectClass,
 } from '@/components/auth/auth-light-shell';
 import { GoogleIcon } from '@/components/auth/google-icon';
 import { signupSchema } from '@/lib/validation';
@@ -163,8 +166,6 @@ function SignupForm() {
     return <SignupLoading message={t('signupLoadingPlan')} />;
   }
 
-  const selectClass =
-    'h-12 w-full rounded-xl border border-neutral-200 bg-white px-3 text-[15px] text-neutral-800 shadow-none data-[placeholder]:text-neutral-400 focus-visible:ring-2 focus-visible:ring-[#F45100]/25 focus-visible:border-[#F45100]';
   const linkStyle = { color: AUTH_ORANGE };
 
   return (
@@ -228,7 +229,7 @@ function SignupForm() {
             <button
               type="button"
               onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700"
+              className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
               aria-label={showPassword ? t('hidePassword') : t('showPassword')}
             >
               {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -257,7 +258,7 @@ function SignupForm() {
         <div className="space-y-1.5">
           <Label className={authLightLabelClass}>{t('industry')}</Label>
           <Select onValueChange={(v) => setValue('industry', v, { shouldValidate: true })}>
-            <SelectTrigger className={selectClass}>
+            <SelectTrigger className={authLightSelectClass}>
               <SelectValue placeholder={t('selectIndustry')} />
             </SelectTrigger>
             <SelectContent>
@@ -273,7 +274,7 @@ function SignupForm() {
         <div className="space-y-1.5">
           <Label className={authLightLabelClass}>{t('workforceSize')}</Label>
           <Select onValueChange={(v) => setValue('workforce_size', v, { shouldValidate: true })}>
-            <SelectTrigger className={selectClass}>
+            <SelectTrigger className={authLightSelectClass}>
               <SelectValue placeholder={t('selectSize')} />
             </SelectTrigger>
             <SelectContent>
@@ -288,7 +289,7 @@ function SignupForm() {
             <p className={authLightErrorClass}>{errors.workforce_size.message as string}</p>
           )}
         </div>
-        <p className="text-xs leading-relaxed text-neutral-500">
+        <p className={cn('text-xs leading-relaxed', authLightMutedClass)}>
           {t('signupPrivacyPrefix')}{' '}
           <Link href="/terms" className="font-medium" style={linkStyle}>
             {t('signupPrivacyTerms')}
@@ -314,15 +315,15 @@ function SignupForm() {
       {googleEnabled && (
         <>
           <div className="my-5 flex items-center gap-3">
-            <span className="h-px flex-1 bg-neutral-200" />
-            <span className="text-xs text-neutral-400">{t('orDivider')}</span>
-            <span className="h-px flex-1 bg-neutral-200" />
+            <span className="h-px flex-1 bg-neutral-200 dark:bg-white/10" />
+            <span className="text-xs text-neutral-400 dark:text-neutral-500">{t('orDivider')}</span>
+            <span className="h-px flex-1 bg-neutral-200 dark:bg-white/10" />
           </div>
           <button
             type="button"
             onClick={startGoogleSignup}
             disabled={loading}
-            className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-neutral-200 bg-white text-sm font-medium text-neutral-800 transition-colors hover:bg-neutral-50"
+            className={authLightSecondaryBtnClass}
           >
             <GoogleIcon className="size-5 shrink-0" />
             <span>{t('continueWithGoogle')}</span>
@@ -330,7 +331,7 @@ function SignupForm() {
         </>
       )}
 
-      <p className="mt-5 text-center text-sm text-neutral-500">
+      <p className={cn('mt-5 text-center text-sm', authLightMutedClass)}>
         {tc('alreadyHaveAccount')}{' '}
         <Link href="/login" className="font-semibold" style={linkStyle}>
           {tc('signIn')}
@@ -347,10 +348,10 @@ function SignupForm() {
 function SignupLoading({ message }: { message: string }) {
   const tc = useTranslations('common');
   return (
-    <div className="flex min-h-svh flex-col items-center justify-center gap-4 bg-[#F7F8FB] px-4 text-neutral-900 scheme-light">
+    <div className="flex min-h-svh flex-col items-center justify-center gap-4 bg-[#F7F8FB] px-4 text-neutral-900 dark:bg-[#0B0E13] dark:text-neutral-100">
       <Loader2 className="size-8 animate-spin" style={{ color: AUTH_ORANGE }} />
-      <p className="text-neutral-600">{message}</p>
-      <p className="text-sm text-neutral-500">
+      <p className="text-neutral-600 dark:text-neutral-300">{message}</p>
+      <p className={cn('text-sm', authLightMutedClass)}>
         <Link href="/pricing" className="font-medium" style={{ color: AUTH_ORANGE }}>
           {tc('viewPlans')}
         </Link>

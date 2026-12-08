@@ -8,6 +8,7 @@ export const MODULE_MESSAGE_KEYS: Record<string, string> = {
   sub_contractors: 'subContractors',
   attendance: 'attendance',
   absence: 'absence',
+  holidays: 'holidays',
   staff_requests: 'staffRequests',
   documents: 'documents',
   rota: 'rota',

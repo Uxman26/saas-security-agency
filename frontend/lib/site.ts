@@ -84,6 +84,7 @@ export const PRIVATE_ROOTS = [
   'leads',
   'attendance',
   'absence',
+  'holidays',
   'client-portal',
   'my-portal',
   'signup',

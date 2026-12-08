@@ -43,6 +43,7 @@ const KINDS: { key: AbsenceKind; label: string }[] = [
   { key: 'sickness', label: 'Sickness' },
   { key: 'lateness', label: 'Lateness' },
   { key: 'other', label: 'Other' },
+  { key: 'toil', label: 'TOIL taken' },
 ];
 const KIND_LABEL: Record<string, string> = Object.fromEntries(KINDS.map((k) => [k.key, k.label]));
 
@@ -51,6 +52,7 @@ const KIND_TONE: Record<AbsenceKind, BadgeTone> = {
   sickness: 'warning',
   lateness: 'danger',
   other: 'neutral',
+  toil: 'info',
 };
 
 const STATUS_TONE: Record<AbsenceStatus, BadgeTone> = {

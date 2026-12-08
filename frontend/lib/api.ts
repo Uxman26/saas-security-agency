@@ -1661,6 +1661,33 @@ export const api = {
       request<AbsenceRecord>(`/absence/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     delete: (id: number): Promise<void> => request<void>(`/absence/${id}`, { method: 'DELETE' }),
   },
+  holidays: {
+    overview: (on?: string): Promise<import('./types').HolidayOverview> =>
+      request(`/holidays/overview${on ? `?on=${on}` : ''}`),
+    calendar: (start_date: string, end_date: string): Promise<import('./types').HolidayCalendar> =>
+      request(`/holidays/calendar?start_date=${start_date}&end_date=${end_date}`),
+    settings: (): Promise<{ accrual_enabled: boolean }> => request('/holidays/settings'),
+    saveSettings: (data: { accrual_enabled: boolean }): Promise<{ accrual_enabled: boolean }> =>
+      request('/holidays/settings', { method: 'PUT', body: JSON.stringify(data) }),
+    check: (guard_id: number, start_date: string, end_date?: string): Promise<import('./types').LeaveConflict[]> =>
+      request(`/holidays/check?guard_id=${guard_id}&start_date=${start_date}${end_date ? `&end_date=${end_date}` : ''}`),
+    /** Rejects with 409 (detail.conflicts) when an embargo is broken and override is not set. */
+    book: (data: import('./types').HolidayBookInput): Promise<{ id: number; warnings: import('./types').LeaveConflict[] }> =>
+      request('/holidays/book', { method: 'POST', body: JSON.stringify(data) }),
+    decide: (id: number, status: 'approved' | 'declined', override = false): Promise<{ id: number; status: string }> =>
+      request(`/holidays/requests/${id}/decision`, { method: 'POST', body: JSON.stringify({ status, override }) }),
+    embargoes: (): Promise<import('./types').LeaveEmbargo[]> => request('/holidays/embargoes'),
+    createEmbargo: (data: import('./types').LeaveEmbargoInput): Promise<import('./types').LeaveEmbargo> =>
+      request('/holidays/embargoes', { method: 'POST', body: JSON.stringify(data) }),
+    updateEmbargo: (id: number, data: import('./types').LeaveEmbargoInput): Promise<import('./types').LeaveEmbargo> =>
+      request(`/holidays/embargoes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteEmbargo: (id: number): Promise<void> => request<void>(`/holidays/embargoes/${id}`, { method: 'DELETE' }),
+    toil: (guard_id?: number): Promise<import('./types').ToilEntry[]> =>
+      request(`/holidays/toil${guard_id ? `?guard_id=${guard_id}` : ''}`),
+    addToil: (data: { guard_id: number; hours: number; earned_on?: string; reason?: string }): Promise<import('./types').ToilEntry> =>
+      request('/holidays/toil', { method: 'POST', body: JSON.stringify(data) }),
+    deleteToil: (id: number): Promise<void> => request<void>(`/holidays/toil/${id}`, { method: 'DELETE' }),
+  },
   expenses: {
     meta: (): Promise<ExpenseMeta> => request<ExpenseMeta>('/expenses/meta'),
     remittancePdf: (id: number): Promise<Blob> => requestBlob(`/expenses/${id}/remittance/pdf`),

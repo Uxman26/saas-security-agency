@@ -63,12 +63,17 @@ def _hours_from(guard: Guard, start: date, end: date, hours: Optional[float]) ->
     """
     if hours is not None:
         return max(0.0, float(hours))
+    days = (end - start).days + 1
+    return max(0.0, hours_per_day(guard) * max(1, days))
+
+
+def hours_per_day(guard: Guard) -> float:
+    """The employee's average working day in hours: what one day of leave costs them."""
     per_day = float(guard.average_day_hrs or 0) + float(guard.average_day_mins or 0) / 60.0
     if per_day <= 0:
         weekly = float(guard.weekly_contracted_hours or 0)
         per_day = weekly / 5.0 if weekly > 0 else 8.0
-    days = (end - start).days + 1
-    return max(0.0, per_day * max(1, days))
+    return per_day
 
 
 def leave_year_bounds(guard: Guard, on: Optional[date] = None) -> tuple[date, date]:

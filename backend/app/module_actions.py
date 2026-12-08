@@ -77,6 +77,7 @@ MODULE_ACTIONS: dict[str, tuple[ActionDef, ...]] = {
         ActionDef("approve", "Approve or decline", "edit"),
         ActionDef("export", "Export", "view"),
     ),
+    "holidays": CRUD,
     "documents": (VIEW, CREATE, DELETE)
     + ARCHIVING
     + (

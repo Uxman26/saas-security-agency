@@ -17,9 +17,11 @@ import {
   FilePlus,
   FileText,
   FolderOpen,
+  CalendarOff,
   Gift,
   LayoutDashboard,
   type LucideIcon,
+  Plane,
   Mail,
   MapPin,
   MapPinned,
@@ -47,6 +49,8 @@ import { isAdminNavActive } from '@/lib/admin-nav';
 import { storageGet, storageSet } from '@/lib/safe-storage';
 
 const ICON_MAP: Record<string, LucideIcon> = {
+  CalendarOff,
+  Plane,
   LayoutDashboard,
   Users,
   FolderOpen,

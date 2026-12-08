@@ -25,14 +25,15 @@ import { toast } from '@/lib/toast';
 import type { AbsenceKind, AbsenceRecord, AbsenceSummary } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-const KINDS: { key: AbsenceKind; label: string; add: string; dot: string }[] = [
+// TOIL is booked from Holidays and has no card here.
+const KINDS: { key: Exclude<AbsenceKind, 'toil'>; label: string; add: string; dot: string }[] = [
   { key: 'annual_leave', label: 'Annual leave', add: 'Add annual leave', dot: 'bg-sky-500' },
   { key: 'sickness', label: 'Sickness', add: 'Add sickness', dot: 'bg-amber-500' },
   { key: 'lateness', label: 'Lateness', add: 'Add lateness', dot: 'bg-red-500' },
   { key: 'other', label: 'Other', add: 'Add other', dot: 'bg-emerald-500' },
 ];
 
-const KIND_LABEL: Record<string, string> = Object.fromEntries(KINDS.map((k) => [k.key, k.label]));
+const KIND_LABEL: Record<string, string> = { ...Object.fromEntries(KINDS.map((k) => [k.key, k.label])), toil: 'TOIL taken' };
 
 type HistoryView = 'list' | 'month' | 'year';
 

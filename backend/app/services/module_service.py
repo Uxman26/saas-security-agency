@@ -45,6 +45,8 @@ MODULE_SEED: tuple[tuple[str, str, str, str, int, str], ...] = (
     # Absence lives beside Attendance: attendance is who turned up, absence is who did
     # not and why. Booked from the employee profile, listed on its own screen.
     ("absence", "Absence", "CalendarOff", "/absence", 14, "sectionHr"),
+    # Holidays is the company-wide leave planner: allowances, embargoes, accrual, TOIL.
+    ("holidays", "Holidays", "Plane", "/holidays", 15, "sectionHr"),
     ("staff_requests", "Staff requests", "ClipboardList", "/requests", 16, "sectionHr"),
     ("documents", "Documents & Forms", "FolderOpen", "/documents", 17, "sectionHr"),
     # Scheduling — planning who works when.
@@ -690,7 +692,13 @@ def backfill_role_module_permissions(db: Session) -> None:
         else:
             coarse = matrix_from_permissions_json(role.permissions_json)
             full = expand_coarse_matrix_to_app_modules(coarse, modules)
-            full.update(stored_cells_for_keys(db, role.id, preserve_keys))
+            preserved = stored_cells_for_keys(db, role.id, preserve_keys)
+            full.update(preserved)
+            # Holidays shipped after Absence and shows the same leave: a role gets
+            # Absence's access the first time, then keeps whatever is saved for it.
+            if "holidays" in preserve_keys and "holidays" not in preserved and "absence" in full:
+                absence_cell = full["absence"]
+                full["holidays"] = {a: bool(absence_cell.get(a)) for a in ("view", "create", "edit", "delete")}
             saved = stored_action_cells(db, role.id)
             for key, cell in saved.items():
                 if key in full:

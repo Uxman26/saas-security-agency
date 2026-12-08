@@ -964,7 +964,8 @@ class TeamMember(Base):
 
 # The four things the Absence tab records. Lateness is logged in minutes against a single
 # day; the rest span a date range.
-ABSENCE_KINDS = ("annual_leave", "sickness", "lateness", "other")
+# "toil" is time off in lieu being *taken*; the hours earned live in toil_entries.
+ABSENCE_KINDS = ("annual_leave", "sickness", "lateness", "other", "toil")
 ABSENCE_STATUSES = ("pending", "approved", "declined")
 
 
@@ -996,6 +997,51 @@ class AbsenceRecord(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     guard = relationship("Guard", back_populates="absences")
     created_by = relationship("User", foreign_keys=[created_by_user_id])
+
+
+class LeaveEmbargo(Base):
+    """A stretch of dates when holiday is restricted, e.g. Christmas or a big event.
+
+    ``max_off`` is how many staff may be off on any one day inside it; None means no
+    leave at all. Booking through the Holidays page checks against these.
+    """
+
+    __tablename__ = "leave_embargoes"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    start_date = Column(Date, nullable=False, index=True)
+    end_date = Column(Date, nullable=False, index=True)
+    max_off = Column(Integer, nullable=True)
+    notes = Column(Text)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LeaveSettings(Base):
+    """Company-wide holiday rules. A separate table so no ALTER is needed on companies."""
+
+    __tablename__ = "leave_settings"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, unique=True, index=True)
+    #: Allowance builds up through the leave year instead of being available on day one.
+    accrual_enabled = Column(Boolean, default=False, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ToilEntry(Base):
+    """Hours of time off in lieu earned, e.g. for overtime. Taken TOIL is an absence of kind "toil"."""
+
+    __tablename__ = "toil_entries"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    guard_id = Column(Integer, ForeignKey("guards.id"), nullable=False, index=True)
+    earned_on = Column(Date, nullable=False)
+    hours = Column(Float, nullable=False)
+    reason = Column(String)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    guard = relationship("Guard")
 
 
 class EmergencyContact(Base):

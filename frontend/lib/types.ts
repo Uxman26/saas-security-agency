@@ -3024,7 +3024,7 @@ export interface TeamRef {
   name: string;
 }
 
-export type AbsenceKind = 'annual_leave' | 'sickness' | 'lateness' | 'other';
+export type AbsenceKind = 'annual_leave' | 'sickness' | 'lateness' | 'other' | 'toil';
 export type AbsenceStatus = 'pending' | 'approved' | 'declined';
 
 export interface AbsenceRecord {
@@ -3217,3 +3217,109 @@ export interface CustomReceipt {
 }
 
 export type CustomReceiptInput = Omit<CustomReceipt, 'id' | 'reference' | 'receipt_number' | 'amount' | 'sent_at' | 'created_at'>;
+
+// --- Holidays (company-wide leave planner) -------------------------------------------
+
+export type HolidayUnit = 'days' | 'hours';
+
+export interface HolidayStaffRow {
+  guard_id: number;
+  name: string;
+  job_title?: string | null;
+  unit: HolidayUnit;
+  hours_per_day: number;
+  year_start: string;
+  year_end: string;
+  entitlement_hours: number;
+  /** Equal to entitlement unless accrual is on. */
+  accrued_hours: number;
+  /** Approved leave in the leave year: taken + booked. */
+  used_hours: number;
+  taken_hours: number;
+  booked_hours: number;
+  pending_hours: number;
+  remaining_hours: number;
+  toil_earned_hours: number;
+  toil_taken_hours: number;
+  toil_balance_hours: number;
+}
+
+export interface LeaveConflict {
+  embargo_id: number;
+  name: string;
+  start_date: string;
+  end_date: string;
+  message: string;
+}
+
+export interface HolidayRequest {
+  id: number;
+  guard_id: number;
+  guard_name?: string | null;
+  kind: 'annual_leave' | 'toil';
+  start_date: string;
+  end_date: string;
+  hours: number;
+  days?: number | null;
+  unit: HolidayUnit;
+  notes?: string | null;
+  conflicts: LeaveConflict[];
+}
+
+export interface HolidayOverview {
+  on: string;
+  accrual_enabled: boolean;
+  staff: HolidayStaffRow[];
+  pending: HolidayRequest[];
+}
+
+export interface LeaveEmbargo {
+  id: number;
+  name: string;
+  start_date: string;
+  end_date: string;
+  /** null = no leave at all. */
+  max_off: number | null;
+  notes?: string | null;
+}
+
+export type LeaveEmbargoInput = Omit<LeaveEmbargo, 'id'>;
+
+export interface HolidayCalendarAbsence {
+  id: number;
+  guard_id: number;
+  guard_name?: string | null;
+  kind: AbsenceKind;
+  status: AbsenceStatus;
+  start_date: string;
+  end_date: string;
+  hours: number;
+}
+
+export interface HolidayCalendar {
+  start_date: string;
+  end_date: string;
+  absences: HolidayCalendarAbsence[];
+  embargoes: LeaveEmbargo[];
+}
+
+export interface ToilEntry {
+  id: number;
+  guard_id: number;
+  guard_name?: string | null;
+  earned_on: string;
+  hours: number;
+  reason?: string | null;
+  created_at?: string | null;
+}
+
+export interface HolidayBookInput {
+  guard_id: number;
+  kind: 'annual_leave' | 'toil';
+  start_date: string;
+  end_date?: string;
+  hours?: number;
+  status?: 'approved' | 'pending';
+  notes?: string;
+  override?: boolean;
+}

@@ -16,6 +16,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { FilterBar, FilterField, ResultsCard } from '@/components/module-dashboard';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAuth } from '@/contexts/auth-context';
 import { api } from '@/lib/api';
@@ -263,6 +264,11 @@ export default function ReceiptsPage() {
     }
   };
 
+  /** A click anywhere on a row opens the receipt to check, send, download or print. */
+  const openRow = (row: Row) => {
+    if (canSend || canDownload) setSendRequest(row.kind === 'custom' ? customSendRequest(row.data) : invoiceSendRequest(row.data));
+  };
+
   const remove = async (r: CustomReceipt) => {
     if (!window.confirm(`Delete receipt ${r.reference}? This cannot be undone.`)) return;
     try {
@@ -311,119 +317,136 @@ export default function ReceiptsPage() {
             }
           />
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Receipt number, invoice or customer…"
-              className="max-w-xs"
-            />
-            <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
-              <SelectTrigger className="w-44">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All receipts</SelectItem>
-                <SelectItem value="invoice">From invoices</SelectItem>
-                <SelectItem value="custom">Custom receipts</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <FilterBar
+            showClear={Boolean(query) || kind !== 'all'}
+            onClear={() => {
+              setQuery('');
+              setKind('all');
+            }}
+          >
+            <FilterField label="Search" className="min-w-[220px] flex-1">
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Receipt number, invoice, customer or email…"
+              />
+            </FilterField>
+            <FilterField label="Type">
+              <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All receipts</SelectItem>
+                  <SelectItem value="invoice">From invoices</SelectItem>
+                  <SelectItem value="custom">Custom receipts</SelectItem>
+                </SelectContent>
+              </Select>
+            </FilterField>
+          </FilterBar>
 
-          <div className="rounded-lg border overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Receipt</TableHead>
-                  <TableHead>Type</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Paid on</TableHead>
-                  <TableHead className="text-end">Amount</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="text-end">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {loading ? (
+          <ResultsCard title="Receipts" count={rows.length}>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
                   <TableRow>
-                    <TableCell colSpan={7}>Loading…</TableCell>
+                    <TableHead>Receipt</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead>Customer</TableHead>
+                    <TableHead>Paid on</TableHead>
+                    <TableHead className="text-end">Amount</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead className="text-end">Actions</TableHead>
                   </TableRow>
-                ) : rows.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-muted-foreground">
-                      {query || kind !== 'all'
-                        ? 'No receipts match.'
-                        : 'No receipts yet. They appear here once a payment is recorded on an invoice, or when you create a custom receipt.'}
-                    </TableCell>
-                  </TableRow>
-                ) : (
-                  rows.map((row) => (
-                    <TableRow key={row.key}>
-                      <TableCell className="font-medium whitespace-nowrap">{row.reference}</TableCell>
-                      <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                        {row.kind === 'invoice' ? 'Invoice payment' : 'Custom'}
-                      </TableCell>
-                      <TableCell className="max-w-[220px] truncate" title={row.customer}>
-                        {row.customer}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">{row.paidOn ? formatDateUK(row.paidOn) : '—'}</TableCell>
-                      <TableCell className="text-end whitespace-nowrap font-medium">
-                        {formatInvoiceMoney(row.amount, row.currency)}
-                      </TableCell>
-                      <TableCell>
-                        <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium', STATUS_STYLE[row.status])}>
-                          {row.status === 'paid' ? 'Paid' : 'Part paid'}
-                        </span>
-                        {row.kind === 'custom' && row.data.sent_at ? (
-                          <span className="ms-2 text-xs text-muted-foreground">Emailed</span>
-                        ) : null}
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end gap-1">
-                          {canSend ? (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="whitespace-nowrap border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800 dark:border-blue-900 dark:text-blue-400"
-                              onClick={() => setSendRequest(row.kind === 'custom' ? customSendRequest(row.data) : invoiceSendRequest(row.data))}
-                            >
-                              <Mail className="size-3.5" />
-                              View / send
-                            </Button>
-                          ) : null}
-                          {canDownload ? (
-                            <Button variant="ghost" size="icon" className="size-8" title="Download PDF" onClick={() => void download(row)}>
-                              <Download className="size-4" />
-                            </Button>
-                          ) : null}
-                          {row.kind === 'invoice' ? (
-                            <Button variant="ghost" size="icon" className="size-8" title="Open invoice" asChild>
-                              <Link href={`/invoices/${row.data.invoice_id}/view`}>
-                                <ExternalLink className="size-4" />
-                              </Link>
-                            </Button>
-                          ) : (
-                            <>
-                              {canEdit ? (
-                                <Button variant="ghost" size="icon" className="size-8" title="Edit receipt" onClick={() => openEdit(row.data)}>
-                                  <Pencil className="size-4" />
-                                </Button>
-                              ) : null}
-                              {canDelete ? (
-                                <Button variant="ghost" size="icon" className="size-8" title="Delete receipt" onClick={() => void remove(row.data)}>
-                                  <Trash2 className="size-4 text-destructive" />
-                                </Button>
-                              ) : null}
-                            </>
-                          )}
-                        </div>
+                </TableHeader>
+                <TableBody>
+                  {loading ? (
+                    <TableRow>
+                      <TableCell colSpan={7}>Loading…</TableCell>
+                    </TableRow>
+                  ) : rows.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-muted-foreground">
+                        {query || kind !== 'all'
+                          ? 'No receipts match.'
+                          : 'No receipts yet. They appear here once a payment is recorded on an invoice, or when you create a custom receipt.'}
                       </TableCell>
                     </TableRow>
-                  ))
-                )}
-              </TableBody>
-            </Table>
-          </div>
+                  ) : (
+                    rows.map((row) => (
+                      <TableRow
+                        key={row.key}
+                        className={cn((canSend || canDownload) && 'cursor-pointer')}
+                        title={canSend || canDownload ? 'Click to open the receipt' : undefined}
+                        onClick={() => openRow(row)}
+                      >
+                        <TableCell className="font-medium whitespace-nowrap">{row.reference}</TableCell>
+                        <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                          {row.kind === 'invoice' ? 'Invoice payment' : 'Custom'}
+                        </TableCell>
+                        <TableCell className="max-w-[220px] truncate" title={row.customer}>
+                          {row.customer}
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">{row.paidOn ? formatDateUK(row.paidOn) : '—'}</TableCell>
+                        <TableCell className="text-end whitespace-nowrap font-medium">
+                          {formatInvoiceMoney(row.amount, row.currency)}
+                        </TableCell>
+                        <TableCell>
+                          <span className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium', STATUS_STYLE[row.status])}>
+                            {row.status === 'paid' ? 'Paid' : 'Part paid'}
+                          </span>
+                          {row.kind === 'custom' && row.data.sent_at ? (
+                            <span className="ms-2 text-xs text-muted-foreground">Emailed</span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell>
+                          {/* Buttons do their own thing; a click on them must not also open the row. */}
+                          <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                            {canSend ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="whitespace-nowrap border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800 dark:border-blue-900 dark:text-blue-400"
+                                onClick={() => setSendRequest(row.kind === 'custom' ? customSendRequest(row.data) : invoiceSendRequest(row.data))}
+                              >
+                                <Mail className="size-3.5" />
+                                View / send
+                              </Button>
+                            ) : null}
+                            {canDownload ? (
+                              <Button variant="ghost" size="icon" className="size-8" title="Download PDF" onClick={() => void download(row)}>
+                                <Download className="size-4" />
+                              </Button>
+                            ) : null}
+                            {row.kind === 'invoice' ? (
+                              <Button variant="ghost" size="icon" className="size-8" title="Open invoice" asChild>
+                                <Link href={`/invoices/${row.data.invoice_id}/view`}>
+                                  <ExternalLink className="size-4" />
+                                </Link>
+                              </Button>
+                            ) : (
+                              <>
+                                {canEdit ? (
+                                  <Button variant="ghost" size="icon" className="size-8" title="Edit receipt" onClick={() => openEdit(row.data)}>
+                                    <Pencil className="size-4" />
+                                  </Button>
+                                ) : null}
+                                {canDelete ? (
+                                  <Button variant="ghost" size="icon" className="size-8" title="Delete receipt" onClick={() => void remove(row.data)}>
+                                    <Trash2 className="size-4 text-destructive" />
+                                  </Button>
+                                ) : null}
+                              </>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+          </ResultsCard>
 
           <Dialog open={formOpen} onOpenChange={(o) => (o ? setFormOpen(true) : closeForm())}>
             <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">

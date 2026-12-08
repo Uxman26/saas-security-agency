@@ -72,7 +72,7 @@ export const SIDEBAR_LABELS: Record<string, string> = {
   '/reports': 'Reports',
   '/invoices': 'Invoices',
   '/statements': 'Statements',
-  '/custom-invoices': 'Custom Invoices',
+  '/custom-invoices': 'Custom Invoice',
   '/receipts': 'Receipts',
   '/custom-receipts': 'Custom Receipts',
   '/expenses': 'Expenses',

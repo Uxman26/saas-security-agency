@@ -851,6 +851,35 @@ def _ensure_invoice_line_site_nullable():
         pass
 
 
+def _sync_module_catalogue():
+    """Bring app_modules, role grants and stored sidebars in line with MODULE_SEED.
+
+    The SQLite path does this inside its RBAC backfill; Postgres returns before that
+    block, so it runs here. Every step is idempotent and safe on each startup.
+    """
+    import logging
+
+    log = logging.getLogger(__name__)
+    try:
+        from app.database import SessionLocal
+        from app.services.module_service import ensure_app_modules, backfill_role_module_permissions
+        from app.services.receipt_service import grant_new_sidebar_paths
+
+        db = SessionLocal()
+        try:
+            ensure_app_modules(db)
+            db.commit()
+            backfill_role_module_permissions(db)
+            added = grant_new_sidebar_paths(db)
+            db.commit()
+            if added:
+                log.info("Granted new sidebar modules: %s", ", ".join(added))
+        finally:
+            db.close()
+    except Exception:
+        log.exception("module catalogue sync failed")
+
+
 def _run_migrations():
     _ensure_user_theme_preference()
     _ensure_invoice_line_site_nullable()
@@ -881,6 +910,10 @@ def _run_migrations():
     if not path:
         # Non-SQLite: remaining migrations are SQLite-specific DDL. Currency ensure above
         # is the critical path for invoice / recurring-invoice list endpoints.
+        # The module catalogue still has to sync, or a module added to MODULE_SEED never
+        # gets its app_modules row and stays out of the sidebar and the role matrix
+        # (Receipts / Custom Receipts, 2026-12).
+        _sync_module_catalogue()
         return
     parent = os.path.dirname(path)
     if parent:

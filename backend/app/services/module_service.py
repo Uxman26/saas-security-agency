@@ -70,7 +70,7 @@ MODULE_SEED: tuple[tuple[str, str, str, str, int, str], ...] = (
     ("payroll", "Payroll", "PoundSterling", "/payroll", 60, "sectionFinance"),
     ("invoices", "Invoices", "FileText", "/invoices", 61, "sectionFinance"),
     ("statements", "Statements", "ScrollText", "/statements", 62, "sectionFinance"),
-    ("custom_invoices", "Custom Invoices", "FilePlus", "/custom-invoices", 63, "sectionFinance"),
+    ("custom_invoices", "Custom Invoice", "FilePlus", "/custom-invoices", 63, "sectionFinance"),
     ("receipts", "Receipts", "ReceiptText", "/receipts", 64, "sectionFinance"),
     ("custom_receipts", "Custom Receipts", "FilePlus", "/custom-receipts", 65, "sectionFinance"),
     ("payments", "Transactions", "CreditCard", "/payments", 66, "sectionFinance"),

@@ -2997,15 +2997,14 @@ export function RotaCalendarClient() {
             <thead>
               <tr>
                 <th
-                  className="rota-sticky-emp rota-corner-header sticky top-0 left-0 z-[70] p-2 text-left align-top border-b border-r shadow-[2px_2px_8px_-2px_rgba(0,0,0,0.2)] overflow-hidden isolate"
+                  className="rota-sticky-emp rota-corner-header sticky top-0 left-0 z-[70] px-2 py-1.5 text-left align-middle border-b border-r shadow-[2px_2px_8px_-2px_rgba(0,0,0,0.2)] overflow-hidden isolate"
                   style={{ ...ROTA_STICKY_EMP_BG }}
                 >
-                  <div className="flex items-start justify-start gap-1.5 mb-2 min-w-0 w-full">
-                    <span className="mt-2 shrink-0 w-5" aria-hidden />
+                  <div className="flex items-center justify-start gap-1.5 min-w-0 w-full">
                     {employeeSelectMode ? (
                       <input
                         type="checkbox"
-                        className="mt-2.5 size-4 shrink-0 rounded border-input"
+                        className="size-4 shrink-0 rounded border-input"
                         checked={allVisibleSelected}
                         ref={(el) => {
                           if (el) el.indeterminate = someVisibleSelected && !allVisibleSelected;
@@ -3023,16 +3022,17 @@ export function RotaCalendarClient() {
                       className="h-8 text-xs flex-1 min-w-0 text-left"
                       aria-label="Search shifts by staff name"
                     />
+                    {/* Kept to one line so the header row stays slim; the how-to lives in the tooltip. */}
+                    <button
+                      type="button"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
+                      onClick={openReorder}
+                      title="Employee custom order. You can also drag the ⋮⋮ handle on a row. Publish each staff member in the Status column."
+                      aria-label="Employee custom order"
+                    >
+                      <ArrowUpDown className="size-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="inline-flex items-center justify-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-bold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
-                    onClick={openReorder}
-                  >
-                    ⇅ Employee custom order
-                  </button>
-                  <p className="text-[10px] text-muted-foreground mt-1">Publish each staff in the Status column</p>
-                  <p className="text-[10px] text-muted-foreground">Or drag the ⋮⋮ handle on a row</p>
                 </th>
                 {tableDays.map((dk, dayIdx) => {
                   const mark = dayEditMark(dayIdx);

@@ -9,6 +9,7 @@ import { AppShell } from '@/components/app-shell';
 import { ModuleHeader, ModulePage } from '@/components/module-layout';
 import { AddressFields } from '@/components/address-fields';
 import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
+import { RecordNavButtons, recordNeighbours } from '@/components/record-nav';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -169,6 +170,8 @@ export default function ReceiptsPage() {
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [sendRequest, setSendRequest] = useState<SendDocumentRequest | null>(null);
+  // The list row open in the receipt preview, for its Previous / Next buttons.
+  const [openKey, setOpenKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -443,6 +446,7 @@ export default function ReceiptsPage() {
       closeForm();
       await load();
       // Show the finished receipt so it can be checked and emailed straight away.
+      setOpenKey(null);
       setSendRequest(customSendRequest(saved));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Could not save the receipt');
@@ -478,8 +482,19 @@ export default function ReceiptsPage() {
 
   /** A click anywhere on a row opens the receipt to check, send, download or print. */
   const openRow = (row: Row) => {
-    if (canSend || canDownload) setSendRequest(row.kind === 'custom' ? customSendRequest(row.data) : invoiceSendRequest(row.data));
+    if (!(canSend || canDownload)) return;
+    setOpenKey(row.key);
+    setSendRequest(row.kind === 'custom' ? customSendRequest(row.data) : invoiceSendRequest(row.data));
   };
+  const openNav = (() => {
+    if (!openKey || !sendRequest) return null;
+    const { prev, next, index, total } = recordNeighbours(rows.map((r) => r.key), openKey);
+    const go = (key: string | null) => {
+      const row = key ? rows.find((r) => r.key === key) : undefined;
+      return row ? () => openRow(row) : null;
+    };
+    return <RecordNavButtons noun="receipt" index={index} total={total} onPrev={go(prev)} onNext={go(next)} />;
+  })();
 
   const remove = async (r: CustomReceipt) => {
     if (!window.confirm(`Delete receipt ${r.reference}? This cannot be undone.`)) return;
@@ -660,7 +675,7 @@ export default function ReceiptsPage() {
                                 variant="outline"
                                 size="sm"
                                 className="whitespace-nowrap border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800 dark:border-blue-900 dark:text-blue-400"
-                                onClick={() => setSendRequest(row.kind === 'custom' ? customSendRequest(row.data) : invoiceSendRequest(row.data))}
+                                onClick={() => openRow(row)}
                               >
                                 <Mail className="size-3.5" />
                                 View / send
@@ -685,7 +700,10 @@ export default function ReceiptsPage() {
                                     size="icon"
                                     className="size-8 text-amber-700 dark:text-amber-400"
                                     title="Send reminder"
-                                    onClick={() => setSendRequest(reminderRequest(row.data))}
+                                    onClick={() => {
+                                      setOpenKey(null);
+                                      setSendRequest(reminderRequest(row.data));
+                                    }}
                                   >
                                     <BellRing className="size-4" />
                                   </Button>
@@ -933,7 +951,14 @@ export default function ReceiptsPage() {
             </DialogContent>
           </Dialog>
 
-          <SendDocumentDialog request={sendRequest} onClose={() => setSendRequest(null)} />
+          <SendDocumentDialog
+            request={sendRequest}
+            nav={openNav}
+            onClose={() => {
+              setSendRequest(null);
+              setOpenKey(null);
+            }}
+          />
         </ModulePage>
       </AppShell>
     </ProtectedRoute>

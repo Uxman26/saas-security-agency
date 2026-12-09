@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Download, Loader2, Plus, Printer, Send, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -53,9 +53,12 @@ function parseCc(text: string): string[] {
 export function SendDocumentDialog({
   request,
   onClose,
+  nav,
 }: {
   request: SendDocumentRequest | null;
   onClose: () => void;
+  /** Optional Previous / Next controls, shown under the title. */
+  nav?: ReactNode;
 }) {
   const [email, setEmail] = useState('');
   const [ccRows, setCcRows] = useState<string[]>(['']);
@@ -163,6 +166,7 @@ export function SendDocumentDialog({
         <DialogHeader>
           <DialogTitle>{request?.title}</DialogTitle>
           <DialogDescription>{request?.description}</DialogDescription>
+          {nav ? <div className="pt-1">{nav}</div> : null}
         </DialogHeader>
         {request?.onEdit ? (
           <button

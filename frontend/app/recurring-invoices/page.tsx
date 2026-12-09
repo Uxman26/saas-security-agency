@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react';
+import { RecordNavButtons, recordNeighbours } from '@/components/record-nav';
 import Link from 'next/link';
 import {
   Ban,
@@ -300,10 +301,13 @@ export default function RecurringInvoicesPage() {
     setFormOpen(true);
   };
 
+  // What the form held when a schedule was opened, so Previous / Next can warn before
+  // dropping unsaved changes.
+  const openedForm = useRef('');
   const openEdit = (r: RecurringInvoice) => {
     const lines = parseTemplate(r.template_json).map(lineFromTemplate);
     setEditId(r.id);
-    setForm({
+    const next = {
       client_id: r.client_id ? String(r.client_id) : '',
       site_id: r.site_id ? String(r.site_id) : '',
       frequency: frequencyOf(r),
@@ -314,9 +318,24 @@ export default function RecurringInvoicesPage() {
       currency: r.currency || 'GBP',
       notes: r.notes ?? '',
       lines: lines.length ? lines : [emptyLine()],
-    });
+    };
+    openedForm.current = JSON.stringify(next);
+    setForm(next);
     setFormOpen(true);
   };
+  const editNav = (() => {
+    if (!editId) return null;
+    const { prev, next, index, total } = recordNeighbours(visibleIds, editId);
+    const go = (id: number | null) => {
+      const r = id != null ? visible.find((x) => x.id === id) : undefined;
+      if (!r) return null;
+      return () => {
+        if (JSON.stringify(form) !== openedForm.current && !window.confirm('Discard your unsaved changes to this schedule?')) return;
+        openEdit(r);
+      };
+    };
+    return <RecordNavButtons noun="schedule" index={index} total={total} onPrev={go(prev)} onNext={go(next)} />;
+  })();
 
   const setStatus = async (r: RecurringInvoice, status: Status) => {
     try {
@@ -639,6 +658,7 @@ export default function RecurringInvoicesPage() {
                 description="Each run raises an invoice from these lines. Changing a schedule never alters invoices already raised."
               />
               <div className={INVOICE_DIALOG_BODY_CLASS}>
+                {editNav ? <div className="flex justify-end">{editNav}</div> : null}
                 <InvoiceFormCard title="Bill to" icon={Users} bodyClassName="grid gap-3 p-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <InvoiceFieldLabel icon={Users} required>

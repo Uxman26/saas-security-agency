@@ -118,7 +118,9 @@ export function LoginHeroPanel() {
 }
 
 /**
- * Brand-tinted operations backdrop: a control-room grid, radar sweep and shield outline.
+ * Brand-tinted operations backdrop: a control-room grid and radar sweep.
+ * (No shield outline: the panel is narrower on signup, where the sliced SVG scaled it down
+ * behind the tagline. Nothing in the backdrop may sit where the text block lands.)
  * Drawn as one inline SVG so it scales without resampling and needs no network request.
  */
 function SecurityBackdrop() {
@@ -166,23 +168,6 @@ function SecurityBackdrop() {
           strokeWidth="1.5"
         />
       ))}
-
-      <path
-        d="M132 120c38-16 62-30 78-44 16 14 40 28 78 44v78c0 62-36 106-78 124-42-18-78-62-78-124z"
-        stroke={ORANGE}
-        strokeOpacity="0.13"
-        strokeWidth="2.5"
-        fill="none"
-      />
-      <path
-        d="M176 196l24 24 40-46"
-        stroke={ORANGE}
-        strokeOpacity="0.13"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill="none"
-      />
     </svg>
   );
 }

@@ -417,6 +417,11 @@ export function InvoiceDocument({
                     {editableHeaders && onHeadersChange ? (
                       <input
                         className={`w-full bg-transparent uppercase outline-none placeholder:text-white/70 ${align}`}
+                        // The table sizes columns from text, not inputs: reserve room for the
+                        // title (uppercase + wide tracking) so "Operatives" is never cut off.
+                        style={{
+                          minWidth: `${Math.max((label?.trim() || DEFAULT_HEADERS[key]).length, 4) * 1.3 + 0.5}ch`,
+                        }}
                         value={label}
                         placeholder={DEFAULT_HEADERS[key]}
                         onChange={(e) =>

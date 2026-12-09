@@ -92,3 +92,24 @@ export function validatePhoneValue(
   }
   return { ok: true };
 }
+
+/**
+ * Contact numbers on staff, sites and clients: digits only, with an optional leading +
+ * for the country code. No letters, spaces, dashes or brackets.
+ */
+export const CONTACT_NUMBER_RE = /^\+?\d{7,15}$/;
+export const CONTACT_NUMBER_MSG = 'Numbers only (7–15 digits, + allowed at the start)';
+
+/** Strips everything but digits as the user types, keeping a leading +. */
+export function sanitizeContactNumber(raw: string): string {
+  const s = (raw || '').trim();
+  const d = digitsOnly(s).slice(0, 15);
+  return s.startsWith('+') ? `+${d}` : d;
+}
+
+/** Error message for a contact number, or null when it is blank or valid. */
+export function contactNumberError(value: string | null | undefined): string | null {
+  const v = (value || '').trim();
+  if (!v) return null;
+  return CONTACT_NUMBER_RE.test(v) ? null : CONTACT_NUMBER_MSG;
+}

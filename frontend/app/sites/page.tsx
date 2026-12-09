@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ContactNumberInput } from '@/components/ui/contact-number-input';
+import { sanitizeContactNumber } from '@/lib/phone';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import Link from 'next/link';
@@ -285,7 +287,7 @@ function SiteForm({
         </div>
         <div className="space-y-1 sm:col-span-2">
           <Label>Contact Phone</Label>
-          <Input {...register('contact_phone')} placeholder="+44 20 0000 0000" />
+          <ContactNumberInput {...register('contact_phone')} placeholder="+442000000000" />
           {errors.contact_phone && <p className="text-xs text-destructive">{errors.contact_phone.message}</p>}
         </div>
       </div>
@@ -547,7 +549,8 @@ export default function SitesPage() {
       contact_person: site.contact_person ?? '',
       contact_email: site.contact_email ?? '',
       invoice_cc_emails: site.invoice_cc_emails ?? '',
-      contact_phone: site.contact_phone ?? '',
+      // Older records may hold spaces or dashes; the field is numbers only now.
+      contact_phone: sanitizeContactNumber(site.contact_phone ?? ''),
       contract_start_date: site.contract_start_date ?? '',
       contract_end_date: site.contract_end_date ?? '',
       site_type: site.site_type === 2 ? 2 : 1,

@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ContactNumberInput } from '@/components/ui/contact-number-input';
+import { sanitizeContactNumber } from '@/lib/phone';
 import { Label } from '@/components/ui/label';
 import {
   useClients,
@@ -129,7 +131,7 @@ function ClientForm({
         </div>
         <div className="space-y-1">
           <Label>Phone</Label>
-          <Input {...register('phone')} placeholder="+44 20 0000 0000" />
+          <ContactNumberInput {...register('phone')} placeholder="+442000000000" />
           {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
         </div>
         <div className="space-y-1">
@@ -138,7 +140,7 @@ function ClientForm({
         </div>
         <div className="space-y-1">
           <Label>Mobile</Label>
-          <Input {...register('mobile')} placeholder="+44 7000 000000" />
+          <ContactNumberInput {...register('mobile')} placeholder="+447000000000" />
           {errors.mobile && <p className="text-xs text-destructive">{errors.mobile.message}</p>}
         </div>
         <div className="space-y-1">
@@ -462,7 +464,8 @@ export default function ClientsPage() {
       name: client.name,
       email: client.email ?? '',
       invoice_cc_emails: client.invoice_cc_emails ?? '',
-      phone: client.phone ?? '',
+      // Older records may hold spaces or dashes; the field is numbers only now.
+      phone: sanitizeContactNumber(client.phone ?? ''),
       address: client.address ?? '',
       town_city: client.town_city ?? '',
       county: client.county ?? '',
@@ -478,7 +481,7 @@ export default function ClientsPage() {
       billing_postcode: client.billing_postcode ?? '',
       contact_person: client.contact_person ?? '',
       customer_type: client.customer_type ?? 'business',
-      mobile: client.mobile ?? '',
+      mobile: sanitizeContactNumber(client.mobile ?? ''),
       website: client.website ?? '',
       vat_number: client.vat_number ?? '',
       company_number: client.company_number ?? '',

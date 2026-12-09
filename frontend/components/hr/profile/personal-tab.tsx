@@ -17,6 +17,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { DateOfBirthPicker } from '@/components/ui/date-of-birth-picker';
 import { Input } from '@/components/ui/input';
+import { ContactNumberInput } from '@/components/ui/contact-number-input';
+import { contactNumberError, sanitizeContactNumber } from '@/lib/phone';
 import { Label } from '@/components/ui/label';
 import { api } from '@/lib/api';
 import { formatDateUK } from '@/lib/date-format';
@@ -102,6 +104,8 @@ function EditGrid({
           <Label>{f.label}</Label>
           {f.key === 'date_of_birth' ? (
             <DateOfBirthPicker value={values[f.key] ?? ''} onChange={(v) => onChange(f.key, v)} />
+          ) : f.type === 'tel' ? (
+            <ContactNumberInput value={values[f.key] ?? ''} onChange={(e) => onChange(f.key, e.target.value)} />
           ) : (
             <Input
               type={f.type ?? 'text'}
@@ -141,12 +145,21 @@ export function PersonalTab({
     for (const k of keys) {
       const v = guard[k];
       next[k] = v == null ? '' : String(v);
+      // Older records may hold spaces or dashes; phone fields are numbers only now.
+      if (k === 'phone' || k === 'home_phone' || k === 'work_phone') next[k] = sanitizeContactNumber(next[k] ?? '');
     }
     setValues(next);
     setEditing(which);
   };
 
   const save = async () => {
+    for (const [k, label] of [['home_phone', 'Home phone'], ['phone', 'Mobile phone'], ['work_phone', 'Work phone']] as const) {
+      const err = k in values ? contactNumberError(values[k]) : null;
+      if (err) {
+        toast.error(`${label}: ${err}`);
+        return;
+      }
+    }
     setBusy(true);
     try {
       // Blank means "clear this field", so empty strings are sent as null rather than
@@ -217,9 +230,9 @@ export function PersonalTab({
               fields={[
                 { key: 'email', label: 'Account email', type: 'email' },
                 { key: 'personal_email', label: 'Personal email', type: 'email' },
-                { key: 'home_phone', label: 'Home phone' },
-                { key: 'phone', label: 'Mobile phone' },
-                { key: 'work_phone', label: 'Work phone' },
+                { key: 'home_phone', label: 'Home phone', type: 'tel' },
+                { key: 'phone', label: 'Mobile phone', type: 'tel' },
+                { key: 'work_phone', label: 'Work phone', type: 'tel' },
                 { key: 'work_extension', label: 'Work extension' },
               ]}
               values={values}

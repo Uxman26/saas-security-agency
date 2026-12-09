@@ -18,6 +18,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ContactNumberInput } from '@/components/ui/contact-number-input';
+import { contactNumberError, sanitizeContactNumber } from '@/lib/phone';
 import { Label } from '@/components/ui/label';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
@@ -27,9 +29,9 @@ const FIELDS: { key: keyof EmergencyContact; label: string; type?: string }[] = 
   { key: 'first_name', label: 'First name' },
   { key: 'last_name', label: 'Last name' },
   { key: 'relationship_to_employee', label: 'Relationship' },
-  { key: 'mobile_phone', label: 'Mobile phone' },
-  { key: 'home_phone', label: 'Home phone' },
-  { key: 'work_phone', label: 'Work phone' },
+  { key: 'mobile_phone', label: 'Mobile phone', type: 'tel' },
+  { key: 'home_phone', label: 'Home phone', type: 'tel' },
+  { key: 'work_phone', label: 'Work phone', type: 'tel' },
   { key: 'email', label: 'Email', type: 'email' },
 ];
 
@@ -60,6 +62,8 @@ export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit:
     const next: Record<string, string> = {};
     for (const k of [...FIELDS.map((f) => f.key as string), ...ADDRESS_FIELD_KEYS]) {
       next[k] = c === 'new' ? (k === 'country' ? DEFAULT_COUNTRY : '') : (((c as unknown as Record<string, unknown>)[k] as string | null) ?? '');
+      // Older records may hold spaces or dashes; phone fields are numbers only now.
+      if (FIELDS.some((f) => f.key === k && f.type === 'tel')) next[k] = sanitizeContactNumber(next[k]);
     }
     setValues(next);
     setEditing(c);
@@ -70,6 +74,13 @@ export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit:
     if (!values.first_name?.trim()) {
       toast.error('A first name is required');
       return;
+    }
+    for (const f of FIELDS) {
+      const err = f.type === 'tel' ? contactNumberError(values[f.key as string]) : null;
+      if (err) {
+        toast.error(`${f.label}: ${err}`);
+        return;
+      }
     }
     setBusy(true);
     try {
@@ -220,11 +231,18 @@ export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit:
                   {f.label}
                   {f.key === 'first_name' ? <span className="text-destructive"> *</span> : null}
                 </Label>
-                <Input
-                  type={f.type ?? 'text'}
-                  value={values[f.key as string] ?? ''}
-                  onChange={(e) => setValues((p) => ({ ...p, [f.key as string]: e.target.value }))}
-                />
+                {f.type === 'tel' ? (
+                  <ContactNumberInput
+                    value={values[f.key as string] ?? ''}
+                    onChange={(e) => setValues((p) => ({ ...p, [f.key as string]: e.target.value }))}
+                  />
+                ) : (
+                  <Input
+                    type={f.type ?? 'text'}
+                    value={values[f.key as string] ?? ''}
+                    onChange={(e) => setValues((p) => ({ ...p, [f.key as string]: e.target.value }))}
+                  />
+                )}
               </div>
             ))}
           </div>

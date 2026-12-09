@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TEXT_LIMITS, tooLongMessage } from '@/lib/text-limits';
+import { CONTACT_NUMBER_MSG, CONTACT_NUMBER_RE } from '@/lib/phone';
 
 export const PASSWORD_REQUIREMENTS_MSG =
   'Password must be at least 9 characters and include uppercase, lowercase, number, and special character';
@@ -134,6 +135,14 @@ const optUuid = z.preprocess(
 );
 
 const optStr = z.string().max(200).optional().or(z.literal(''));
+
+/** Contact number on sites and clients: digits only, optional leading +. Blank allowed. */
+export const contactNumber = z
+  .string()
+  .trim()
+  .regex(CONTACT_NUMBER_RE, CONTACT_NUMBER_MSG)
+  .optional()
+  .or(z.literal(''));
 
 /** Optional international phone stored as +{dial}{nationalDigits}. */
 export const optPhone = z.string().superRefine((val, ctx) => {
@@ -419,7 +428,7 @@ export const siteSchema = z
     contact_person: z.string().max(100).optional().or(z.literal('')),
     contact_email: emailFieldSchema.optional().or(z.literal('')),
     invoice_cc_emails: ccEmailsSchema,
-    contact_phone: z.string().regex(/^[+]?[(]?[0-9]{1,4}[)]?[-\s.]?[(]?[0-9]{1,4}[)]?[-\s.]?[0-9]{1,9}$/, 'Invalid phone number').optional().or(z.literal('')),
+    contact_phone: contactNumber,
     contract_start_date: z.string().optional().or(z.literal('')),
     contract_end_date: z.string().optional().or(z.literal('')),
     site_type: z.union([z.literal(1), z.literal(2)], {
@@ -490,7 +499,7 @@ export const clientSchema = z
     name: z.string().min(2, 'Name must be at least 2 characters').max(TEXT_LIMITS.companyName),
     email: emailFieldSchema.optional().or(z.literal('')),
     invoice_cc_emails: ccEmailsSchema,
-    phone: z.string().regex(/^[+]?[(]?[0-9]{1,4}[)]?[-\s.]?[(]?[0-9]{1,4}[)]?[-\s.]?[0-9]{1,9}$/, 'Invalid phone number').optional().or(z.literal('')),
+    phone: contactNumber,
     address: z.string().max(200).optional().or(z.literal('')),
     town_city: z.string().max(200).optional().or(z.literal('')),
     county: z.string().max(100).optional().or(z.literal('')),
@@ -509,7 +518,7 @@ export const clientSchema = z
     contract_start_date: z.string().optional().or(z.literal('')),
     contract_end_date: z.string().optional().or(z.literal('')),
     customer_type: z.enum(['business', 'individual']).default('business'),
-    mobile: z.string().max(50).optional().or(z.literal('')),
+    mobile: contactNumber,
     website: z.string().max(255).optional().or(z.literal('')),
     vat_number: z.string().max(50).optional().or(z.literal('')),
     company_number: z.string().max(50).optional().or(z.literal('')),

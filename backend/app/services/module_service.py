@@ -42,9 +42,11 @@ MODULE_SEED: tuple[tuple[str, str, str, str, int, str], ...] = (
     # /sub-contractors endpoints and the sub-contractor rows inside the directory.
     ("sub_contractors", "Sub-contractors", "UserCog", "", 12, "sectionHr"),
     ("attendance", "Attendance", "Clock", "/attendance", 13, "sectionHr"),
-    # Absence lives beside Attendance: attendance is who turned up, absence is who did
-    # not and why. Booked from the employee profile, listed on its own screen.
-    ("absence", "Absence", "CalendarOff", "/absence", 14, "sectionHr"),
+    # Permission-only (empty sidebar_path) since 2026-12-09: Attendance already shows who
+    # was absent / no-show, so a separate Absence nav entry was redundant. Absence records
+    # are still booked and listed on the employee profile's Absence tab (and /absence by
+    # URL); the row stays so its view/create/edit/delete rights keep gating /absence API.
+    ("absence", "Absence", "CalendarOff", "", 14, "sectionHr"),
     # Holidays is the company-wide leave planner: allowances, embargoes, accrual, TOIL.
     ("holidays", "Holidays", "Plane", "/holidays", 15, "sectionHr"),
     ("staff_requests", "Staff requests", "ClipboardList", "/requests", 16, "sectionHr"),

@@ -37,7 +37,6 @@ import {
   invoiceTotals,
   isBlankLine,
   lineAmount,
-  rememberBankChoice,
   type FormLine,
 } from '@/components/invoices/invoice-form-dialog';
 import type { Client, CustomReceipt, CustomReceiptInput, CustomReceiptStatus, InvoiceReceiptRow } from '@/lib/types';
@@ -437,7 +436,6 @@ export default function ReceiptsPage() {
       bank_account: form.bank_account,
       notes: form.notes.trim() || null,
     };
-    rememberBankChoice(form.bank_account);
     setSaving(true);
     try {
       const saved = editId ? await api.customerReceipts.update(editId, body) : await api.customerReceipts.create(body);

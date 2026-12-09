@@ -449,7 +449,10 @@ def next_invoice_number(
 
     company = get_company_by_user_id(db, current_user.id)
     nxt, last = invoice_service.next_invoice_number(db, company.id, client_id=client_id, site_id=site_id)
-    return {"next_number": nxt, "last_number": last}
+    # The account this customer was last invoiced into: the form starts there, and on
+    # the company's default account when the customer has no earlier invoice.
+    last_bank = invoice_service.last_bank_choice(db, company.id, client_id=client_id, site_id=site_id)
+    return {"next_number": nxt, "last_number": last, "last_bank": last_bank}
 
 
 @router.get("/statement", response_model=InvoiceStatementResponse)

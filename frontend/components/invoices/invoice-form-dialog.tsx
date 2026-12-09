@@ -40,7 +40,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { DueDateField } from '@/components/invoices/due-date-field';
 import { InvoiceDocument } from '@/components/invoices/invoice-document';
-import { storageGet, storageSet } from '@/lib/safe-storage';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -109,6 +108,9 @@ export function useNextInvoiceNumber({
   onChange: (v: string) => void;
 }) {
   const [last, setLast] = useState<string | null>(null);
+  // The account on this customer's latest invoice, keyed by customer so a slow reply for
+  // the previous customer is never applied to the next one.
+  const [lastBank, setLastBank] = useState<{ key: string; value: string | null }>({ key: '', value: null });
   const suggested = useRef<string | null>(null);
   const valueRef = useRef(value);
   const onChangeRef = useRef(onChange);
@@ -122,9 +124,10 @@ export function useNextInvoiceNumber({
     let cancelled = false;
     api.invoices
       .nextNumber(siteId ? { site_id: parseInt(siteId, 10) } : { client_id: parseInt(clientId as string, 10) })
-      .then(({ next_number, last_number }) => {
+      .then(({ next_number, last_number, last_bank }) => {
         if (cancelled) return;
         setLast(last_number);
+        setLastBank({ key: `${clientId ?? ''}|${siteId ?? ''}`, value: last_bank ?? null });
         const current = valueRef.current.trim();
         // Only overwrite an empty box or our own earlier suggestion.
         if (!current || current === suggested.current) {
@@ -145,7 +148,13 @@ export function useNextInvoiceNumber({
     suggested.current = null;
     setLast(null);
   };
-  return { last: enabled && (clientId || siteId) ? last : null, resetSuggestion };
+  const customerKey = `${clientId ?? ''}|${siteId ?? ''}`;
+  return {
+    last: enabled && (clientId || siteId) ? last : null,
+    /** Bank account on this customer's last invoice ("co:1" / "cl:2"), null if none. */
+    lastBank: enabled && (clientId || siteId) && lastBank.key === customerKey ? lastBank.value : null,
+    resetSuggestion,
+  };
 }
 
 /** Hint under the invoice number box. */
@@ -267,11 +276,8 @@ export function invoiceTotals(lines: FormLine[], taxRate: string) {
  * The bank account box holds "co:<id>" (one of the company's own accounts), "cl:<id>"
  * (an account on the client) or "" (the company default).
  */
-const LAST_BANK_KEY = 'invoice:last-bank-account';
-export const rememberBankChoice = (value: string) => {
-  if (value) storageSet(LAST_BANK_KEY, value);
-};
-export const lastBankChoice = () => storageGet(LAST_BANK_KEY) || '';
+// No browser-wide "last account used" memory: it carried one customer's account onto
+// every other customer's invoice. Each customer's last invoice decides (defaultBankPick).
 
 /** API fields for the chosen account. */
 export function bankPayload(value: string): { company_bank_account_id?: number; client_bank_account_id?: number | null } {
@@ -766,7 +772,7 @@ export function InvoiceFormDialog({
   /** Signatures of existing lines as loaded, keyed by line id. */
   const originalSigs = useRef<Map<number, string>>(new Map());
 
-  const { last: lastNumber, resetSuggestion } = useNextInvoiceNumber({
+  const { last: lastNumber, lastBank: customerLastBank, resetSuggestion } = useNextInvoiceNumber({
     enabled: open && !isEdit,
     clientId: billTo === 'client' ? clientId : undefined,
     siteId: billTo === 'site' ? siteId : undefined,
@@ -900,8 +906,11 @@ export function InvoiceFormDialog({
     [companyBanks, banks]
   );
 
-  // A new invoice starts on the account used last time, else the client's default,
-  // else the company's default. An existing invoice shows the account it pays into.
+  // A new invoice starts on the account this customer's last invoice used, else the
+  // client's default, else the company's default. An existing invoice shows the account
+  // it pays into. An account the user picked by hand is kept; one picked here is
+  // re-picked when the customer (or what is known about them) changes.
+  const autoBank = useRef('');
   useEffect(() => {
     if (!open || loadingInvoice) return;
     if (isEdit) {
@@ -924,16 +933,12 @@ export function InvoiceFormDialog({
       }
       return;
     }
-    if (bankId && bankOptions.some((o) => o.value === bankId)) return;
-    const last = lastBankChoice();
-    const pick =
-      (last && bankOptions.some((o) => o.value === last) ? last : '') ||
-      (banks.find((b) => b.is_default) ? `cl:${banks.find((b) => b.is_default)!.id}` : '') ||
-      (companyBanks.find((b) => b.is_default) ? `co:${companyBanks.find((b) => b.is_default)!.id}` : '') ||
-      bankOptions[0]?.value ||
-      '';
+    const pick = defaultBankPick(bankOptions, customerLastBank, banks, companyBanks);
+    const valid = !!bankId && bankOptions.some((o) => o.value === bankId);
+    if (valid && bankId !== autoBank.current) return;
+    autoBank.current = pick;
     if (pick !== bankId) setBankId(pick);
-  }, [open, isEdit, loadingInvoice, original, bankOptions, banks, companyBanks, bankId, customerChanged]);
+  }, [open, isEdit, loadingInvoice, original, bankOptions, banks, companyBanks, bankId, customerChanged, customerLastBank]);
 
   const clientOptions = useMemo(() => clients.map((c) => ({ value: String(c.id), label: c.name })), [clients]);
   const siteBillOptions = useMemo(() => billToSiteOptions(sites, clients), [sites, clients]);
@@ -1083,7 +1088,6 @@ export function InvoiceFormDialog({
       currency,
       lines: chosen.map((l) => linePayload(l, forcedSite)),
     });
-    rememberBankChoice(bankId);
     toast.success(`Invoice ${invoiceLabel(inv)} created`);
     return inv;
   };
@@ -1115,7 +1119,6 @@ export function InvoiceFormDialog({
       // Only re-point the account when it was changed here.
       ...(bankId !== loadedBank.current ? bankPayload(bankId) : {}),
     });
-    rememberBankChoice(bankId);
     for (const lid of removed) await api.invoices.deleteLine(id, lid);
     for (const l of changed) {
       const p = linePayload(l, forcedSite);
@@ -1645,19 +1648,47 @@ function buildPreviewInvoice({
 }
 
 /**
+ * The account a new invoice starts on: the one this customer's last invoice used, else
+ * the client's default, else the company's default, else the first offered. A choice
+ * no longer offered (account deleted, other client's) is skipped.
+ */
+export function defaultBankPick(
+  options: { value: string }[],
+  customerLast: string | null | undefined,
+  clientBanks: { id: number; is_default?: boolean | null }[],
+  companyBanks: { id: number; is_default?: boolean | null }[]
+): string {
+  const offered = (v: string) => !!v && options.some((o) => o.value === v);
+  const clientDefault = clientBanks.find((b) => b.is_default);
+  const companyDefault = companyBanks.find((b) => b.is_default);
+  const candidates = [
+    customerLast || '',
+    clientDefault ? `cl:${clientDefault.id}` : '',
+    companyDefault ? `co:${companyDefault.id}` : '',
+    options[0]?.value || '',
+  ];
+  return candidates.find(offered) ?? '';
+}
+
+/**
  * Bank account picker for a new invoice: the company's accounts, plus the client's own
- * when there is a client. Starts on the account used last time, else the client's
- * default, else the company's default. Value is "co:<id>" / "cl:<id>" (see bankPayload).
+ * when there is a client. Starts on `customerLast` (the account on this customer's last
+ * invoice), else the client's default, else the company's default — see defaultBankPick.
+ * A hand-picked account is kept; an automatic pick follows the customer as it changes.
+ * Value is "co:<id>" / "cl:<id>" (see bankPayload).
  */
 export function InvoiceBankSelect({
   clientId,
+  customerLast,
   value,
   onChange,
 }: {
   clientId?: string;
+  customerLast?: string | null;
   value: string;
   onChange: (v: string) => void;
 }) {
+  const autoPick = useRef('');
   const [companyBanks, setCompanyBanks] = useState<CompanyBankAccount[]>([]);
   const [loadedClientBanks, setClientBanks] = useState<{ clientId: string; rows: ClientBankAccount[] }>({ clientId: '', rows: [] });
   useEffect(() => {
@@ -1689,18 +1720,12 @@ export function InvoiceBankSelect({
     [companyBanks, clientBanks]
   );
   useEffect(() => {
-    if (value && options.some((o) => o.value === value)) return;
-    const last = lastBankChoice();
-    const clientDefault = clientBanks.find((b) => b.is_default);
-    const companyDefault = companyBanks.find((b) => b.is_default);
-    const pick =
-      (last && options.some((o) => o.value === last) ? last : '') ||
-      (clientDefault ? `cl:${clientDefault.id}` : '') ||
-      (companyDefault ? `co:${companyDefault.id}` : '') ||
-      options[0]?.value ||
-      '';
+    const valid = !!value && options.some((o) => o.value === value);
+    if (valid && value !== autoPick.current) return; // picked by hand: keep it
+    const pick = defaultBankPick(options, customerLast, clientBanks, companyBanks);
+    autoPick.current = pick;
     if (pick !== value) onChange(pick);
-  }, [options, value, onChange, clientBanks, companyBanks]);
+  }, [options, value, onChange, clientBanks, companyBanks, customerLast]);
   return (
     <Select value={value || 'none'} onValueChange={(v) => onChange(v === 'none' ? '' : v)}>
       <SelectTrigger className="w-full">

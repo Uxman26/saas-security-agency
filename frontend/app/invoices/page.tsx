@@ -60,7 +60,6 @@ import {
   InvoiceBankSelect,
   LineItemsEditor,
   bankPayload,
-  rememberBankChoice,
   invoiceNumberHint,
   useNextInvoiceNumber,
   addLinePayload,
@@ -155,7 +154,7 @@ export default function InvoicesPage() {
   const [genDueDate, setGenDueDate] = useState(() => localDateOffset(30));
   const [genInvoiceNumber, setGenInvoiceNumber] = useState('');
   // Each client / site carries its own number sequence; the next one is filled in.
-  const { last: genLastNumber, resetSuggestion: resetGenNumber } = useNextInvoiceNumber({
+  const { last: genLastNumber, lastBank: genCustomerLastBank, resetSuggestion: resetGenNumber } = useNextInvoiceNumber({
     enabled: genOpen,
     clientId: genMode === 'client' ? genClientId : undefined,
     siteId: genMode === 'site' ? genSiteId : undefined,
@@ -309,7 +308,6 @@ export default function InvoicesPage() {
         ...(genBankId ? bankPayload(genBankId) : {}),
         lines: manual.map((l) => linePayload(l, forcedSite)),
       });
-      rememberBankChoice(genBankId);
       setGenOpen(false);
       setGenLines([]);
       loadInvoices();
@@ -364,7 +362,6 @@ export default function InvoicesPage() {
       // The bank account chosen in the dialog (generation itself uses the default one).
       if (genBankId) {
         await api.invoices.patch(inv.id, bankPayload(genBankId));
-        rememberBankChoice(genBankId);
       }
       if (manual.length || genBankId) inv = await api.invoices.get(inv.id);
       setGenOpen(false);
@@ -379,6 +376,8 @@ export default function InvoicesPage() {
       setGenDueDate(localDateOffset(30));
       setGenInvoiceNumber('');
       resetGenNumber();
+      // Fresh invoice: the bank account is picked again for the next customer.
+      setGenBankId('');
       loadInvoices();
       const shifts = (inv.lines ?? []).filter((l) => l.shift_date).length;
       toast.success(
@@ -1172,6 +1171,7 @@ export default function InvoicesPage() {
                                   return s?.client_id != null ? String(s.client_id) : undefined;
                                 })()
                           }
+                          customerLast={genCustomerLastBank}
                           value={genBankId}
                           onChange={setGenBankId}
                         />

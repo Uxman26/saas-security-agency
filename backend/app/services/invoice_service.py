@@ -75,6 +75,47 @@ def next_invoice_number(
     return nxt, last
 
 
+def last_bank_choice(
+    db: Session, company_id: int, client_id: Optional[int] = None, site_id: Optional[int] = None
+) -> Optional[str]:
+    """The bank account on this client's (or billed site's) most recent invoice, in the
+    form the invoice form's picker uses: "cl:<id>" for a client account, "co:<id>" for a
+    company account. None when there is no earlier invoice, or its account no longer
+    exists, so the form falls back to the default account.
+
+    Invoices store a copy of the company account's details rather than its id, so the
+    company account is found again by its account number and sort code.
+    """
+    from app.models import CompanyBankAccount
+
+    q = db.query(Invoice).filter(Invoice.company_id == company_id, Invoice.deleted_at.is_(None))
+    if site_id:
+        q = q.filter(Invoice.billed_site_id == site_id)
+    elif client_id:
+        q = q.filter(Invoice.client_id == client_id, Invoice.billed_site_id.is_(None))
+    else:
+        return None
+    inv = q.order_by(Invoice.created_at.desc(), Invoice.id.desc()).first()
+    if inv is None:
+        return None
+    if inv.client_bank_account_id:
+        return f"cl:{inv.client_bank_account_id}"
+
+    def _norm(v: Optional[str]) -> str:
+        return "".join(ch for ch in (v or "") if ch.isalnum()).lower()
+
+    number, sort = _norm(inv.payee_account_number), _norm(inv.payee_sort_code)
+    iban = _norm(inv.payee_iban)
+    if not number and not iban:
+        return None
+    for acc in db.query(CompanyBankAccount).filter(CompanyBankAccount.company_id == company_id).all():
+        if number and _norm(acc.account_number) == number and (not sort or _norm(acc.sort_code) == sort):
+            return f"co:{acc.id}"
+        if iban and _norm(acc.iban) == iban:
+            return f"co:{acc.id}"
+    return None
+
+
 def clean_invoice_number(
     db: Session, company_id: int, raw: Optional[str], exclude_id: Optional[int] = None
 ) -> Optional[str]:

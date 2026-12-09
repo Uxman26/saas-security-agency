@@ -47,6 +47,7 @@ import {
 import { StatusPieChart } from '@/components/charts/status-chart';
 import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { saveRecordNavOrder } from '@/components/record-nav';
 import { DueDateField } from '@/components/invoices/due-date-field';
 import {
   BillToTabs,
@@ -521,6 +522,10 @@ export default function InvoicesPage() {
 
   const canBulkDelete = can(user, 'invoices.delete');
   const filteredIds = useMemo(() => filteredRows.map((i) => i.id), [filteredRows]);
+  // The invoice page's Previous / Next walk this list, in the order shown here.
+  useEffect(() => {
+    if (!loading) saveRecordNavOrder('invoices', filteredIds);
+  }, [filteredIds, loading]);
   const pageIds = useMemo(() => pageRows.map((i) => i.id), [pageRows]);
   const selection = useBulkSelection(filteredIds);
 

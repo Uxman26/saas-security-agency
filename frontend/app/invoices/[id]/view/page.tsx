@@ -23,6 +23,7 @@ import { formatMoney } from '@/lib/rota-shifts-utils';
 import { Pill } from '@/components/module-dashboard';
 import { formatDateUK } from '@/lib/date-format';
 import { invoiceFilename, invoiceLabel } from '@/lib/invoice-utils';
+import { RecordNavButtons, readRecordNavOrder, recordNeighbours } from '@/components/record-nav';
 
 export default function InvoiceViewPage() {
   const params = useParams();
@@ -75,6 +76,29 @@ export default function InvoiceViewPage() {
   useEffect(() => {
     reload();
   }, [reload]);
+
+  // Previous / Next: the order the invoice list was showing; opened some other way
+  // (a link, a search result), every invoice, newest first.
+  const [navIds, setNavIds] = useState<number[]>([]);
+  useEffect(() => {
+    if (!id || Number.isNaN(id)) return;
+    const saved = readRecordNavOrder('invoices')?.map(Number).filter((n) => Number.isFinite(n));
+    if (saved && saved.includes(id)) {
+      setNavIds(saved);
+      return;
+    }
+    let cancelled = false;
+    api.invoices
+      .list()
+      .then((rows) => {
+        if (!cancelled) setNavIds(rows.map((r) => r.id).sort((a, b) => b - a));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+  const nav = recordNeighbours(navIds, id);
 
   useEffect(() => {
     if (searchParams.get('edit') === '1' && canEdit) setEditOpen(true);
@@ -156,6 +180,13 @@ export default function InvoiceViewPage() {
               {inv && (
                 <>
                   <h1 className="text-2xl font-bold">Invoice {invoiceLabel(inv)}</h1>
+                  <RecordNavButtons
+                    noun="invoice"
+                    index={nav.index}
+                    total={nav.total}
+                    onPrev={nav.prev != null ? () => router.push(`/invoices/${nav.prev}/view`) : null}
+                    onNext={nav.next != null ? () => router.push(`/invoices/${nav.next}/view`) : null}
+                  />
                   <div className="flex flex-wrap gap-2 ml-auto">
                     <Button variant="outline" size="sm" onClick={() => window.print()}>
                       <Printer className="size-4 mr-1" /> Print

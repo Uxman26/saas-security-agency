@@ -181,7 +181,8 @@ export default function AssignmentsPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [shiftFilter, setShiftFilter] = useState<string>('all');
-  const { sortKey, sortDir, toggleSort } = useTableSort();
+  // Latest shifts first; click a column header to sort another way.
+  const { sortKey, sortDir, toggleSort } = useTableSort('date', 'desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_TABLE_PAGE_SIZE);
 
@@ -297,7 +298,8 @@ export default function AssignmentsPage() {
         case 'site':
           return siteMap.get(a.site_id) ?? '';
         case 'date':
-          return a.date;
+          // Date then start time, so shifts on the same day are in order too.
+          return `${a.date ?? ''} ${a.shift_start ?? ''}`;
         case 'shift_type':
           return a.shift_type || '';
         case 'shift_hours':

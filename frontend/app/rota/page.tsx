@@ -75,7 +75,6 @@ type Tab = 'active' | 'draft' | 'old';
 /** The tabs on the page: each kind of rota, plus every rota in one list. */
 type HubTab = Tab | 'all';
 const HUB_TABS: HubTab[] = ['all', 'active', 'draft', 'old'];
-const ROTA_TAB_KEY = 'rota-hub-tab';
 type RotaView = 'list' | 'week' | 'month';
 
 /** Planned shifts on the grid, and how many of them reached staff (published). */
@@ -168,35 +167,20 @@ function RotaHubPage() {
   const urlTab = searchParams.get('tab');
   const urlHubTab: HubTab | null = HUB_TABS.includes(urlTab as HubTab) ? (urlTab as HubTab) : null;
 
-  // ?tab= wins; without it, the tab this browser last had open; else All rotas.
+  // ?tab= wins; otherwise All rotas. Opening Rotas from the menu always lands on All
+  // rotas — it used to reopen the tab last used in this browser (often Archived).
   const [tab, setTabState] = useState<HubTab>(urlHubTab ?? 'all');
-  useEffect(() => {
-    if (urlHubTab) return;
-    try {
-      const saved = window.localStorage.getItem(ROTA_TAB_KEY) as HubTab | null;
-      if (saved && HUB_TABS.includes(saved)) setTabState(saved);
-    } catch {
-      /* storage blocked: stay on All rotas */
-    }
-    // Only on arrival: later changes come from setTab below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // The tab lives in the URL (?tab=old) and in this browser, so a refresh, or coming
-  // back to Rotas later, opens the same tab.
+  // The tab lives in the URL (?tab=old), so a refresh, or Back from a rota, keeps it.
   const setTab = useCallback((next: HubTab) => {
     setTabState(next);
-    try {
-      window.localStorage.setItem(ROTA_TAB_KEY, next);
-    } catch {
-      /* storage blocked: the URL still keeps it */
-    }
     const url = new URL(window.location.href);
     url.searchParams.set('tab', next);
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
   // Back / forward, or a link to another tab, while the page stays mounted.
+  // A plain /rota link (the menu) while already here goes back to All rotas too.
   useEffect(() => {
-    if (urlHubTab) setTabState(urlHubTab);
+    setTabState(urlHubTab ?? 'all');
   }, [urlHubTab]);
   const [rotas, setRotas] = useState<RotaPlanListItem[]>([]);
   const [loading, setLoading] = useState(true);

@@ -2828,9 +2828,9 @@ export const api = {
       status: string;
       note?: string;
       hours?: string | number;
-      /** Agreed paid hours; required when status is 'cancelled_paid', ignored otherwise. */
+      /** Agreed paid hours; required when status is 'cancelled_paid' or 'last_min_cover'. */
       paid_hours?: string | number;
-      /** Agreed client billable hours; required when status is 'cancelled_paid'. */
+      /** Client billable hours; required when status is 'cancelled_paid' or 'last_min_cover'. */
       client_hours?: string | number;
     }): Promise<Attendance> =>
       request<Attendance>('/attendance/by-shift', { method: 'POST', body: JSON.stringify(data) }),

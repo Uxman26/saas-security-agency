@@ -16,7 +16,7 @@ import { api } from '@/lib/api';
 import { BulkActionBar, BulkDeleteButton, RowCheckbox, SelectAllCheckbox, useBulkSelection } from '@/components/bulk-select';
 import type { Attendance, Guard, Assignment, Site } from '@/lib/types';
 import { attStatusLabel, normalizeAttStatus } from '@/lib/rota-shifts-utils';
-import { isCancelledStatus } from '@/lib/rota-shifts-types';
+import { hasAgreedHours, isCancelledStatus } from '@/lib/rota-shifts-types';
 import { SortableHead, TablePaginationBar } from '@/components/table-controls';
 import { DEFAULT_TABLE_PAGE_SIZE, useTableList, useTableSort } from '@/lib/use-table-list';
 import { ModulePage, ModuleTabs } from '@/components/module-layout';
@@ -63,6 +63,7 @@ const STATUS_OPTIONS = [
   { value: 'no_show', label: 'No Show' },
   { value: 'cancelled', label: 'Cancelled - Not Paid' },
   { value: 'cancelled_paid', label: 'Cancelled - Paid' },
+  { value: 'last_min_cover', label: 'Last Min Cover' },
 ];
 
 function displayStatus(status?: string | null) {
@@ -89,7 +90,7 @@ function statusTone(status?: string | null): 'positive' | 'danger' | 'warning' |
   const s = normalizeAttStatus(status);
   if (s === 'on_time') return 'positive';
   if (s === 'late' || s === 'no_show') return 'danger';
-  if (s === 'cancelled_paid') return 'info';
+  if (s === 'cancelled_paid' || s === 'last_min_cover') return 'info';
   if (s === 'cancelled' || s === 'absent') return 'warning';
   return 'muted';
 }
@@ -241,22 +242,22 @@ export default function AttendancePage() {
       toast.error(
         isCancelledStatus(editStatus)
           ? 'A cancellation note is required'
-          : 'Note is required for Late, Absent, and No show'
+          : 'Note is required for Late, Absent, No show and Last Min Cover'
       );
       return;
     }
     let paidHours: number | null = null;
     let clientHours: number | null = null;
-    if (editStatus === 'cancelled_paid') {
+    if (hasAgreedHours(editStatus)) {
       const n = Number(editPaidHours.trim());
       if (!editPaidHours.trim() || !Number.isFinite(n) || n < 0 || n > 24) {
-        toast.error('Enter the agreed paid hours (0\u201324) for this cancellation');
+        toast.error('Enter the paid hours (0\u201324) for this shift');
         return;
       }
       paidHours = Number(n.toFixed(2));
       const nc = Number(editClientHours.trim());
       if (!editClientHours.trim() || !Number.isFinite(nc) || nc < 0 || nc > 24) {
-        toast.error('Enter the agreed client hours (0\u201324) for this cancellation');
+        toast.error('Enter the client hours (0\u201324) for this shift');
         return;
       }
       clientHours = Number(nc.toFixed(2));
@@ -1226,7 +1227,7 @@ export default function AttendancePage() {
                                     <Pill dot tone={statusTone(a.status)}>
                                       {displayStatus(a.status)}
                                     </Pill>
-                                    {a.status === 'cancelled_paid' && a.paid_hours != null ? (
+                                    {hasAgreedHours(a.status) && a.paid_hours != null ? (
                                       <span className="text-xs text-muted-foreground">
                                         Paid: {Number(a.paid_hours).toFixed(2)}h
                                         {a.client_hours != null
@@ -1332,7 +1333,7 @@ export default function AttendancePage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  {editStatus === 'cancelled_paid' ? (
+                  {hasAgreedHours(editStatus) ? (
                     <>
                       <div className="space-y-1">
                         <Label>

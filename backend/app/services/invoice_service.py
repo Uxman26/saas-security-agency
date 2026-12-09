@@ -13,7 +13,7 @@ from app.services.early_finish_hours import agreed_early_finish_hours, agreed_ho
 from app.services.rate_service import resolve_billing_rate
 from app.services.special_day_service import special_date_set
 from app.services.rota_service import calc_shift_hours, normalize_shift_type
-from app.services.attendance_service import CANCELLED_PAID, CANCELLED_UNPAID, _company_zone
+from app.services.attendance_service import CANCELLED_PAID, CANCELLED_UNPAID, LAST_MIN_COVER, _company_zone
 from app.services.work_filters import resolve_work_scope
 from app.services.recycle_bin import archive as _bin_archive
 from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
@@ -152,6 +152,11 @@ def _billable_hours_for_shift(
         status = CANCELLED_UNPAID
     if status in (CANCELLED_UNPAID, "no_show", "noshow", "absent"):
         return None
+    if status == LAST_MIN_COVER:
+        # The client pays the full shift whatever time the cover arrived; client_hours
+        # holds that figure, and the scheduled span stands in if it was left blank.
+        client = _parse_att_hours(att.get("clientHours") if "clientHours" in att else att.get("client_hours"))
+        return scheduled_hours if client is None else max(0.0, client)
     if status == CANCELLED_PAID:
         client = _parse_att_hours(att.get("clientHours") if "clientHours" in att else att.get("client_hours"))
         if client is None:

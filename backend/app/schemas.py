@@ -1620,10 +1620,10 @@ class AttendanceBase(BaseModel):
     booked_off_at: Optional[datetime] = None
     status: Optional[str] = "on_time"
     note: Optional[str] = None
-    # Only meaningful on status "cancelled_paid": the hours agreed for payment when a
-    # shift was cancelled after pay had been agreed.
+    # Only meaningful on status "cancelled_paid" (hours agreed for payment when a shift
+    # was cancelled after pay had been agreed) or "last_min_cover" (hours from arrival).
     paid_hours: Optional[float] = None
-    # Only meaningful on status "cancelled_paid": hours agreed with the client for billing.
+    # Only meaningful on "cancelled_paid" / "last_min_cover": hours billed to the client.
     client_hours: Optional[float] = None
 
 class AttendanceCreate(AttendanceBase):

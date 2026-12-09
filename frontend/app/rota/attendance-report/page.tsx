@@ -414,6 +414,7 @@ export default function RotaAttendanceReportPage() {
                                     status === 'no_show' && 'bg-red-500/15',
                                     status === 'cancelled' && 'bg-slate-500/15',
                                     status === 'cancelled_paid' && 'bg-violet-500/15',
+                                    status === 'last_min_cover' && 'bg-sky-500/15',
                                     !status && 'bg-muted'
                                   )}
                                 >

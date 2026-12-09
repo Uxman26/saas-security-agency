@@ -16,6 +16,7 @@ export const ATT_LABELS: Record<string, string> = {
   no_show: 'No show',
   cancelled: 'Cancelled - Not Paid',
   cancelled_paid: 'Cancelled - Paid',
+  last_min_cover: 'Last Min Cover',
   pending: 'Due today',
   scheduled: 'Upcoming',
 };
@@ -64,8 +65,10 @@ function ProblemShifts({
                 </TableCell>
                 <TableCell className="text-right tabular-nums py-1.5">
                   {sh.hours.toFixed(2)}h
-                  {sh.attendance_status === 'cancelled_paid' ? (
-                    <span className="ml-1 text-xs font-normal text-muted-foreground">agreed</span>
+                  {sh.attendance_status === 'cancelled_paid' || sh.attendance_status === 'last_min_cover' ? (
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">
+                      {sh.attendance_status === 'last_min_cover' ? 'from arrival' : 'agreed'}
+                    </span>
                   ) : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground py-1.5">
@@ -279,7 +282,9 @@ export function PayPreviewDetail({
                       title={
                         sh.attendance_status === 'cancelled_paid'
                           ? `Agreed on cancellation · ${sh.scheduled_hours.toFixed(2)} rota'd`
-                          : undefined
+                          : sh.attendance_status === 'last_min_cover'
+                            ? `Paid from arrival · ${sh.scheduled_hours.toFixed(2)} rota'd`
+                            : undefined
                       }
                     >
                       {sh.hours.toFixed(2)}

@@ -9,6 +9,7 @@ export type AttStatusFilter =
   | 'finished_early'
   | 'overtime'
   | 'cancelled_paid'
+  | 'last_min_cover'
   | 'cancelled'
   | 'not_booked_on'
   | 'not_booked_off';
@@ -21,6 +22,7 @@ export const ATT_STATUS_FILTERS: { value: AttStatusFilter; label: string }[] = [
   { value: 'finished_early', label: 'Finished Early' },
   { value: 'overtime', label: 'Overtime' },
   { value: 'cancelled_paid', label: 'Cancelled - Paid' },
+  { value: 'last_min_cover', label: 'Last Min Cover' },
   { value: 'cancelled', label: 'Cancelled - Not Paid' },
 ];
 

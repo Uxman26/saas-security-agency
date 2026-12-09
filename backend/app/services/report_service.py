@@ -146,6 +146,7 @@ def _attendance_breakdown(db: Session, company_id: int, days: int = 30) -> list[
         "no_show": "No show",
         "cancelled": "Cancelled (not paid)",
         "cancelled_paid": "Cancelled (paid)",
+        "last_min_cover": "Last min cover",
     }
     return [
         ChartPoint(label=labels.get((r[0] or "unknown"), r[0] or "Other"), value=float(r[1]))

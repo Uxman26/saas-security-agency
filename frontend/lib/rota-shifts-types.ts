@@ -79,7 +79,14 @@ export type EmployeeRec = {
  * every tally, colour and payable check that already branches on the status string keeps
  * telling paid and unpaid cancellations apart without consulting a second field.
  */
-export type AttStatus = 'on_time' | 'late' | 'absent' | 'no_show' | 'cancelled' | 'cancelled_paid';
+export type AttStatus =
+  | 'on_time'
+  | 'late'
+  | 'absent'
+  | 'no_show'
+  | 'cancelled'
+  | 'cancelled_paid'
+  | 'last_min_cover';
 
 export const CANCELLED_STATUSES: readonly AttStatus[] = ['cancelled', 'cancelled_paid'];
 
@@ -87,15 +94,26 @@ export function isCancelledStatus(s: AttStatus | string | null | undefined): boo
   return s === 'cancelled' || s === 'cancelled_paid';
 }
 
+/**
+ * Statuses paid and billed on agreed figures instead of the shift's span: a paid
+ * cancellation, and Last Min Cover (client charged the full shift, staff paid only
+ * from the time they arrived).
+ */
+export function hasAgreedHours(s: AttStatus | string | null | undefined): boolean {
+  return s === 'cancelled_paid' || s === 'last_min_cover';
+}
+
 export type AttendanceRec = {
   status: AttStatus;
   hours: string;
   note: string;
   lateMinutes?: number;
-  /** Hours agreed for payment on a paid cancellation. Unset on every other status. */
+  /** Hours agreed for payment on a paid cancellation / Last Min Cover. Unset otherwise. */
   paidHours?: string;
-  /** Hours agreed with the client for billing on a paid cancellation. */
+  /** Hours billed to the client on a paid cancellation / Last Min Cover. */
   clientHours?: string;
+  /** Last Min Cover only: when the cover arrived (HH:MM); paid hours are worked out from it. */
+  arrivedAt?: string;
   synced?: boolean;
   empId: string;
   dk: string;

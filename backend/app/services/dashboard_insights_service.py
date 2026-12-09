@@ -29,7 +29,7 @@ OPEN_INVOICE = ("sent", "issued", "unpaid", "partial", "overdue")
 ON_TIME = ("on_time", "present")
 ABSENT = ("absent", "no_show")
 CANCELLED = ("cancelled", "cancelled_paid")
-ATTENDED = ON_TIME + ("late",)
+ATTENDED = ON_TIME + ("late", "last_min_cover")
 MAX_POINTS = 31
 
 

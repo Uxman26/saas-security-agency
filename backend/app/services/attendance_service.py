@@ -22,6 +22,12 @@ logger = logging.getLogger(__name__)
 CANCELLED_UNPAID = "cancelled"
 CANCELLED_PAID = "cancelled_paid"
 CANCELLED_STATUSES = frozenset({CANCELLED_UNPAID, CANCELLED_PAID})
+# Last minute cover: someone stepped in at short notice. The client is charged the full
+# shift (client_hours) but the guard is paid only from when they arrived (paid_hours).
+LAST_MIN_COVER = "last_min_cover"
+# Statuses whose pay and billing come from the agreed paid_hours / client_hours figures
+# instead of the shift's span.
+AGREED_HOURS_STATUSES = frozenset({CANCELLED_PAID, LAST_MIN_COVER})
 
 ALLOWED_STATUS = {
     "on_time",
@@ -32,6 +38,7 @@ ALLOWED_STATUS = {
     "present",
     CANCELLED_UNPAID,
     CANCELLED_PAID,
+    LAST_MIN_COVER,
 }
 STATUS_ALIASES = {"present": "on_time", "cancelled_unpaid": CANCELLED_UNPAID}
 
@@ -191,12 +198,11 @@ def _append_note(existing: Optional[str], addition: str) -> Optional[str]:
 
 
 def _validated_cancel_hours(status: str, raw, *, label: str) -> Optional[float]:
-    if status != CANCELLED_PAID:
+    if status not in AGREED_HOURS_STATUSES:
         return None
     if raw is None or (isinstance(raw, str) and not raw.strip()):
-        raise HTTPException(
-            status_code=400, detail=f"{label} are required for a paid cancellation"
-        )
+        what = "last minute cover" if status == LAST_MIN_COVER else "a paid cancellation"
+        raise HTTPException(status_code=400, detail=f"{label} are required for {what}")
     try:
         hours = float(raw)
     except (TypeError, ValueError):
@@ -996,7 +1002,7 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
     att.updated_by_user_id = user_id
     if status in ("absent", "no_show") or status in CANCELLED_STATUSES:
         pass
-    elif status == "late" and not att.booked_at:
+    elif status in ("late", LAST_MIN_COVER) and not att.booked_at:
         att.booked_at = datetime.utcnow()
     elif status == "on_time" and not att.booked_at:
         att.booked_at = datetime.utcnow()

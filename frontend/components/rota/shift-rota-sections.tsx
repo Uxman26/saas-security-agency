@@ -1,7 +1,7 @@
 'use client';
 
 import type { AttendanceRec, ShiftRec } from '@/lib/rota-shifts-types';
-import { isCancelledStatus, shiftTypeOption } from '@/lib/rota-shifts-types';
+import { hasAgreedHours, isCancelledStatus, shiftTypeOption } from '@/lib/rota-shifts-types';
 import {
   agreedClientHours,
   agreedPaidHours,
@@ -122,7 +122,7 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
               >
                 {attLine}
               </div>
-              {attStatus === 'cancelled_paid' ? (
+              {hasAgreedHours(attStatus) ? (
                 <div className={cn(bodyCls, 'text-muted-foreground')}>
                   Paid: {agreedPaidHours(attendance).toFixed(2)}h
                   {agreedClientHours(attendance) > 0 ||

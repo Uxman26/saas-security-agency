@@ -50,7 +50,7 @@ def staff_individual_report(db: Session, user_id: int, guard_id: int, start_date
     details = list_rota_details(db, user_id, start_date, end_date, guard_id=guard_id)
     today = date.today()
     scheduled = sum(1 for d in details if d.date >= today or d.attendance_status == "scheduled")
-    completed = sum(1 for d in details if d.date < today and d.attendance_status in ("on_time", "late", "absent"))
+    completed = sum(1 for d in details if d.date < today and d.attendance_status in ("on_time", "late", "last_min_cover", "absent"))
     total_hours = round(sum(d.hours for d in details), 2)
     summary = rota_summary(db, user_id, start_date, end_date, guard_id=guard_id)
     ot = summary[0].overtime_hours if summary else 0

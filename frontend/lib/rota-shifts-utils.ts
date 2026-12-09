@@ -1,5 +1,6 @@
 import { addDays, format, parseISO } from 'date-fns';
 import type { AttStatus, PayType, ShiftRec } from './rota-shifts-types';
+import { hasAgreedHours } from './rota-shifts-types';
 
 export function dateKey(d: Date) {
   return format(d, 'yyyy-MM-dd');
@@ -200,6 +201,7 @@ const ATT_STATUSES: readonly AttStatus[] = [
   'no_show',
   'cancelled',
   'cancelled_paid',
+  'last_min_cover',
 ];
 
 export function normalizeAttStatus(s: string | undefined | null): AttStatus | null {
@@ -209,18 +211,18 @@ export function normalizeAttStatus(s: string | undefined | null): AttStatus | nu
   return (ATT_STATUSES as readonly string[]).includes(s) ? (s as AttStatus) : null;
 }
 
-/** Hours agreed for payment on a paid cancellation; 0 for every other status. */
+/** Hours agreed for payment on a paid cancellation / Last Min Cover; 0 for every other status. */
 export function agreedPaidHours(att: { status?: string; paidHours?: string } | null | undefined): number {
-  if (normalizeAttStatus(att?.status ?? null) !== 'cancelled_paid') return 0;
+  if (!hasAgreedHours(normalizeAttStatus(att?.status ?? null))) return 0;
   const n = Number(String(att?.paidHours ?? '').trim());
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** Hours agreed with the client for billing on a paid cancellation; 0 otherwise. */
+/** Hours billed to the client on a paid cancellation / Last Min Cover; 0 otherwise. */
 export function agreedClientHours(
   att: { status?: string; clientHours?: string } | null | undefined
 ): number {
-  if (normalizeAttStatus(att?.status ?? null) !== 'cancelled_paid') return 0;
+  if (!hasAgreedHours(normalizeAttStatus(att?.status ?? null))) return 0;
   const n = Number(String(att?.clientHours ?? '').trim());
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -316,6 +318,8 @@ export function attStatusLabel(s: AttStatus | string | null | undefined): string
       return 'Cancelled - Not Paid';
     case 'cancelled_paid':
       return 'Cancelled - Paid';
+    case 'last_min_cover':
+      return 'Last Min Cover';
     default:
       return '—';
   }
@@ -336,6 +340,8 @@ export function attStatusBarColor(s: AttStatus | string | null | undefined): str
       return '#94a3b8';
     case 'cancelled_paid':
       return '#8b5cf6';
+    case 'last_min_cover':
+      return '#0ea5e9';
     default:
       return '#64748b';
   }
@@ -377,7 +383,7 @@ export function agreedEarlyFinishHours(
 ): { payable: number | null; chargeable: number | null } {
   const status = normalizeAttStatus(att?.status ?? null);
   const early = latestShiftAdjustment(sh, 'early_finish');
-  if (!early || status === 'absent' || status === 'no_show' || status === 'cancelled' || status === 'cancelled_paid') {
+  if (!early || status === 'absent' || status === 'no_show' || status === 'cancelled' || hasAgreedHours(status)) {
     return { payable: null, chargeable: null };
   }
   const read = (v: string | undefined): number | null => {
@@ -406,6 +412,11 @@ export function chargeableHoursForAttendance(
       const n = Number(agreed);
       return Number.isFinite(n) && n > 0 ? n : 0;
     }
+  }
+  if (status === 'last_min_cover') {
+    // The client pays the full shift, whatever time the cover arrived.
+    const n = Number(String(att?.clientHours ?? '').trim());
+    return String(att?.clientHours ?? '').trim() && Number.isFinite(n) && n >= 0 ? n : clientChargeableHours(sh);
   }
   return agreedEarlyFinishHours(sh, att).chargeable ?? clientChargeableHours(sh);
 }
@@ -447,7 +458,7 @@ export function countedHoursForAttendance(
 ): number {
   const status = normalizeAttStatus(att?.status ?? null);
   if (status === 'absent' || status === 'no_show' || status === 'cancelled') return 0;
-  if (status === 'cancelled_paid') return agreedPaidHours(att);
+  if (hasAgreedHours(status)) return agreedPaidHours(att);
   const agreedEarly = agreedEarlyFinishHours(sh, att).payable;
   if (agreedEarly != null) return agreedEarly;
   // Always derive from the shift + inclBreaks so the Incl./Excl. breaks toggle works.
@@ -466,7 +477,7 @@ export function payableHoursForAttendance(
   inclBreaks = false
 ): number {
   const status = normalizeAttStatus(att?.status ?? null);
-  if (status === 'cancelled_paid') return agreedPaidHours(att);
+  if (hasAgreedHours(status)) return agreedPaidHours(att);
   const agreedEarly = agreedEarlyFinishHours(sh, att).payable;
   if (agreedEarly != null) return agreedEarly;
   if (status !== 'on_time' && status !== 'late') return 0;

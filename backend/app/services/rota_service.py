@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session, joinedload
 from app.models import Assignment, Attendance, Client, Guard, RotaPlan, ShiftEarlyFinishLog, ShiftLateLog, ShiftOvertimeLog, Site, User
 from app.schemas import RotaDetailResponse, RotaSummaryRow
 from app.services.attendance_service import (
+    AGREED_HOURS_STATUSES,
     CANCELLED_PAID,
+    LAST_MIN_COVER,
     CANCELLED_STATUSES,
     DEFAULT_COMPANY_TZ,
     _company_zone,
@@ -174,7 +176,9 @@ def _attendance_status(
     # the calendar, a book-on that was recorded before it was called off, and any lateness
     # logged against the original start.
     recorded = (att.status or "").strip() if att else ""
-    if recorded in CANCELLED_STATUSES:
+    # Last minute cover is settled by its agreed hours (paid from arrival, client billed
+    # in full), so it is reported as such rather than as a plain book-on.
+    if recorded in CANCELLED_STATUSES or recorded == LAST_MIN_COVER:
         return recorded
     if att and att.booked_off_at:
         raw = recorded.lower()
@@ -378,9 +382,9 @@ def list_rota_details(
                 pay_type=None if redact_rates else a.pay_type,
                 rota_plan_id=a.rota_plan_id,
                 paid_hours=(
-                    att.paid_hours if att and status == CANCELLED_PAID else None if redact_rates else agreed_early
+                    att.paid_hours if att and status in AGREED_HOURS_STATUSES else None if redact_rates else agreed_early
                 ),
-                client_hours=att.client_hours if att and status == CANCELLED_PAID else agreed_early_client,
+                client_hours=att.client_hours if att and status in AGREED_HOURS_STATUSES else agreed_early_client,
                 note=(att.note if att and att.note else None),
                 gps_verified=gps_verified_for(
                     getattr(att, "latitude", None),

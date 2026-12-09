@@ -7,7 +7,7 @@ from datetime import date
 from app.models import Client, Payroll, Guard, Site, RotaPlan
 from app.schemas import PayrollCreate, PayrollUpdate, PayrollResponse
 from app.services.early_finish_hours import agreed_early_finish_hours, agreed_hours_apply
-from app.services.attendance_service import CANCELLED_PAID
+from app.services.attendance_service import AGREED_HOURS_STATUSES, CANCELLED_PAID, LAST_MIN_COVER
 from app.services.company_service import get_company_by_user_id
 from app.services.work_filters import guard_ids_for_scope, resolve_work_scope
 from app.services.recycle_bin import archive as _bin_archive
@@ -83,7 +83,7 @@ def _planner_payroll_lines(
                 agreed = agreed_early_finish_hours(shift)[0] if agreed_hours_apply(status) else None
                 if status not in PAYABLE_STATUSES and agreed is None:
                     continue
-                if status == CANCELLED_PAID:
+                if status in AGREED_HOURS_STATUSES:
                     hours = max(0.0, _number(record.get("paidHours")))
                 elif agreed is not None:
                     hours = agreed
@@ -453,7 +453,7 @@ def calculate_payroll_batch(
 # not worked but was agreed to be paid anyway, on its own agreed hours rather than the
 # shift's span. Anything else — absent, an unpaid cancellation, pending, or a future shift
 # nobody has marked yet — is rota'd but not payable.
-PAYABLE_STATUSES = frozenset({"on_time", "late", CANCELLED_PAID})
+PAYABLE_STATUSES = frozenset({"on_time", "late", CANCELLED_PAID, LAST_MIN_COVER})
 # Not due yet: a future shift, or one today that nobody has marked. Neither is missed.
 UPCOMING_STATUSES = frozenset({"scheduled", "pending"})
 
@@ -526,8 +526,9 @@ def preview_pay(
         actual = getattr(d, "payable_hours", None)
         if actual is None:
             actual = getattr(d, "actual_hours", None)
-        # paid_hours is only set on a paid cancellation or an agreed early finish.
-        agreed_hours = d.attendance_status == CANCELLED_PAID or d.paid_hours is not None
+        # paid_hours is only set on a paid cancellation, last minute cover (paid from
+        # arrival) or an agreed early finish.
+        agreed_hours = d.attendance_status in AGREED_HOURS_STATUSES or d.paid_hours is not None
         hours = (
             round(max(0.0, _number(d.paid_hours)), 2)
             if agreed_hours

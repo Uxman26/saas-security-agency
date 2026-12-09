@@ -11,7 +11,7 @@ from app.schemas import RotaPlanCopy, RotaPlanCreate, RotaPlanDetail, RotaPlanLi
 from app.services import shift_audit_service
 from app.services.recycle_bin import archive as _bin_archive
 from app.services.company_service import get_company_by_user_id
-from app.services.attendance_service import CANCELLED_PAID, CANCELLED_UNPAID
+from app.services.attendance_service import AGREED_HOURS_STATUSES, CANCELLED_PAID, CANCELLED_UNPAID, LAST_MIN_COVER
 from app.services.early_finish_hours import agreed_early_finish_hours
 from app.services.rate_service import normalize_pay_type
 from app.services.rota_service import _late_minutes, normalize_shift_type
@@ -1231,6 +1231,7 @@ ATTENDANCE_STATUSES = {
     "early_leave",
     CANCELLED_UNPAID,
     CANCELLED_PAID,
+    LAST_MIN_COVER,
 }
 
 
@@ -1958,13 +1959,13 @@ def _publish_guards(
                 guard_id=emp_guard_id,
                 status=status,
                 note=note,
-                paid_hours=paid_hours if status == CANCELLED_PAID else None,
-                client_hours=client_hours if status == CANCELLED_PAID else None,
+                paid_hours=paid_hours if status in AGREED_HOURS_STATUSES else None,
+                client_hours=client_hours if status in AGREED_HOURS_STATUSES else None,
                 updated_by_user_id=user_id,
             )
             if booked_at:
                 marked.booked_at = booked_at
-            elif status in {"on_time", "late"}:
+            elif status in {"on_time", "late", LAST_MIN_COVER}:
                 marked.booked_at = datetime.now(timezone.utc)
             db.add(marked)
         created += 1

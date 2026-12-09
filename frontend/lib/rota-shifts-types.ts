@@ -96,7 +96,7 @@ export function isCancelledStatus(s: AttStatus | string | null | undefined): boo
 
 /**
  * Statuses paid and billed on agreed figures instead of the shift's span: a paid
- * cancellation, and Last Min Cover (client charged the full shift, staff paid only
+ * cancellation, and Last-Minute Booking (client charged the full shift, staff paid only
  * from the time they arrived).
  */
 export function hasAgreedHours(s: AttStatus | string | null | undefined): boolean {
@@ -108,11 +108,11 @@ export type AttendanceRec = {
   hours: string;
   note: string;
   lateMinutes?: number;
-  /** Hours agreed for payment on a paid cancellation / Last Min Cover. Unset otherwise. */
+  /** Hours agreed for payment on a paid cancellation / Last-Minute Booking. Unset otherwise. */
   paidHours?: string;
-  /** Hours billed to the client on a paid cancellation / Last Min Cover. */
+  /** Hours billed to the client on a paid cancellation / Last-Minute Booking. */
   clientHours?: string;
-  /** Last Min Cover only: when the cover arrived (HH:MM); paid hours are worked out from it. */
+  /** Last-Minute Booking only: when the cover arrived (HH:MM); paid hours are worked out from it. */
   arrivedAt?: string;
   synced?: boolean;
   empId: string;

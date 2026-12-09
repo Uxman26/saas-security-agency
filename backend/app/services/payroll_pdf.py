@@ -29,7 +29,7 @@ ATT_LABELS = {
     "no_show": "No show",
     "cancelled": "Cancelled (not paid)",
     "cancelled_paid": "Cancelled (paid)",
-    "last_min_cover": "Last min cover",
+    "last_min_cover": "Last-minute booking",
     "pending": "Not marked",
     "scheduled": "Upcoming",
 }

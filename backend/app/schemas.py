@@ -1621,7 +1621,7 @@ class AttendanceBase(BaseModel):
     status: Optional[str] = "on_time"
     note: Optional[str] = None
     # Only meaningful on status "cancelled_paid" (hours agreed for payment when a shift
-    # was cancelled after pay had been agreed) or "last_min_cover" (hours from arrival).
+    # was cancelled after pay had been agreed) or "last_min_cover" (last-minute booking: hours payable to staff).
     paid_hours: Optional[float] = None
     # Only meaningful on "cancelled_paid" / "last_min_cover": hours billed to the client.
     client_hours: Optional[float] = None
@@ -1698,6 +1698,8 @@ class AttendanceByShiftRequest(BaseModel):
     hours: Optional[float] = None
     paid_hours: Optional[float] = None
     client_hours: Optional[float] = None
+    # Last-minute booking only: HH:MM the staff member got to site; becomes the book-on.
+    arrived_at: Optional[str] = None
 
     @field_validator("hours", "paid_hours", "client_hours", mode="before")
     @classmethod

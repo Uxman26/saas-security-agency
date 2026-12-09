@@ -22,7 +22,7 @@ export const ATT_STATUS_FILTERS: { value: AttStatusFilter; label: string }[] = [
   { value: 'finished_early', label: 'Finished Early' },
   { value: 'overtime', label: 'Overtime' },
   { value: 'cancelled_paid', label: 'Cancelled - Paid' },
-  { value: 'last_min_cover', label: 'Last Min Cover' },
+  { value: 'last_min_cover', label: 'Last-Minute Booking' },
   { value: 'cancelled', label: 'Cancelled - Not Paid' },
 ];
 
@@ -90,6 +90,8 @@ export type AttMetrics = {
   totalShifts: number;
   onTime: number;
   late: number;
+  /** Last-minute bookings: already on site, so they count as present. */
+  lastMinute: number;
   noShow: number;
   finishedEarly: number;
   overtime: number;
@@ -103,6 +105,7 @@ export function computeAttMetrics(rows: Attendance[], notOn: number, notOff: num
   const staff = new Set(rows.map((r) => r.guard_id));
   let onTime = 0;
   let late = 0;
+  let lastMinute = 0;
   let noShow = 0;
   let finishedEarly = 0;
   let overtime = 0;
@@ -112,6 +115,7 @@ export function computeAttMetrics(rows: Attendance[], notOn: number, notOff: num
     const s = normalizeAttStatus(a.status);
     if (s === 'on_time') onTime++;
     else if (s === 'late') late++;
+    else if (s === 'last_min_cover') lastMinute++;
     else if (s === 'no_show') noShow++;
     else if (s === 'cancelled_paid') cancelledPaid++;
     else if (s === 'cancelled') cancelledNotPaid++;
@@ -123,6 +127,7 @@ export function computeAttMetrics(rows: Attendance[], notOn: number, notOff: num
     totalShifts: rows.length,
     onTime,
     late,
+    lastMinute,
     noShow,
     finishedEarly,
     overtime,
@@ -166,6 +171,8 @@ export type GroupRow = {
   staff: number;
   onTime: number;
   late: number;
+  /** Last-minute bookings: already on site, so they count as present. */
+  lastMinute: number;
   noShow: number;
   finishedEarly: number;
   overtime: number;
@@ -183,6 +190,7 @@ function emptyGroup(key: string, label: string): GroupRow {
     staff: 0,
     onTime: 0,
     late: 0,
+    lastMinute: 0,
     noShow: 0,
     finishedEarly: 0,
     overtime: 0,
@@ -200,6 +208,7 @@ function bumpGroup(g: GroupRow, a: Attendance, staffSet: Set<number>) {
   const s = normalizeAttStatus(a.status);
   if (s === 'on_time') g.onTime++;
   else if (s === 'late') g.late++;
+  else if (s === 'last_min_cover') g.lastMinute++;
   else if (s === 'no_show') g.noShow++;
   else if (s === 'cancelled_paid') g.cancelledPaid++;
   else if (s === 'cancelled') g.cancelledNotPaid++;

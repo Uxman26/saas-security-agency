@@ -57,7 +57,7 @@ function hrs(n: number): string {
 function hoursReason(status: string | null, marked: boolean, early: boolean): string {
   if (status === 'absent' || status === 'no_show' || status === 'cancelled') return `${attStatusLabel(status)} — counts 0`;
   if (status === 'cancelled_paid') return 'Paid cancellation — agreed paid hours';
-  if (status === 'last_min_cover') return 'Last min cover — paid from arrival';
+  if (status === 'last_min_cover') return 'Last-minute booking — agreed staff hours';
   if (early) return 'Early finish — agreed payable hours';
   if (!marked) return 'Not marked — counted as scheduled';
   return 'Scheduled hours';
@@ -65,7 +65,7 @@ function hoursReason(status: string | null, marked: boolean, early: boolean): st
 
 function payReason(status: string | null, marked: boolean, early: boolean): string {
   if (status === 'cancelled_paid') return 'Paid cancellation — agreed paid hours';
-  if (status === 'last_min_cover') return 'Last min cover — paid from arrival';
+  if (status === 'last_min_cover') return 'Last-minute booking — agreed staff hours';
   if (early) return 'Early finish — agreed payable hours';
   if (status === 'on_time' || status === 'late') return 'Worked';
   if (!marked) return 'Not marked — not paid until attendance is marked';
@@ -75,7 +75,7 @@ function payReason(status: string | null, marked: boolean, early: boolean): stri
 function chargeReason(status: string | null, marked: boolean, early: boolean): string {
   if (status === 'cancelled') return 'Cancelled (unpaid) — not charged';
   if (status === 'cancelled_paid') return 'Paid cancellation — agreed client hours';
-  if (status === 'last_min_cover') return 'Last min cover — full shift charged';
+  if (status === 'last_min_cover') return 'Last-minute booking — agreed client hours';
   if (early) return 'Early finish — agreed chargeable hours';
   if (!marked) return 'Not marked — not charged until attendance is marked';
   return 'Charged scheduled hours';

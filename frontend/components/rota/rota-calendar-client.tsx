@@ -167,8 +167,9 @@ const ATT_STATUS_OPTIONS: { value: AttStatus; label: string }[] = [
   { value: 'absent', label: 'Absent' },
   { value: 'no_show', label: 'No show' },
   { value: 'cancelled', label: 'Cancelled' },
-  // Client is charged the full shift; the cover is paid only from when they arrived.
-  { value: 'last_min_cover', label: 'Last Min Cover' },
+  // Booked at short notice and already on site (counts as present): staff and client hours
+  // are entered separately, and the arrival time is the book-on.
+  { value: 'last_min_cover', label: 'Last-Minute Booking' },
 ];
 
 const ATT_PAYMENT_OPTIONS: { value: AttStatus; label: string }[] = [
@@ -1559,16 +1560,16 @@ export function RotaCalendarClient() {
       toast.error(
         isCancelledStatus(status)
           ? 'A cancellation note is required'
-          : 'Note is required for Late, Absent, No show and Last Min Cover'
+          : 'Note is required for Late, Absent, No show and Last-Minute Booking'
       );
       return;
     }
-    // A paid cancellation / Last Min Cover needs separate staff-pay and client-bill
+    // A paid cancellation / Last-Minute Booking needs separate staff-pay and client-bill
     // figures; neither has a sensible fallback if left blank.
     let paidHours: string | undefined;
     let clientHours: string | undefined;
     if (hasAgreedHours(status)) {
-      const what = status === 'last_min_cover' ? 'this last minute cover' : 'this cancellation';
+      const what = status === 'last_min_cover' ? 'this last-minute booking' : 'this cancellation';
       const rawPaid = String(attRec.paidHours ?? '').trim();
       const nPaid = Number(rawPaid);
       if (!rawPaid || !Number.isFinite(nPaid) || nPaid < 0 || nPaid > 24) {
@@ -1583,6 +1584,10 @@ export function RotaCalendarClient() {
         return;
       }
       clientHours = nClient.toFixed(2);
+      if (status === 'last_min_cover' && !String(attRec.arrivedAt ?? '').trim()) {
+        toast.error('Enter what time they got to site');
+        return;
+      }
     }
     const sh = state.shifts[attCtx.empId]?.[attCtx.dk]?.[attCtx.idx];
     if (!sh) return;
@@ -1600,8 +1605,8 @@ export function RotaCalendarClient() {
       arrivedAt: status === 'last_min_cover' ? attRec.arrivedAt : undefined,
     };
     if (isCancelledStatus(status) || status === 'last_min_cover') {
-      // Cancelled: nothing was worked. Last Min Cover: worked from arrival only. Either
-      // way the hours on the record are the agreed staff figure.
+      // Cancelled: nothing was worked. Last-Minute Booking: on site, paid the hours entered.
+      // Either way the hours on the record are the agreed staff figure.
       rec = { ...rec, hours: paidHours ?? '0.00' };
     }
     let nextShift = sh;
@@ -1693,6 +1698,7 @@ export function RotaCalendarClient() {
               hours: rec.hours,
               paid_hours: rec.paidHours,
               client_hours: rec.clientHours,
+              arrived_at: rec.status === 'last_min_cover' ? rec.arrivedAt : undefined,
             });
             attOk = true;
             break;
@@ -4688,7 +4694,7 @@ export function RotaCalendarClient() {
               {attRec.status === 'last_min_cover' ? (
                 <>
                   <div className="space-y-1">
-                    <LabelMini>What time did they get there?</LabelMini>
+                    <LabelMini>What time did they get to site? (book on)</LabelMini>
                     <TimeHmField
                       aria-label="Arrived at"
                       value={attRec.arrivedAt ?? ''}
@@ -4703,7 +4709,7 @@ export function RotaCalendarClient() {
                     />
                   </div>
                   <div className="space-y-1">
-                    <LabelMini>Hours paid to staff</LabelMini>
+                    <LabelMini>How many hours are payable to staff?</LabelMini>
                     <Input
                       type="number"
                       min={0}
@@ -4716,11 +4722,11 @@ export function RotaCalendarClient() {
                       onChange={(e) => setAttRec({ ...attRec, paidHours: e.target.value })}
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      From the time they got there to the end of the shift. This is what payroll pays.
+                      Filled in from the arrival time to the end of the shift; change it if a different figure was agreed. This is what the rota and payroll use.
                     </p>
                   </div>
                   <div className="space-y-1">
-                    <LabelMini>Hours charged to the client</LabelMini>
+                    <LabelMini>How many hours are chargeable to the client?</LabelMini>
                     <Input
                       type="number"
                       min={0}
@@ -4733,7 +4739,7 @@ export function RotaCalendarClient() {
                       onChange={(e) => setAttRec({ ...attRec, clientHours: e.target.value })}
                     />
                     <p className="text-[11px] text-muted-foreground">
-                      The full shift. This is what the client invoice bills.
+                      This is what the client invoice bills. The shift counts as present on attendance.
                     </p>
                   </div>
                 </>
@@ -4788,7 +4794,7 @@ export function RotaCalendarClient() {
                       : attRec.status === 'on_time'
                         ? 'Optional note'
                         : attRec.status === 'last_min_cover'
-                          ? 'Who covered and why it was last minute'
+                          ? 'Why it was booked last minute'
                           : 'Required for Late / Absent / No show'
                   }
                 />

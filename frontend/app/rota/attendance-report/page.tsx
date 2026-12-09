@@ -101,6 +101,7 @@ export default function RotaAttendanceReportPage() {
         absent: number;
         cancelled: number;
         late: number;
+        lastMin: number;
         noShow: number;
         lateMinutes: number;
       }
@@ -114,6 +115,8 @@ export default function RotaAttendanceReportPage() {
       // was this shift called off", and the paid/unpaid split belongs to payroll.
       let cancelled = 0;
       let late = 0;
+      // Last-minute bookings were on site: present, counted on their own.
+      let lastMin = 0;
       let noShow = 0;
       let lateMinutes = 0;
       const f = from || state.days[0];
@@ -131,11 +134,12 @@ export default function RotaAttendanceReportPage() {
           else if (status === 'late') {
             late++;
             lateMinutes += a?.lateMinutes || 0;
-          } else if (status === 'no_show') noShow++;
+          } else if (status === 'last_min_cover') lastMin++;
+          else if (status === 'no_show') noShow++;
           else if (isCancelledStatus(status)) cancelled++;
         });
       }
-      m.set(e.id, { emp: e, totalH, onTime, absent, cancelled, late, noShow, lateMinutes });
+      m.set(e.id, { emp: e, totalH, onTime, absent, cancelled, late, lastMin, noShow, lateMinutes });
     }
     return m;
   }, [state, from, to, empId]);
@@ -187,7 +191,7 @@ export default function RotaAttendanceReportPage() {
       return;
     }
     const sections = [...byEmp.values()]
-      .map(({ emp, totalH, onTime, absent, cancelled, late, noShow, lateMinutes }) => {
+      .map(({ emp, totalH, onTime, absent, cancelled, late, lastMin, noShow, lateMinutes }) => {
         const empRows = rows
           .filter((r) => r.empId === emp.id)
           .map((r) => {
@@ -212,7 +216,7 @@ export default function RotaAttendanceReportPage() {
             <h2 style="margin:0 0 6px;font-size:16px">${emp.name}</h2>
             <p style="margin:0 0 10px;color:#555;font-size:12px">
               ${emp.role || 'Staff'} · ${totalH.toFixed(1)}h total ·
-              ${onTime} on time · ${absent} absent · ${late} late · ${noShow} no show · ${cancelled} cancelled
+              ${onTime} on time · ${lastMin} last-minute booking · ${absent} absent · ${late} late · ${noShow} no show · ${cancelled} cancelled
               ${lateMinutes > 0 ? ` · ${lateMinutes} late mins` : ''}
             </p>
             <table>
@@ -351,7 +355,7 @@ export default function RotaAttendanceReportPage() {
               </CardContent>
             </Card>
 
-            {[...byEmp.values()].map(({ emp, totalH, onTime, absent, cancelled, late, noShow, lateMinutes }) => (
+            {[...byEmp.values()].map(({ emp, totalH, onTime, absent, cancelled, late, lastMin, noShow, lateMinutes }) => (
               <Card key={emp.id}>
                 <CardHeader className="flex flex-row items-start gap-4 pb-2">
                   <span
@@ -366,6 +370,9 @@ export default function RotaAttendanceReportPage() {
                     <div className="flex flex-wrap gap-2 mt-2">
                       <span className="text-xs rounded-full bg-muted px-2 py-0.5 tabular-nums">{totalH.toFixed(1)}h total</span>
                       <span className="text-xs rounded-full bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 px-2 py-0.5">{onTime} on time</span>
+                      {lastMin > 0 ? (
+                        <span className="text-xs rounded-full bg-sky-500/15 text-sky-800 dark:text-sky-300 px-2 py-0.5">{lastMin} last-minute booking</span>
+                      ) : null}
                       <span className="text-xs rounded-full bg-red-500/15 text-red-800 dark:text-red-300 px-2 py-0.5">{absent} absent</span>
                       <span className="text-xs rounded-full bg-amber-500/15 text-amber-900 dark:text-amber-200 px-2 py-0.5">{late} late</span>
                       <span className="text-xs rounded-full bg-red-600/15 text-red-900 dark:text-red-200 px-2 py-0.5">{noShow} no show</span>

@@ -211,14 +211,14 @@ export function normalizeAttStatus(s: string | undefined | null): AttStatus | nu
   return (ATT_STATUSES as readonly string[]).includes(s) ? (s as AttStatus) : null;
 }
 
-/** Hours agreed for payment on a paid cancellation / Last Min Cover; 0 for every other status. */
+/** Hours agreed for payment on a paid cancellation / Last-Minute Booking; 0 for every other status. */
 export function agreedPaidHours(att: { status?: string; paidHours?: string } | null | undefined): number {
   if (!hasAgreedHours(normalizeAttStatus(att?.status ?? null))) return 0;
   const n = Number(String(att?.paidHours ?? '').trim());
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** Hours billed to the client on a paid cancellation / Last Min Cover; 0 otherwise. */
+/** Hours billed to the client on a paid cancellation / Last-Minute Booking; 0 otherwise. */
 export function agreedClientHours(
   att: { status?: string; clientHours?: string } | null | undefined
 ): number {
@@ -319,7 +319,7 @@ export function attStatusLabel(s: AttStatus | string | null | undefined): string
     case 'cancelled_paid':
       return 'Cancelled - Paid';
     case 'last_min_cover':
-      return 'Last Min Cover';
+      return 'Last-Minute Booking';
     default:
       return '—';
   }

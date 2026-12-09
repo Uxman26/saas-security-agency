@@ -63,7 +63,7 @@ const STATUS_OPTIONS = [
   { value: 'no_show', label: 'No Show' },
   { value: 'cancelled', label: 'Cancelled - Not Paid' },
   { value: 'cancelled_paid', label: 'Cancelled - Paid' },
-  { value: 'last_min_cover', label: 'Last Min Cover' },
+  { value: 'last_min_cover', label: 'Last-Minute Booking' },
 ];
 
 function displayStatus(status?: string | null) {
@@ -242,7 +242,7 @@ export default function AttendancePage() {
       toast.error(
         isCancelledStatus(editStatus)
           ? 'A cancellation note is required'
-          : 'Note is required for Late, Absent, No show and Last Min Cover'
+          : 'Note is required for Late, Absent, No show and Last-Minute Booking'
       );
       return;
     }
@@ -472,6 +472,7 @@ export default function AttendancePage() {
   ];
 
   const secondaryStats: StatCardSpec[] = [
+    { key: 'last_min', label: 'Last-Minute Booking', value: metrics.lastMinute, icon: Clock, tone: 'info' },
     { key: 'no_show', label: 'No Show', value: metrics.noShow, icon: AlertTriangle, tone: metrics.noShow ? 'danger' : 'muted' },
     { key: 'early', label: 'Finished Early', value: metrics.finishedEarly, icon: Clock, tone: 'warning' },
     { key: 'ot', label: 'Overtime', value: metrics.overtime, icon: Clock, tone: 'info' },
@@ -727,6 +728,7 @@ export default function AttendancePage() {
                   data={[
                     { name: 'On Time', value: metrics.onTime },
                     { name: 'Late', value: metrics.late },
+                    { name: 'Last-Minute Booking', value: metrics.lastMinute },
                     { name: 'No Show', value: metrics.noShow },
                     { name: 'Cancelled - Paid', value: metrics.cancelledPaid },
                     { name: 'Cancelled - Not Paid', value: metrics.cancelledNotPaid },
@@ -756,7 +758,7 @@ export default function AttendancePage() {
                   {
                     key: 'payroll',
                     title: 'Payroll',
-                    description: 'On time, Late, and Cancelled - Paid feed payable hours.',
+                    description: 'On time, Late, Last-Minute Booking and Cancelled - Paid feed payable hours.',
                     icon: PoundSterling,
                     tone: 'positive',
                     action: { label: 'Open payroll', href: '/payroll' },

@@ -22,8 +22,9 @@ logger = logging.getLogger(__name__)
 CANCELLED_UNPAID = "cancelled"
 CANCELLED_PAID = "cancelled_paid"
 CANCELLED_STATUSES = frozenset({CANCELLED_UNPAID, CANCELLED_PAID})
-# Last minute cover: someone stepped in at short notice. The client is charged the full
-# shift (client_hours) but the guard is paid only from when they arrived (paid_hours).
+# Last-minute booking (stored as "last_min_cover"): someone was booked at short notice and
+# is already on site, so it counts as present. The client is charged client_hours, the
+# guard is paid paid_hours, and booked_at holds the time they actually got there.
 LAST_MIN_COVER = "last_min_cover"
 # Statuses whose pay and billing come from the agreed paid_hours / client_hours figures
 # instead of the shift's span.
@@ -201,7 +202,7 @@ def _validated_cancel_hours(status: str, raw, *, label: str) -> Optional[float]:
     if status not in AGREED_HOURS_STATUSES:
         return None
     if raw is None or (isinstance(raw, str) and not raw.strip()):
-        what = "last minute cover" if status == LAST_MIN_COVER else "a paid cancellation"
+        what = "a last-minute booking" if status == LAST_MIN_COVER else "a paid cancellation"
         raise HTTPException(status_code=400, detail=f"{label} are required for {what}")
     try:
         hours = float(raw)
@@ -218,6 +219,35 @@ def validated_paid_hours(status: str, raw) -> Optional[float]:
 
 def validated_client_hours(status: str, raw) -> Optional[float]:
     return _validated_cancel_hours(status, raw, label="Agreed client hours")
+
+
+def _hm_minutes(raw) -> Optional[int]:
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(raw or ""))
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59:
+        return None
+    return h * 60 + mi
+
+
+def arrival_booked_at(shift_date: date, shift_start, arrived_at, zone: Optional[ZoneInfo] = None) -> Optional[datetime]:
+    """Book-on time (naive UTC) for a last-minute booking from its HH:MM arrival time.
+
+    The arrival is taken on the shift date in the company's zone. An arrival far earlier
+    in the clock than the shift start (more than 12 hours) is the small hours of an
+    overnight shift, so it falls on the next day.
+    """
+    arrived = _hm_minutes(arrived_at)
+    if arrived is None or not isinstance(shift_date, date):
+        return None
+    day = shift_date
+    start = _hm_minutes(shift_start)
+    if start is not None and start - arrived > 12 * 60:
+        day = day + timedelta(days=1)
+    tz = zone or ZoneInfo(DEFAULT_COMPANY_TZ)
+    local = datetime.combine(day, time(arrived // 60, arrived % 60), tzinfo=tz)
+    return local.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def _utc_now() -> datetime:
@@ -1000,8 +1030,16 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
     att.paid_hours = paid_hours
     att.client_hours = client_hours
     att.updated_by_user_id = user_id
+    arrived = (
+        arrival_booked_at(a.date, a.shift_start, data.arrived_at, _company_zone(company))
+        if status == LAST_MIN_COVER
+        else None
+    )
     if status in ("absent", "no_show") or status in CANCELLED_STATUSES:
         pass
+    elif arrived is not None:
+        # A last-minute booking states when they got there: that is the book-on.
+        att.booked_at = arrived
     elif status in ("late", LAST_MIN_COVER) and not att.booked_at:
         att.booked_at = datetime.utcnow()
     elif status == "on_time" and not att.booked_at:

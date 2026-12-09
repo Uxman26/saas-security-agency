@@ -16,7 +16,7 @@ export const ATT_LABELS: Record<string, string> = {
   no_show: 'No show',
   cancelled: 'Cancelled - Not Paid',
   cancelled_paid: 'Cancelled - Paid',
-  last_min_cover: 'Last Min Cover',
+  last_min_cover: 'Last-Minute Booking',
   pending: 'Due today',
   scheduled: 'Upcoming',
 };
@@ -67,7 +67,7 @@ function ProblemShifts({
                   {sh.hours.toFixed(2)}h
                   {sh.attendance_status === 'cancelled_paid' || sh.attendance_status === 'last_min_cover' ? (
                     <span className="ml-1 text-xs font-normal text-muted-foreground">
-                      {sh.attendance_status === 'last_min_cover' ? 'from arrival' : 'agreed'}
+                      agreed
                     </span>
                   ) : null}
                 </TableCell>
@@ -283,7 +283,7 @@ export function PayPreviewDetail({
                         sh.attendance_status === 'cancelled_paid'
                           ? `Agreed on cancellation · ${sh.scheduled_hours.toFixed(2)} rota'd`
                           : sh.attendance_status === 'last_min_cover'
-                            ? `Paid from arrival · ${sh.scheduled_hours.toFixed(2)} rota'd`
+                            ? `Last-minute booking · ${sh.scheduled_hours.toFixed(2)} rota'd`
                             : undefined
                       }
                     >

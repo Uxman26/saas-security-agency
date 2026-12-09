@@ -1184,6 +1184,17 @@ def _payload_from_assignments(
     }
 
 
+def _local_hm(moment: datetime, zone=None) -> str:
+    """HH:MM of a stored (UTC) timestamp in the company's zone."""
+    from zoneinfo import ZoneInfo
+
+    from app.services.attendance_service import DEFAULT_COMPANY_TZ
+
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(zone or ZoneInfo(DEFAULT_COMPANY_TZ)).strftime("%H:%M")
+
+
 def _attendance_for_assignments(db: Session, slot_by_assignment: dict[int, str], zone=None) -> dict:
     """Attendance map keyed by the rebuilt slot indices, for the given assignments only."""
     if not slot_by_assignment:
@@ -1219,6 +1230,8 @@ def _attendance_for_assignments(db: Session, slot_by_assignment: dict[int, str],
         }
         if late_m and (att.status or "").strip().lower() == "late":
             rec["lateMinutes"] = int(late_m)
+        if (att.status or "").strip() == LAST_MIN_COVER and att.booked_at:
+            rec["arrivedAt"] = _local_hm(att.booked_at, zone)
         out[key] = rec
     return out
 
@@ -1953,6 +1966,15 @@ def _publish_guards(
                 status, note, booked_at = carried["status"], carried["note"], carried["booked_at"]
                 paid_hours = carried.get("paid_hours")
                 client_hours = carried.get("client_hours")
+        if status == LAST_MIN_COVER and att_rec.get("arrivedAt"):
+            # A last-minute booking records when they actually got to site: that is the book-on.
+            from app.services.attendance_service import _company_zone, arrival_booked_at
+
+            arrived = arrival_booked_at(
+                assignment.date, scheduled or sh.get("start"), att_rec.get("arrivedAt"), _company_zone(company)
+            )
+            if arrived is not None:
+                booked_at = arrived
         if status in ATTENDANCE_STATUSES:
             marked = Attendance(
                 assignment_id=assignment.id,

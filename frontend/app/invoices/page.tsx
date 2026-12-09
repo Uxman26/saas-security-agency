@@ -1319,7 +1319,21 @@ export default function InvoicesPage() {
               <Input
                 placeholder="Invoice number, customer or status…"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                // Clicking back into the box selects the old text, so typing starts a new search.
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  // A new search (box was empty) looks across every client and invoice:
+                  // drop the tab, status, date and client/site/... filters first.
+                  if (!search.trim() && next.trim()) {
+                    setListTab('all');
+                    setStatusFilter('');
+                    setDueFrom('');
+                    setDueTo('');
+                    setWorkFilters(EMPTY_WORK_FILTERS);
+                  }
+                  setSearch(next);
+                }}
               />
             </FilterField>
             <FilterField label="Status">
@@ -1399,7 +1413,7 @@ export default function InvoicesPage() {
                       <p className="mt-3 text-xl font-bold tabular-nums">{formatGbp(inv.total, inv.currency)}</p>
                       <p className="text-xs text-muted-foreground">
                         {isInvoiceOpen(inv) ? formatDueCountdown(inv) : `Due ${formatDueCountdown(inv)}`}
-                        {inv.unpaid_rank && inv.unpaid_count && inv.unpaid_count > 1
+                        {inv.unpaid_rank && inv.unpaid_count
                           ? ` · Unpaid ${inv.unpaid_rank} of ${inv.unpaid_count}`
                           : ''}
                       </p>
@@ -1471,8 +1485,8 @@ export default function InvoicesPage() {
                             <div className="truncate">{customer}</div>
                           </TableCell>
                           <TableCell className="whitespace-nowrap text-sm tabular-nums">
-                            {/* Only when the customer owes on more than one invoice. */}
-                            {inv.unpaid_rank && inv.unpaid_count && inv.unpaid_count > 1
+                            {/* Every unpaid invoice, including a customer's only one (1 of 1). */}
+                            {inv.unpaid_rank && inv.unpaid_count
                               ? `${inv.unpaid_rank} of ${inv.unpaid_count}`
                               : ''}
                           </TableCell>

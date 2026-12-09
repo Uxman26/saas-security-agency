@@ -726,11 +726,11 @@ export default function ReceiptsPage() {
           </ResultsCard>
 
           <Dialog open={formOpen} onOpenChange={(o) => (o ? setFormOpen(true) : closeForm())}>
-            <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-h-[90vh] overflow-y-auto overflow-x-hidden sm:max-w-4xl [&>*]:min-w-0">
               <DialogHeader>
                 <DialogTitle>{editId ? 'Edit custom receipt' : 'New custom receipt'}</DialogTitle>
               </DialogHeader>
-              <div className="space-y-4">
+              <div className="min-w-0 space-y-4 [&_.grid>*]:min-w-0">
                 <div className="grid gap-3 sm:grid-cols-[1fr_2fr]">
                   <div>
                     <Label htmlFor="rc-number">Receipt number</Label>

@@ -145,20 +145,56 @@ def filter_assignments_for_user(db: Session, user: User, q):
     return q
 
 
-def redact_sites_for_portal(user: User, sites):
-    """Strip the staff pay rate from sites before a portal login sees them.
+def _staff_visible_site(row):
+    """Staff may only see identity + location (+ geofence / assignment briefing for duty)."""
+    return row.model_copy(
+        update={
+            # Keep: name, address, postcode, lat/lng/geofence, assignment_instructions.
+            "contact_person": None,
+            "contact_email": None,
+            "contact_phone": None,
+            "staff_hourly_rate": None,
+            "default_hourly_rate": None,
+            "main_contractor_id": None,
+            "sub_contractor_id": None,
+            "contractor_id": None,
+            "client_id": None,
+            "invoice_cc_emails": None,
+            "invoice_address": None,
+            "billing_name": None,
+            "billing_town_city": None,
+            "billing_county": None,
+            "billing_postcode": None,
+            "billing_address_line_2": None,
+            "billing_country": None,
+            "address_line_2": None,
+            "town_city": None,
+            "county": None,
+            "country": None,
+            "reference": None,
+            "contract_start_date": None,
+            "contract_end_date": None,
+        }
+    )
 
-    staff_hourly_rate is what the company pays its guards — its own cost base — while
-    default_hourly_rate is what the client is billed and is fine for them to see.
-    Returns SiteResponse copies so the ORM rows are never mutated (a mutated attribute
-    would be flushed back to the database on the next commit).
+
+def redact_sites_for_portal(user: User, sites):
+    """Redact site payloads for portal logins.
+
+    - Client portal: hide staff pay rate only.
+    - Staff / guard: only name, address, postcode (plus geofence + assignment
+      instructions needed for clock-in and site briefings). Contacts, rates,
+      contractors and billing fields are stripped server-side.
+    Returns SiteResponse copies so ORM rows are never mutated.
     """
     from app.schemas import SiteResponse
 
     rows = [SiteResponse.model_validate(s) for s in sites]
     if not is_portal_role(user):
         return rows
-    return [r.model_copy(update={"staff_hourly_rate": None}) for r in rows]
+    if is_client_portal_user(user):
+        return [r.model_copy(update={"staff_hourly_rate": None}) for r in rows]
+    return [_staff_visible_site(r) for r in rows]
 
 
 def assert_site_visible(db: Session, user: User, site_id: int) -> int:

@@ -261,6 +261,7 @@ def default_matrix_supervisor() -> Dict[str, Any]:
         "portal": {"view": False, "create": False, "edit": False, "delete": False},
         "patrol": {"view": True, "create": True, "edit": True, "delete": False},
         "incidents": {"view": True, "create": True, "edit": True, "delete": False},
+        "occurrence_sheets": {"view": True, "create": True, "edit": True, "delete": False},
     }
 
 
@@ -310,6 +311,16 @@ def default_matrix_staff_portal() -> Dict[str, Any]:
     base["rota"] = {"view": True, "create": False, "edit": True, "delete": False}
     # create unlocks attendance.book / book_by_shift used by mobile book on/off.
     base["attendance"] = {"view": True, "create": True, "edit": False, "delete": False}
+    # Own sheets only (scoped in occurrence_service). edit allows add/remove entry lines.
+    base["occurrence_sheets"] = {
+        "view": True,
+        "create": True,
+        "edit": True,
+        "delete": False,
+        "pdf_download": True,
+        "blank_form": True,
+        "status_change": False,
+    }
     # view unlocks tasks.complete (parent=view) so staff can Mark as Done on mobile/web.
     base["tasks"] = {
         "view": True,

@@ -86,15 +86,19 @@ def ensure_roles_for_company(db: Session, company_id: int) -> None:
         if db.query(RoleModuleAction.id).filter(RoleModuleAction.role_id == role.id).first():
             if role.slug == "staff":
                 _grant_staff_task_access(db, role)
+                _grant_staff_occurrence_access(db, role)
+            _grant_ops_occurrence_access(db, role)
             continue
         coarse = matrix_from_permissions_json(role.permissions_json)
         sync_role_permissions_from_matrix(db, role, expand_coarse_matrix_to_app_modules(coarse, modules))
         if role.slug == "staff":
             _grant_staff_task_access(db, role)
+            _grant_staff_occurrence_access(db, role)
+        _grant_ops_occurrence_access(db, role)
     db.flush()
 
 
-def _tasks_matrix_cell(raw: str | None) -> dict | None:
+def _matrix_cell(raw: str | None, key: str) -> dict | None:
     if not raw:
         return None
     try:
@@ -104,8 +108,106 @@ def _tasks_matrix_cell(raw: str | None) -> dict | None:
     matrix = data.get("matrix") if isinstance(data, dict) else None
     if not isinstance(matrix, dict):
         return None
-    cell = matrix.get("tasks")
+    cell = matrix.get(key)
     return cell if isinstance(cell, dict) else None
+
+
+def _tasks_matrix_cell(raw: str | None) -> dict | None:
+    return _matrix_cell(raw, "tasks")
+
+
+def _grant_module_actions(
+    db: Session,
+    role: Role,
+    *,
+    module_key: str,
+    actions: tuple[str, ...],
+    matrix_key: str,
+    matrix_cell: dict,
+) -> None:
+    from app.models import AppModule, RoleModuleAction
+
+    module = db.query(AppModule).filter(AppModule.key == module_key).first()
+    if not module:
+        return
+    rows = {
+        row.action_key: row
+        for row in db.query(RoleModuleAction)
+        .filter(RoleModuleAction.role_id == role.id, RoleModuleAction.module_id == module.id)
+        .all()
+    }
+    changed = False
+    for key in actions:
+        row = rows.get(key)
+        if row is None:
+            db.add(RoleModuleAction(role_id=role.id, module_id=module.id, action_key=key, allowed=True))
+            changed = True
+        elif not row.allowed:
+            row.allowed = True
+            changed = True
+    if not changed:
+        return
+    try:
+        data = json.loads(role.permissions_json or "{}")
+    except json.JSONDecodeError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    matrix = data.get("matrix") if isinstance(data.get("matrix"), dict) else {}
+    existing = matrix.get(matrix_key) if isinstance(matrix.get(matrix_key), dict) else {}
+    matrix[matrix_key] = {**existing, **matrix_cell}
+    data["matrix"] = matrix
+    role.permissions_json = json.dumps(data, sort_keys=True)
+
+
+def _grant_staff_occurrence_access(db: Session, role: Role) -> None:
+    """Staff may maintain their own occurrence sheets (incl. remove entry via edit)."""
+    cell = _matrix_cell(role.permissions_json, "occurrence_sheets")
+    if cell is not None and cell.get("view") is False and cell.get("edit") is False:
+        return
+    _grant_module_actions(
+        db,
+        role,
+        module_key="occurrence_sheets",
+        actions=("view", "create", "edit", "pdf_download", "blank_form"),
+        matrix_key="occurrence_sheets",
+        matrix_cell={
+            "view": True,
+            "create": True,
+            "edit": True,
+            "delete": False,
+            "pdf_download": True,
+            "blank_form": True,
+            "status_change": False,
+        },
+    )
+
+
+def _grant_ops_occurrence_access(db: Session, role: Role) -> None:
+    """Controllers / supervisors / managers can edit occurrence entries."""
+    slug = (role.slug or "").lower()
+    name = (role.name or "").lower()
+    tokens = ("controller", "supervisor", "manager")
+    if not any(t in slug or t in name for t in tokens):
+        return
+    cell = _matrix_cell(role.permissions_json, "occurrence_sheets")
+    if cell is not None and cell.get("edit") is False and cell.get("view") is False:
+        return
+    _grant_module_actions(
+        db,
+        role,
+        module_key="occurrence_sheets",
+        actions=("view", "create", "edit", "pdf_download", "blank_form"),
+        matrix_key="occurrence_sheets",
+        matrix_cell={
+            "view": True,
+            "create": True,
+            "edit": True,
+            "delete": False,
+            "pdf_download": True,
+            "blank_form": True,
+        },
+    )
 
 
 def _grant_staff_task_access(db: Session, role: Role) -> None:

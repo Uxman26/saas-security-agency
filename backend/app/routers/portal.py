@@ -102,13 +102,14 @@ def portal_acknowledge_site_instructions(
 ):
     """Staff Mark as Done for site assignment instructions (keeps history server-side)."""
     from app.services import site_service
-    from app.services.portal_access import assert_site_visible
+    from app.services.portal_access import assert_site_visible, redact_sites_for_portal
 
     if not body.acknowledged:
         raise HTTPException(status_code=400, detail="acknowledged must be true")
     assert_site_visible(db, current_user, site_id)
     site = site_service.acknowledge_instructions(db, site_id, current_user)
-    return site_service.attach_instruction_ack(db, current_user, [site])[0]
+    stamped = site_service.attach_instruction_ack(db, current_user, [site])
+    return redact_sites_for_portal(current_user, stamped)[0]
 
 
 @router.get("/rota/current", response_model=list[RotaDetailResponse])

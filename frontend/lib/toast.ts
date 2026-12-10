@@ -1,4 +1,5 @@
 import { toast as sonner, type ExternalToast } from 'sonner';
+import { confirmStore } from '@/lib/confirm-store';
 
 /** Quick feedback — short-lived */
 const SNACK_DURATION_MS = 1800;
@@ -36,24 +37,17 @@ export const toast = {
     });
     return id;
   },
-  confirm: (message: string, onConfirm: () => void | Promise<void>, opts?: ConfirmOpts) => {
-    const id = sonner(message, {
+  /**
+   * Centred modal confirmation (page behind is blocked). Only one at a time: calling it
+   * again while one is open just pulses the open one. `duration` is ignored.
+   */
+  confirm: (message: string, onConfirm: () => void | Promise<void>, opts?: ConfirmOpts) =>
+    confirmStore.open({
+      message,
       description: opts?.description,
-      duration: opts?.duration ?? 12000,
-      action: {
-        label: opts?.label ?? 'Confirm',
-        onClick: () => {
-          sonner.dismiss(id);
-          void onConfirm();
-        },
-      },
-      cancel: {
-        label: 'Cancel',
-        onClick: () => sonner.dismiss(id),
-      },
-    });
-    return id;
-  },
+      label: opts?.label ?? 'Confirm',
+      onConfirm,
+    }),
 };
 
 export function toastMutationError(err: unknown, fallback = 'Something went wrong') {

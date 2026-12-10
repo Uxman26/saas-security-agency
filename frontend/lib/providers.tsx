@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from '@/contexts/auth-context';
 import { LeadNotificationsProvider } from '@/components/lead-notifications-provider';
 import { HelpAssistant } from '@/components/help/help-assistant';
 import { Toaster } from '@/components/ui/sonner';
+import { ConfirmHost } from '@/components/confirm-host';
 import { GaBootstrap } from '@/components/analytics/ga-bootstrap';
 import { CookieConsentBanner } from '@/components/analytics/cookie-consent-banner';
 import { GaPageViews } from '@/components/analytics/ga-page-views';
@@ -146,6 +147,7 @@ export function Providers({ children }: { children: ReactNode }) {
           <LeadNotificationsProvider>{children}</LeadNotificationsProvider>
           <HelpAssistant />
           <Toaster />
+          <ConfirmHost />
           <GaBootstrap />
           <Suspense fallback={null}>
             <GaPageViews />

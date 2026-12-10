@@ -5,7 +5,8 @@ import { Toaster as Sonner, type ToasterProps } from 'sonner';
 import type { CSSProperties } from 'react';
 
 /**
- * Single bottom-left toaster for every notification — never blocks the page.
+ * Single top-centre toaster for every notification — never blocks the page.
+ * (Confirmations are not toasts: toast.confirm opens a centred modal via ConfirmHost.)
  *
  * Untyped toasts (snack / confirm) are themed through Sonner's --normal-* variables
  * rather than !important classes, so richColors can still tint success / error /
@@ -17,11 +18,8 @@ export function Toaster({ ...props }: ToasterProps) {
   return (
     <Sonner
       theme={theme as ToasterProps['theme']}
-      position="bottom-left"
-      offset={{
-        bottom: 'max(1.25rem, env(safe-area-inset-bottom))',
-        left: 'max(1.25rem, env(safe-area-inset-left))',
-      }}
+      position="top-center"
+      offset={{ top: 'max(1rem, env(safe-area-inset-top))' }}
       gap={10}
       visibleToasts={4}
       closeButton

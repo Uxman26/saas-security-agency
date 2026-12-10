@@ -8,7 +8,7 @@ import { BorderBeam } from '@/components/ui/border-beam';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { AnimatedGradientText } from '@/components/ui/animated-gradient-text';
 import { MarketingCta } from '@/components/marketing/marketing-cta';
-import { ProductScreenshot } from '@/components/marketing/product-screenshot';
+import { RotaMockup } from '@/components/marketing/rota-mockup';
 
 type Props = {
   eyebrow: string;
@@ -119,13 +119,7 @@ export function RotaShowcase({
                     <span className="ms-2 text-[11px] font-medium text-white/60">{caption}</span>
                   </div>
 
-                  <ProductScreenshot
-                    alt={title}
-                    width={1600}
-                    height={1000}
-                    className="h-auto w-full object-cover object-top"
-                    sizes="(max-width: 1024px) 100vw, 58vw"
-                  />
+                  <RotaMockup label={title} />
 
                   <BorderBeam
                     size={120}

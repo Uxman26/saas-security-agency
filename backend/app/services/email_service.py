@@ -105,6 +105,24 @@ def send_company_email(
         raise HTTPException(status_code=400, detail={"code": code, "message": message})
 
 
+# Emails the company is copied on, at the address set in Settings → Email.
+COMPANY_CC_TEMPLATES = frozenset({"invoice_sent", "payment_reminder"})
+
+
+def with_company_cc(
+    company: Company, to_email: str, cc: Optional[list[str]], template_key: Optional[str]
+) -> Optional[list[str]]:
+    """Add the company's own CC address to an invoice email, once and never as the recipient."""
+    own = (getattr(company, "smtp_cc_email", None) or "").strip()
+    if not own or template_key not in COMPANY_CC_TEMPLATES:
+        return cc
+    current = [c for c in (cc or []) if c and c.strip()]
+    taken = {c.strip().lower() for c in current} | {(to_email or "").strip().lower()}
+    if own.lower() in taken:
+        return current or cc
+    return current + [own]
+
+
 def send_and_log(
     db: Session,
     company_id: int,
@@ -120,6 +138,7 @@ def send_and_log(
     company = db.query(Company).filter(Company.id == company_id).first()
     if not company:
         raise HTTPException(status_code=404, detail="Company not found")
+    cc = with_company_cc(company, to_email, cc, template_key)
     if not is_trigger_enabled(company, trigger):
         # Raised before the log row is written. Automatic senders swallow this;
         # a person who clicked Send sees the reason.

@@ -1213,6 +1213,7 @@ export const api = {
       mail_password?: string;
       mail_from?: string;
       mail_from_name?: string;
+      mail_cc_email?: string;
     }) => request<import('./types').EmailConfig>('/email/config', { method: 'PATCH', body: JSON.stringify(data) }),
     send: (data: { to_email: string; subject: string; body: string }): Promise<import('./types').EmailLog> => {
       const sanitized = {

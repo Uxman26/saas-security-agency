@@ -69,6 +69,7 @@ export default function EmailSettingsPage() {
   const [smtpPassword, setSmtpPassword] = useState('');
   const [smtpFrom, setSmtpFrom] = useState('');
   const [smtpFromName, setSmtpFromName] = useState('');
+  const [smtpCcEmail, setSmtpCcEmail] = useState('');
   const [savingSmtp, setSavingSmtp] = useState(false);
   const [clearingLogs, setClearingLogs] = useState(false);
 
@@ -82,6 +83,7 @@ export default function EmailSettingsPage() {
       setSmtpUsername(c.mail_username || '');
       setSmtpFrom(c.mail_from || '');
       setSmtpFromName(c.mail_from_name || '');
+      setSmtpCcEmail(c.mail_cc_email || '');
       setSmtpPassword('');
     }).catch(() => {});
     api.email.logs().then(setLogs).catch(() => {});
@@ -103,6 +105,11 @@ export default function EmailSettingsPage() {
       toast.warning('Enter a valid port number');
       return;
     }
+    const ccEmail = smtpCcEmail.trim();
+    if (ccEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ccEmail)) {
+      toast.warning('Enter a valid CC email address');
+      return;
+    }
     setSavingSmtp(true);
     try {
       const updated = await api.email.updateConfig({
@@ -111,6 +118,7 @@ export default function EmailSettingsPage() {
         mail_username: smtpUsername.trim(),
         mail_from: smtpFrom.trim() || undefined,
         mail_from_name: smtpFromName.trim() || undefined,
+        mail_cc_email: ccEmail,
         ...(smtpPassword.trim() ? { mail_password: smtpPassword } : {}),
       });
       setConfig(updated);
@@ -119,6 +127,7 @@ export default function EmailSettingsPage() {
       setSmtpUsername(updated.mail_username || '');
       setSmtpFrom(updated.mail_from || '');
       setSmtpFromName(updated.mail_from_name || '');
+      setSmtpCcEmail(updated.mail_cc_email || '');
       setSmtpPassword('');
       toast.success('SMTP settings saved');
     } catch (e) {
@@ -233,7 +242,7 @@ export default function EmailSettingsPage() {
             <div className="grid gap-4">
               <Card>
                 <CardHeader><CardTitle>SMTP status</CardTitle></CardHeader>
-                <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-muted-foreground">Status</p>
                     <p className={cn('font-medium mt-1', config?.smtp_configured ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400')}>
@@ -247,6 +256,10 @@ export default function EmailSettingsPage() {
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-muted-foreground">From name</p>
                     <p className="font-medium mt-1 text-sm">{config?.mail_from_name || '—'}</p>
+                  </div>
+                  <div className="rounded-lg border p-4">
+                    <p className="text-xs text-muted-foreground">CC on invoice emails</p>
+                    <p className="font-medium mt-1 text-sm break-all">{config?.mail_cc_email || '—'}</p>
                   </div>
                 </CardContent>
               </Card>
@@ -317,6 +330,19 @@ export default function EmailSettingsPage() {
                       onChange={(e) => setSmtpFromName(e.target.value)}
                       placeholder="Your Company Ltd"
                     />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="smtp_cc_email">CC email (invoices)</Label>
+                    <Input
+                      id="smtp_cc_email"
+                      type="email"
+                      value={smtpCcEmail}
+                      onChange={(e) => setSmtpCcEmail(e.target.value)}
+                      placeholder="you@yourcompany.com"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Copied automatically on every invoice and payment reminder email. Leave blank to turn off.
+                    </p>
                   </div>
                   <Button
                     className="bg-primary hover:bg-primary-hover text-primary-foreground"

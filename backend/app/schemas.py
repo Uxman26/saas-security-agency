@@ -1477,6 +1477,7 @@ class EmailConfigResponse(BaseModel):
     password_set: bool = False
     mail_from: Optional[str] = None
     mail_from_name: Optional[str] = None
+    mail_cc_email: Optional[str] = None
     templates: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
     triggers: dict[str, bool] = Field(default_factory=dict)
@@ -1492,6 +1493,8 @@ class EmailConfigUpdate(BaseModel):
     mail_password: Optional[str] = None
     mail_from: Optional[str] = None
     mail_from_name: Optional[str] = None
+    # Always copied on invoice emails; "" clears it.
+    mail_cc_email: Optional[str] = Field(default=None, max_length=254)
 
 
 class EmailLogResponse(BaseModel):

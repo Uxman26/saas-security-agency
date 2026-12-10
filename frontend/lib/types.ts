@@ -2165,6 +2165,7 @@ export interface EmailConfig {
   password_set?: boolean;
   mail_from?: string | null;
   mail_from_name?: string | null;
+  mail_cc_email?: string | null;
   templates: Record<string, string>;
   enabled: boolean;
   triggers?: Record<string, boolean>;

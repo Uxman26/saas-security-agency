@@ -221,6 +221,8 @@ class Company(Base):
     smtp_password = Column(String)
     smtp_from = Column(String)
     smtp_from_name = Column(String)
+    # Copied on every invoice and payment-reminder email the company sends.
+    smtp_cc_email = Column(String, nullable=True)
     twilio_account_sid = Column(String)
     twilio_auth_token = Column(String)
     twilio_phone_number = Column(String)

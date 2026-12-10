@@ -68,6 +68,7 @@ def get_email_config(db: Session, user_id: int) -> dict:
         "password_set": bool(company.smtp_password),
         "mail_from": company.smtp_from or "",
         "mail_from_name": company.smtp_from_name or "",
+        "mail_cc_email": company.smtp_cc_email or "",
         "templates": parse_templates(company.email_templates_json),
         "enabled": is_module_enabled(company, "email"),
         "triggers": parse_triggers(company.email_triggers_json),
@@ -96,6 +97,11 @@ def update_email_config(db: Session, user_id: int, payload: dict) -> dict:
         company.smtp_from = payload["mail_from"].strip() or None
     if "mail_from_name" in payload and payload["mail_from_name"] is not None:
         company.smtp_from_name = payload["mail_from_name"].strip() or None
+    if "mail_cc_email" in payload and payload["mail_cc_email"] is not None:
+        cc_email = payload["mail_cc_email"].strip()
+        if cc_email and (cc_email.count("@") != 1 or any(c.isspace() for c in cc_email) or "." not in cc_email.split("@")[1]):
+            raise HTTPException(status_code=400, detail="Enter a valid CC email address.")
+        company.smtp_cc_email = cc_email or None
     db.commit()
     db.refresh(company)
     return get_email_config(db, user_id)

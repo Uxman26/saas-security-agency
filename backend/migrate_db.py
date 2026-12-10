@@ -811,6 +811,26 @@ def _backfill_assignment_shift_types():
         logging.getLogger(__name__).exception("assignment shift_type backfill failed")
 
 
+def _ensure_company_smtp_cc_email():
+    """companies.smtp_cc_email: the company's own address, copied on invoice emails."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("companies"):
+            return
+        cols = {c["name"] for c in insp.get_columns("companies")}
+        if "smtp_cc_email" not in cols:
+            str_type = "VARCHAR(254)" if engine.dialect.name == "postgresql" else "TEXT"
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE companies ADD COLUMN smtp_cc_email {str_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("companies.smtp_cc_email migration failed")
+
+
 def _ensure_company_workforce_size():
     """Headcount band collected on Google signup (works on SQLite and Postgres)."""
     try:
@@ -940,6 +960,7 @@ def _run_migrations():
     _ensure_address_block_columns()
     _ensure_standard_address_columns()
     _ensure_company_workforce_size()
+    _ensure_company_smtp_cc_email()
     _ensure_custom_receipt_columns()
     path = get_db_path()
     if not path:

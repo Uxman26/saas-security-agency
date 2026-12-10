@@ -1322,7 +1322,7 @@ export function RotaCalendarClient() {
     }
     setExporting(true);
     try {
-      await downloadPlannerRotaPdf(state);
+      await downloadPlannerRotaPdf(state, undefined, allSites);
       setExportMenuOpen(false);
       toast.snack('Rota exported as PDF');
     } catch (err) {
@@ -1330,7 +1330,7 @@ export function RotaCalendarClient() {
     } finally {
       setExporting(false);
     }
-  }, [state]);
+  }, [state, allSites]);
 
   /** One employee's own rota as a PDF, from the staff name menu. */
   const downloadEmployeeRota = useCallback(

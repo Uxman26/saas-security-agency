@@ -95,10 +95,21 @@ export function downloadPlannerRotaCsv(
   return true;
 }
 
-export async function downloadPlannerRotaPdf(state: RotaJsState, who?: string) {
+export async function downloadPlannerRotaPdf(
+  state: RotaJsState,
+  who?: string,
+  /** The company's sites, so each shift is coloured in the PDF as it is on the rota. */
+  sites?: ReadonlyArray<{ name?: string | null; color?: string | null }>
+) {
   if (!state.days.length) return false;
   const payload = JSON.parse(serializePlannerState(state)) as Record<string, unknown>;
   payload.rotaName = state.rotaName;
+  const siteColors: Record<string, string> = {};
+  for (const s of sites ?? []) {
+    const key = (s.name || '').trim().toLowerCase();
+    if (key && s.color && !siteColors[key]) siteColors[key] = s.color;
+  }
+  payload.siteColors = siteColors;
   const blob = await api.rotaPlans.exportPlanner(JSON.stringify(payload), 'pdf');
   downloadBlob(blob, rotaFilename(state, 'pdf', who));
   return true;

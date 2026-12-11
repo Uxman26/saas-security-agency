@@ -62,7 +62,13 @@ def send_email_async(to_email: str, subject: str, body: str) -> None:
     threading.Thread(target=_run, daemon=True).start()
 
 
-def send_email(to_email: str, subject: str, body: str) -> bool:
+def send_email(
+    to_email: str,
+    subject: str,
+    body: str,
+    attachments: Optional[list[tuple[str, bytes]]] = None,
+    inline_images: Optional[list[tuple[str, bytes]]] = None,
+) -> bool:
     if not is_configured():
         raise HTTPException(
             status_code=400,
@@ -72,7 +78,7 @@ def send_email(to_email: str, subject: str, body: str) -> bool:
         raise HTTPException(status_code=400, detail="Recipient email is required")
     cfg = get_smtp_config()
     try:
-        _send_with_config(cfg, to_email, subject, body)
+        _send_with_config(cfg, to_email, subject, body, attachments, inline_images)
         return True
     except HTTPException:
         raise

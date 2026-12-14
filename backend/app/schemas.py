@@ -225,6 +225,7 @@ class VerifyEmailResponse(BaseModel):
     next_step: Literal["payment", "login"] = "login"
     receipt_ref: Optional[str] = None
     billing_cycle: Optional[str] = None
+    company_login_id: Optional[str] = None
 
 class ResendVerificationResponse(BaseModel):
     message: str
@@ -345,6 +346,12 @@ class ReceiptPublicResponse(BaseModel):
     status: str
     created_at: datetime
     trial_ends_at: Optional[datetime] = None
+    # Company subscription state, so the page can say what actually happened at checkout
+    # (card saved for a trial vs. charged) and when the next charge falls.
+    subscription_status: Optional[str] = None
+    next_payment_date: Optional[datetime] = None
+    card_on_file: bool = False
+    company_login_id: Optional[str] = None
 
 
 class BillingSettingsResponse(BaseModel):

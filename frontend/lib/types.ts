@@ -163,6 +163,10 @@ export interface ReceiptPublic {
   status: string;
   created_at: string;
   trial_ends_at?: string | null;
+  subscription_status?: string | null;
+  next_payment_date?: string | null;
+  card_on_file?: boolean;
+  company_login_id?: string | null;
 }
 
 export interface VerifyEmailResult {
@@ -170,6 +174,7 @@ export interface VerifyEmailResult {
   next_step: 'payment' | 'login';
   receipt_ref?: string | null;
   billing_cycle?: string | null;
+  company_login_id?: string | null;
 }
 
 export interface SignupTrial {

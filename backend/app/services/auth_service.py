@@ -321,18 +321,47 @@ def verify_email_with_token(db: Session, token: str) -> dict:
     user = db.query(User).filter(User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=400, detail="Invalid or expired verification link")
+    first_verification = not bool(user.email_verified)
     if (getattr(user, "auth_provider", None) or AUTH_PROVIDER_LOCAL) not in OAUTH_AUTH_PROVIDERS:
         user.email_verified = True
         db.commit()
+        db.refresh(user)
+
+    company_login_id = None
+    company = db.query(Company).filter(Company.id == user.company_id).first() if user.company_id else None
+    if company:
+        from app.services.company_login_id_service import ensure_company_login_id
+
+        company_login_id = ensure_company_login_id(db, company)
+        db.commit()
+    if first_verification:
+        # Signups that need verification never got the welcome email (it carries the
+        # Company ID they sign in with), so send it the moment the address is confirmed.
+        try:
+            send_welcome_email(user, company.name if company else "")
+        except Exception as e:
+            log.warning("welcome_email_failed_after_verify user_id=%s reason=%s", user.id, e)
+
+    id_note = (
+        f" Your Company ID is {company_login_id} — you'll need it with your email and "
+        "password to sign in. We've also emailed it to you."
+        if company_login_id
+        else ""
+    )
     step = payment_step_for(db, user)
     if step:
         return {
-            "message": "Email verified. Add your payment details to activate your account.",
+            "message": f"Email verified.{id_note} Next, add your payment details to activate your account.",
             "next_step": "payment",
             "receipt_ref": step[0],
             "billing_cycle": step[1],
+            "company_login_id": company_login_id,
         }
-    return {"message": "Email verified. You can sign in now.", "next_step": "login"}
+    return {
+        "message": f"Email verified.{id_note} You can sign in now.",
+        "next_step": "login",
+        "company_login_id": company_login_id,
+    }
 
 
 def resend_verification_email(db: Session, email: str) -> None:

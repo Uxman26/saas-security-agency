@@ -207,6 +207,8 @@
     "getStarted": "Get started"
   },
   "auth": {
+    "accountCreatedVerifyFirst": "Account created. Check your inbox and click the verification link — you'll get your Company ID by email once your address is verified.",
+    "companyIdToast": "Your Company ID is {id}. You'll need it with your email and password to sign in.",
     "tagline": "Every shift. One operational system.",
     "brandTitle": "Run every shift with clarity.",
     "brandSubtitle": "Workforce operations software for teams managing people, locations, rotas, records, payroll information and billing.",
@@ -267,6 +269,18 @@
     "mfaBack": "Back to sign in"
   },
   "payment": {
+    "cardSavedTitle": "Card saved — your free trial is active",
+    "cardSavedDescription": "Nothing has been charged today. Your first payment of {amount} will be taken on {date}, when your free trial ends.",
+    "cardSavedDescriptionNoDate": "Nothing has been charged today. Your first payment will be taken when your free trial ends.",
+    "paymentSuccessNextDescription": "Your subscription is active. Your next payment is due on {date}.",
+    "companyIdLabel": "Your Company ID",
+    "companyIdHint": "You need this with your email and password every time you sign in. We've also emailed it to you.",
+    "nextPayment": "Next payment",
+    "cycleMonthly": "Monthly",
+    "cycleYearly": "Yearly",
+    "statusTrialCardSaved": "Free trial — card saved",
+    "statusTrial": "Free trial",
+    "signInNow": "Sign in to your account",
     "title": "Awaiting Payment",
     "description": "Your subscription is ready. Pay securely by card below, or use the reference for bank transfer. Once payment is confirmed, you can sign in and access your account.",
     "reference": "Payment Reference",
@@ -347,6 +361,15 @@
     "upgradeNow": "Upgrade now"
   },
   "verify": {
+    "descriptionClear": "Your account has been created. We sent a verification link{email}.",
+    "step1": "Open the email and click the verification link (check your spam folder too).",
+    "step2": "Once verified, we'll email you a welcome message with your Company ID.",
+    "step3": "Sign in using your Company ID, email and password, then complete payment to activate your account.",
+    "step3Trial": "Sign in using your Company ID, email and password — your {days}-day free trial is ready to use.",
+    "verifiedSignIn": "Your email address is confirmed. Use the Company ID below with your email and password to sign in.",
+    "companyIdLabel": "Your Company ID",
+    "companyIdHint": "You need this with your email and password every time you sign in. We've also emailed it to you.",
+    "signInNow": "Sign in",
     "title": "Verify your email",
     "description": "Your account has been created. We sent a verification link{email}. Click the link in that email, then continue to payment.",
     "emailTo": " to {email}",

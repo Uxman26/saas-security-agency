@@ -132,20 +132,24 @@ function SignupForm() {
       const ref = encodeURIComponent(res.receipt.ref_id);
       const email = encodeURIComponent(data.email);
       const cycleQ = `&cycle=${billing_cycle}`;
-      if (res.company_login_id) {
-        toast.success(`Your Company ID is ${res.company_login_id}. Keep it for sign-in.`);
-      }
-      if (trialDays) {
+      const cidQ = res.company_login_id ? `&cid=${encodeURIComponent(res.company_login_id)}` : '';
+      const verifyUrl = `/verify-email?email=${email}&ref=${ref}${cycleQ}${cidQ}&sent=1${
+        trialDays ? `&trial_days=${trialDays}` : ''
+      }`;
+      if (res.email_verification_required) {
+        // Nothing is usable until the email is verified, so say that — not "trial started".
+        toast.success(t('accountCreatedVerifyFirst'));
+        router.push(verifyUrl);
+      } else if (trialDays) {
+        if (res.company_login_id) {
+          toast.success(t('companyIdToast', { id: res.company_login_id }));
+        }
         toast.success(t('accountCreatedTrial', { days: trialDays }));
-        router.push(
-          res.email_verification_required
-            ? `/verify-email?email=${email}&ref=${ref}${cycleQ}&sent=1`
-            : `/payment-pending?ref=${ref}${cycleQ}&checkout=1`,
-        );
-      } else if (res.email_verification_required) {
-        toast.success(t('accountCreatedVerify'));
-        router.push(`/verify-email?email=${email}&ref=${ref}${cycleQ}&sent=1`);
+        router.push(`/payment-pending?ref=${ref}${cycleQ}&checkout=1`);
       } else {
+        if (res.company_login_id) {
+          toast.success(t('companyIdToast', { id: res.company_login_id }));
+        }
         toast.success(t('accountCreatedPayment'));
         router.push(`/payment-pending?ref=${ref}&cycle=${billing_cycle}&checkout=1`);
       }

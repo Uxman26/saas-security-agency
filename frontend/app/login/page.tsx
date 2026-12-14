@@ -106,7 +106,13 @@ function LoginForm() {
     formState: { errors },
   } = useForm({
     resolver: zodResolver(loginSchema),
-    defaultValues: { company_id: '', email: '', password: '', remember_me: true },
+    // Signup / verify / payment pages link here with ?company_id= so it is already filled in.
+    defaultValues: {
+      company_id: (searchParams.get('company_id') || '').trim().toUpperCase().slice(0, 32),
+      email: (searchParams.get('email') || '').trim().slice(0, 254),
+      password: '',
+      remember_me: true,
+    },
   });
   const rememberMe = watch('remember_me');
   const companyId = watch('company_id');

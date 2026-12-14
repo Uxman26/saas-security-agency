@@ -282,6 +282,14 @@ def delete_assignment(db: Session, assignment_id: int, user_id: int) -> None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     assignment = _assignment_for_user(db, company.id, assignment_id, user_id)
+    from app.models import Attendance
+
+    if db.query(Attendance.id).filter(Attendance.assignment_id == assignment.id).first():
+        raise HTTPException(
+            status_code=409,
+            detail="This shift already has clock-in/attendance recorded, so it can't be deleted. "
+            "Remove the attendance record first, or edit the shift instead.",
+        )
     try:
         from app.services import rota_notify_service
         rota_notify_service.notify_assignment_event(db, user_id, assignment, "removed")

@@ -1,7 +1,7 @@
 'use client';
 import { InlineTableSkeleton } from '@/components/skeletons';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
 import { useAuth } from '@/contexts/auth-context';
@@ -17,7 +17,8 @@ import { DEFAULT_TABLE_PAGE_SIZE, useTableList, useTableSort } from '@/lib/use-t
 import { downloadCsv } from '@/lib/csv';
 import { toast } from '@/lib/toast';
 
-const SEVERITIES = ['low', 'medium', 'high', 'critical'];
+const SEVERITIES = ['error', 'critical', 'low', 'medium', 'high'];
+const SOURCES = ['api', 'frontend'];
 const STATUSES = ['open', 'resolved', 'ignored'];
 
 export default function AdminErrorsPage() {
@@ -26,7 +27,9 @@ export default function AdminErrorsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [severity, setSeverity] = useState('all');
-  const [status, setStatus] = useState('all');
+  const [status, setStatus] = useState('open');
+  const [source, setSource] = useState('all');
+  const [expanded, setExpanded] = useState<number | null>(null);
   const { sortKey, sortDir, toggleSort } = useTableSort();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_TABLE_PAGE_SIZE);
@@ -37,11 +40,12 @@ export default function AdminErrorsPage() {
       .errors({
         ...(severity !== 'all' ? { severity } : {}),
         ...(status !== 'all' ? { status } : {}),
+        ...(source !== 'all' ? { source } : {}),
       })
       .then(setRows)
       .catch(() => toast.error('Failed to load errors'))
       .finally(() => setLoading(false));
-  }, [severity, status]);
+  }, [severity, status, source]);
 
   useEffect(() => {
     if (!user) return;
@@ -60,7 +64,20 @@ export default function AdminErrorsPage() {
 
   const getSearchText = useCallback(
     (e: ErrorLogItem) =>
-      [e.message, e.source, e.module, e.severity, e.status, e.error_code, e.path, String(e.company_id ?? '')]
+      [
+        e.message,
+        e.source,
+        e.module,
+        e.severity,
+        e.status,
+        e.error_code,
+        e.path,
+        e.reference,
+        String(e.company_id ?? ''),
+        ...(e.companies ?? []).map((c) => `${c.id} ${c.name ?? ''}`),
+        ...(e.meta?.references ?? []),
+        e.meta?.last_user_email ?? '',
+      ]
         .filter(Boolean)
         .join(' '),
     []
@@ -99,7 +116,8 @@ export default function AdminErrorsPage() {
             <div>
               <h1 className="text-3xl font-bold">Error logs</h1>
               <p className="text-sm text-muted-foreground mt-1">
-                Application errors recorded by the platform. Filter by severity or status, then export if needed.
+                Every unexpected error tenants hit, grouped by cause. Users see a friendly message with a
+                reference — search for it here to find the exact error, tenant and stack trace.
               </p>
             </div>
             <div className="flex gap-2">
@@ -111,12 +129,14 @@ export default function AdminErrorsPage() {
                 onClick={() =>
                   downloadCsv(
                     'error-logs.csv',
-                    ['Last seen', 'Severity', 'Status', 'Source', 'Module', 'Message', 'Path', 'Count'],
+                    ['Last seen', 'Severity', 'Status', 'Source', 'Tenants', 'Last user', 'Module', 'Message', 'Path', 'Count'],
                     rows.map((e) => [
                       e.last_seen_at,
                       e.severity,
                       e.status,
                       e.source,
+                      (e.companies ?? []).map((c) => c.name || `#${c.id}`).join('; '),
+                      e.meta?.last_user_email ?? '',
                       e.module,
                       e.message,
                       e.path,
@@ -130,12 +150,21 @@ export default function AdminErrorsPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-3 mb-4">
-            <Input placeholder="Search errors..." value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-md" />
+            <Input placeholder="Search message, tenant, user or reference..." value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-md" />
             <Select value={severity} onValueChange={setSeverity}>
               <SelectTrigger className="w-36 capitalize"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All severity</SelectItem>
                 {SEVERITIES.map((s) => (
+                  <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={source} onValueChange={setSource}>
+              <SelectTrigger className="w-36 capitalize"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All sources</SelectItem>
+                {SOURCES.map((s) => (
                   <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>
                 ))}
               </SelectContent>
@@ -172,24 +201,63 @@ export default function AdminErrorsPage() {
                     </TableHeader>
                     <TableBody>
                       {pageRows.map((e) => (
-                        <TableRow key={e.id}>
+                        <Fragment key={e.id}>
+                        <TableRow>
                           <TableCell className="capitalize font-medium">{e.severity ?? '—'}</TableCell>
                           <TableCell>
                             <p className="font-medium line-clamp-2 max-w-md">{e.message}</p>
                             <p className="text-xs text-muted-foreground">
-                              {[e.source, e.module, e.path].filter(Boolean).join(' · ') || '—'}
-                              {e.company_id != null ? ` · co #${e.company_id}` : ''}
+                              {[e.source, e.method, e.path].filter(Boolean).join(' · ') || '—'}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              Tenant{(e.companies?.length ?? 0) > 1 ? 's' : ''}:{' '}
+                              {e.companies && e.companies.length > 0
+                                ? e.companies.map((c) => c.name || `#${c.id}`).join(', ')
+                                : e.company_id != null
+                                  ? e.company_name || `#${e.company_id}`
+                                  : 'unknown / not signed in'}
+                              {e.meta?.last_user_email ? ` · last user: ${e.meta.last_user_email}` : ''}
+                              {e.reference ? ` · ref ${e.reference}` : ''}
                             </p>
                           </TableCell>
                           <TableCell className="capitalize">{e.status ?? '—'}</TableCell>
                           <TableCell>{e.occurrence_count ?? 1}</TableCell>
                           <TableCell>{e.last_seen_at ? new Date(e.last_seen_at).toLocaleString() : '—'}</TableCell>
-                          <TableCell>
+                          <TableCell className="whitespace-nowrap space-x-2">
+                            <Button size="sm" variant="ghost" onClick={() => setExpanded(expanded === e.id ? null : e.id)}>
+                              {expanded === e.id ? 'Hide' : 'Details'}
+                            </Button>
                             {e.status === 'open' && (
                               <Button size="sm" variant="outline" onClick={() => resolve(e.id)}>Resolve</Button>
                             )}
                           </TableCell>
                         </TableRow>
+                        {expanded === e.id && (
+                          <TableRow>
+                            <TableCell colSpan={6} className="bg-muted/40">
+                              <div className="space-y-2 text-xs">
+                                <p className="whitespace-pre-wrap break-words font-medium">{e.message}</p>
+                                <p className="text-muted-foreground">
+                                  First seen {e.first_seen_at ? new Date(e.first_seen_at).toLocaleString() : '—'}
+                                  {e.error_code ? ` · code ${e.error_code}` : ''}
+                                  {e.meta?.exception ? ` · ${e.meta.exception}` : ''}
+                                  {e.meta?.status_code ? ` · HTTP ${e.meta.status_code}` : ''}
+                                  {e.meta?.query ? ` · ?${e.meta.query}` : ''}
+                                </p>
+                                {(e.meta?.references?.length ?? 0) > 0 && (
+                                  <p className="text-muted-foreground">References: {e.meta?.references?.join(', ')}</p>
+                                )}
+                                {e.meta?.user_agent && <p className="text-muted-foreground">Browser: {e.meta.user_agent}</p>}
+                                {e.stack_trace && (
+                                  <pre className="max-h-96 overflow-auto rounded bg-background p-3 font-mono text-[11px] leading-snug whitespace-pre-wrap break-all">
+                                    {e.stack_trace}
+                                  </pre>
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        </Fragment>
                       ))}
                     </TableBody>
                   </Table>

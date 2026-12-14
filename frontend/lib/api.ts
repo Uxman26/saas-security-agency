@@ -25,7 +25,22 @@ class ApiError extends Error {
 
 function detailMessage(d: unknown): string {
   if (Array.isArray(d)) {
-    return d.map((x: { msg?: string }) => x.msg).filter(Boolean).join('; ') || 'Request failed';
+    // FastAPI validation errors: name the field so the user knows what to fix.
+    return (
+      d
+        .map((x: { msg?: string; loc?: unknown[] }) => {
+          if (!x?.msg) return '';
+          const msg = x.msg.replace(/^Value error,\s*/i, '');
+          const field = Array.isArray(x.loc)
+            ? x.loc.filter((p) => typeof p === 'string' && !['body', 'query', 'path'].includes(p)).pop()
+            : undefined;
+          if (typeof field !== 'string') return msg;
+          const label = field.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+          return `${label}: ${msg}`;
+        })
+        .filter(Boolean)
+        .join('; ') || 'Request failed'
+    );
   }
   if (typeof d === 'string') return d;
   if (d && typeof d === 'object') {
@@ -41,7 +56,10 @@ function gatewayUnavailableMessage(status: number): string {
   if (status === 502 || status === 503 || status === 504) {
     return 'The API server is temporarily unavailable. Please try again in a moment.';
   }
-  return `Request failed (${status})`;
+  if (status >= 500) {
+    return `Something went wrong on our side (error ${status}). Please try again in a moment.`;
+  }
+  return `The request couldn't be completed (error ${status}). Please check the details and try again.`;
 }
 
 async function readErrorDetail(response: Response): Promise<unknown> {

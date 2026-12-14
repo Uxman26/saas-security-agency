@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional
 
@@ -399,10 +401,25 @@ def list_errors(
     severity: Optional[str] = None,
     status: Optional[str] = None,
     source: Optional[str] = None,
+    q: Optional[str] = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_platform_perm("ops.read")),
 ):
-    rows = ext.list_errors(db, company_id=company_id, severity=severity, status=status, source=source)
+    rows = ext.list_errors(db, company_id=company_id, severity=severity, status=status, source=source, search=q)
+    names = {}
+    from app.models import Company
+
+    def _meta(r):
+        try:
+            m = json.loads(r.meta_json) if r.meta_json else {}
+            return m if isinstance(m, dict) else {}
+        except ValueError:
+            return {}
+
+    metas = {r.id: _meta(r) for r in rows}
+    ids = {c for m in metas.values() for c in m.get("company_ids", [])} | {r.company_id for r in rows if r.company_id}
+    if ids:
+        names = dict(db.query(Company.id, Company.name).filter(Company.id.in_(ids)).all())
     return [
         {
             "id": r.id,
@@ -420,6 +437,12 @@ def list_errors(
             "first_seen_at": r.first_seen_at,
             "last_seen_at": r.last_seen_at,
             "resolved_at": r.resolved_at,
+            "reference": r.request_id,
+            "company_name": names.get(r.company_id),
+            "companies": [
+                {"id": c, "name": names.get(c)} for c in metas[r.id].get("company_ids", [])
+            ],
+            "meta": metas[r.id],
         }
         for r in rows
     ]

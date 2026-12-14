@@ -13,6 +13,7 @@ import { GaBootstrap } from '@/components/analytics/ga-bootstrap';
 import { CookieConsentBanner } from '@/components/analytics/cookie-consent-banner';
 import { GaPageViews } from '@/components/analytics/ga-page-views';
 import { api } from '@/lib/api';
+import { installGlobalErrorReporting } from '@/lib/report-client-error';
 import {
   bindUserTheme,
   clearActiveThemeUser,
@@ -139,6 +140,8 @@ export function Providers({ children }: { children: ReactNode }) {
         },
       })
   );
+
+  useEffect(() => installGlobalErrorReporting(), []);
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -46,6 +46,8 @@ def _migrate_legacy(db: Session, guard: Guard) -> bool:
     values = {field: (getattr(guard, col, None) or "").strip() for field, col in _LEGACY_MAP.items()}
     if not values.get("first_name") and not values.get("mobile_phone"):
         return False
+    # first_name is NOT NULL; a legacy contact may be a phone number with no name.
+    values["first_name"] = values.get("first_name") or "Emergency contact"
     db.add(
         EmergencyContact(
             company_id=guard.company_id,

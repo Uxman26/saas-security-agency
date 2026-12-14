@@ -1,6 +1,7 @@
 import re
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from datetime import date, datetime
+from datetime import date as _Date
 from typing import Any, List, Literal, Optional
 from uuid import UUID
 
@@ -539,6 +540,8 @@ class SubscriptionInvoicePaymentPatch(BaseModel):
 
 
 class LoginLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     user_id: Optional[int] = None
     email: Optional[str] = None
@@ -1677,7 +1680,7 @@ class MissedAttendanceItem(BaseModel):
     guard_name: str = ""
     site_id: Optional[int] = None
     site_name: str = ""
-    date: Optional[date] = None
+    date: Optional[_Date] = None
     shift_start: Optional[str] = None
     shift_end: Optional[str] = None
     kind: str  # missed_clock_in | missed_clock_out

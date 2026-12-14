@@ -616,6 +616,19 @@ export interface ErrorLogItem {
   first_seen_at?: string | null;
   last_seen_at?: string | null;
   resolved_at?: string | null;
+  reference?: string | null;
+  company_name?: string | null;
+  companies?: { id: number; name?: string | null }[];
+  meta?: {
+    references?: string[];
+    last_user_id?: number | null;
+    last_user_email?: string | null;
+    status_code?: number;
+    exception?: string;
+    query?: string;
+    user_agent?: string;
+    [key: string]: unknown;
+  };
 }
 
 export interface AdminSession {

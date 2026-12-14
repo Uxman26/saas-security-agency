@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.routers import auth, guards, sites, assignments, clients, sub_contractors, main_contractors, email, rota_plans, staff_requests, bulk_io
 from app.routers import teams, absence, recycle_bin, document_centre, client_receipts, holidays
-from app.routers import subscriptions, documents, rates, allowances, attendance, payroll, invoices, payments, credit_notes, reports, admin, admin_ext, admin_complete, admin_trials, admin_refunds, admin_server_monitor, roles, users, special_days, contractors, receipts, company, expenses, sms, leads, marketing, stripe_billing, billing, portal, patrol, incidents, accident_reports, occurrence_sheets, tasks, lone_worker, modules, job_titles, live_support, assistant, search, finance_ext, feedback
+from app.routers import subscriptions, documents, rates, allowances, attendance, payroll, invoices, payments, credit_notes, reports, admin, admin_ext, admin_complete, admin_trials, admin_refunds, admin_server_monitor, roles, users, special_days, contractors, receipts, company, expenses, sms, leads, marketing, stripe_billing, billing, portal, patrol, incidents, accident_reports, occurrence_sheets, tasks, lone_worker, modules, job_titles, live_support, assistant, search, finance_ext, feedback, client_errors
 from app.middleware.api_usage import ApiUsageMiddleware
 from app.middleware.client_source import ClientSourceMiddleware
 from app.database import engine, Base
@@ -188,6 +188,7 @@ app.include_router(live_support.router)
 app.include_router(live_support.admin_router)
 app.include_router(feedback.router)
 app.include_router(feedback.admin_router)
+app.include_router(client_errors.router)
 app.include_router(assistant.router)
 app.include_router(search.router)
 app.include_router(finance_ext.router)
@@ -223,26 +224,27 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
             return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         return JSONResponse(status_code=422, content={"detail": exc.errors()})
     _log.exception("Unhandled error on %s %s", request.method, request.url.path)
-    try:
-        from app.database import SessionLocal
-        from app.services.admin_platform_ext_service import record_error
-        db = SessionLocal()
-        try:
-            record_error(
-                db,
-                message=str(exc) or type(exc).__name__,
-                source="api",
-                module=(request.url.path or "")[:200],
-                severity="critical",
-                stack_trace=traceback.format_exc()[-4000:],
-                path=request.url.path,
-                method=request.method,
-            )
-        finally:
-            db.close()
-    except Exception:
-        _log.exception("Failed to persist error log")
-    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+    from app.services import error_reporting
+
+    status_code, message, error_code, severity = error_reporting.classify(exc)
+    from starlette.concurrency import run_in_threadpool
+
+    ref = await run_in_threadpool(
+        error_reporting.report,
+        request,
+        exc,
+        severity=severity,
+        error_code=error_code,
+        status_code=status_code,
+    )
+    return JSONResponse(
+        status_code=status_code,
+        content={
+            "detail": f"{message} (Reference: {ref})" if ref else message,
+            "code": error_code,
+            "reference": ref,
+        },
+    )
 
 
 @app.get("/")

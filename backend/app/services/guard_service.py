@@ -503,5 +503,41 @@ def delete_guard(db: Session, guard_id: int, user_id: int) -> None:
         entity_id=guard_id,
         meta={"name": guard.full_name, "destroyed": impact["records"]},
     )
+    _release_references(db, Guard.__table__, [guard.id])
+    db.expire_all()
     db.delete(guard)
     db.commit()
+
+
+def _release_references(db: Session, table, ids: list, _seen: Optional[set] = None) -> None:
+    """Clear every row that points at `ids` in `table`, so the rows themselves can go.
+
+    Only a handful of the tables keyed to a guard are ORM-cascaded; the rest (shift
+    audit history, late/overtime logs, patrol and lone-worker sessions, incidents,
+    invoice lines, ...) made the final DELETE fail on a foreign key. The rule here:
+    a nullable reference is detached (set to NULL) — those records outlive the guard
+    and carry their own snapshot of the name; a non-nullable one is owned by the row
+    being deleted, so it is deleted too, after its own dependants are cleared.
+    """
+    if not ids:
+        return
+    _seen = _seen or set()
+    for child in table.metadata.tables.values():
+        for fk in child.foreign_keys:
+            if fk.column.table is not table or fk.column.name != "id":
+                continue
+            col = fk.parent
+            key = (child.name, col.name)
+            if col.nullable:
+                db.execute(child.update().where(col.in_(ids)).values({col.name: None}))
+                continue
+            if key in _seen:
+                continue
+            if "id" not in child.c:
+                db.execute(child.delete().where(col.in_(ids)))
+                continue
+            child_ids = [r[0] for r in db.execute(child.select().with_only_columns(child.c.id).where(col.in_(ids)))]
+            if not child_ids:
+                continue
+            _release_references(db, child, child_ids, _seen | {key})
+            db.execute(child.delete().where(child.c.id.in_(child_ids)))

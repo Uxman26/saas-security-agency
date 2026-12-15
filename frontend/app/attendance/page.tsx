@@ -15,7 +15,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { api } from '@/lib/api';
 import { BulkActionBar, BulkDeleteButton, RowCheckbox, SelectAllCheckbox, useBulkSelection } from '@/components/bulk-select';
 import type { Attendance, Guard, Assignment, Site } from '@/lib/types';
-import { attStatusLabel, normalizeAttStatus } from '@/lib/rota-shifts-utils';
+import { attStatusLabel, lateMinutesLabel, normalizeAttStatus } from '@/lib/rota-shifts-utils';
 import { hasAgreedHours, isCancelledStatus } from '@/lib/rota-shifts-types';
 import { SortableHead, TablePaginationBar } from '@/components/table-controls';
 import { DEFAULT_TABLE_PAGE_SIZE, useTableList, useTableSort } from '@/lib/use-table-list';
@@ -1239,7 +1239,13 @@ export default function AttendancePage() {
                               <TableCell className="space-y-1 text-xs">
                                 {a.has_early_finish ? <div><Pill tone="warning">Finished early</Pill></div> : null}
                                 {a.has_overtime ? <div><Pill tone="info">Overtime</Pill></div> : null}
-                                {a.late_minutes ? <div><Pill tone="danger">Late {a.late_minutes}m</Pill></div> : null}
+                                {a.late_minutes ? (
+                                  <div>
+                                    <Pill tone="danger">
+                                      {lateMinutesLabel(a.late_minutes) || `Late ${a.late_minutes}m`}
+                                    </Pill>
+                                  </div>
+                                ) : null}
                                 {!a.has_early_finish && !a.has_overtime && !a.late_minutes ? '—' : null}
                               </TableCell>
                               <TableCell className="max-w-[180px] truncate text-sm" title={a.note ?? undefined}>

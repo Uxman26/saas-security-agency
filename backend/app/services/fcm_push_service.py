@@ -103,6 +103,22 @@ def tokens_for_user(db: Session, user_id: int) -> list[MobileDeviceToken]:
     )
 
 
+def _sound_assets_for_kind(kind: Optional[str]) -> tuple[str, str, str]:
+    """Return (android_channel_id, android_raw_name, ios_sound_file) for [kind].
+
+    Must stay in sync with mobile ``NotificationSoundKind`` / bundled wav files.
+    """
+    key = (kind or "").strip().lower()
+    if key in {"clock_in", "clock_out", "book_on", "book_off"}:
+        return ("controlops_book_on_off_v1", "book_on_off", "book_on_off.wav")
+    if key in {"missed_clock_in", "missed_clock_out", "missed_book_on", "missed_book_off"}:
+        return ("controlops_missed_book_v1", "missed_book", "missed_book.wav")
+    if key in {"shift_reminder", "rest_reminder", "patrol_reminder", "rest_remind"}:
+        return ("controlops_rest_reminder_v1", "rest_reminder", "rest_reminder.wav")
+    # Legacy default channel kept for unrelated alerts.
+    return ("controlops_ops_alert", "alert", "alert.wav")
+
+
 def send_to_user(
     db: Session,
     user_id: int,
@@ -136,12 +152,12 @@ def send_to_user(
     if not tokens:
         return 0
 
-    # Dedicated loud channel + bundled ``alert`` / ``alert.wav`` so remote pushes
-    # stay audible even when the legacy ``controlops_ops`` channel was created with
-    # the OS default sound (Android cannot change a channel's sound after create).
-    android_channel = "controlops_ops_alert"
-    android_sound = "alert" if sound else None
-    ios_sound = "alert.wav" if sound else None
+    # Pick channel + bundled sound from notification kind so Book-On, Missed, and
+    # Rest Reminders stay distinct in background / terminated (OS plays FCM sound).
+    kind = str(payload.get("type") or payload.get("kind") or "")
+    android_channel, android_raw, ios_file = _sound_assets_for_kind(kind)
+    android_sound = android_raw if sound else None
+    ios_sound = ios_file if sound else None
 
     message = messaging.MulticastMessage(
         notification=messaging.Notification(title=title, body=body),

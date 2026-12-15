@@ -167,14 +167,9 @@ export function elapsedFromStart(start: string, t: string, fullDayOnZero = false
   return d === 0 && fullDayOnZero ? 24 * 60 : d;
 }
 
-/** e.g. 60 → "1 hour", 30 → "30 min" */
+/** e.g. 150 → "2 hours 30 minutes", 60 → "1 hour", 30 → "30 minutes" */
 export function formatDurationMins(mins: number): string {
-  const m = Math.max(0, Math.round(mins));
-  if (m < 60) return m === 1 ? '1 min' : `${m} min`;
-  const h = Math.floor(m / 60);
-  const rem = m % 60;
-  if (rem === 0) return h === 1 ? '1 hour' : `${h} hours`;
-  return `${h}h ${rem}m`;
+  return minsLabel(mins) || '0 minutes';
 }
 
 export function latestShiftAdjustment<
@@ -239,10 +234,17 @@ export function isAttendanceMarked(s: string | undefined | null): boolean {
   return !!(s || '').trim();
 }
 
+/** Human duration from a minute count, e.g. `2 hours 30 minutes`. */
 export function minsLabel(mins?: number | null): string {
   const m = Math.max(0, Math.round(Number(mins) || 0));
   if (m <= 0) return '';
-  return m === 1 ? '1 min' : `${m} mins`;
+  const hours = Math.floor(m / 60);
+  const rem = m % 60;
+  if (hours === 0) return rem === 1 ? '1 minute' : `${rem} minutes`;
+  if (rem === 0) return hours === 1 ? '1 hour' : `${hours} hours`;
+  const hPart = hours === 1 ? '1 hour' : `${hours} hours`;
+  const mPart = rem === 1 ? '1 minute' : `${rem} minutes`;
+  return `${hPart} ${mPart}`;
 }
 
 export function lateMinutesLabel(mins?: number | null): string {

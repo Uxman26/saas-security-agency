@@ -9,6 +9,8 @@ from app.database import get_db
 from app.models import Company, OccurrenceSheet, User
 from app.rbac import require_module
 from app.schemas import (
+    OccurrenceReviewRequest,
+    OccurrenceRevisionResponse,
     OccurrenceSheetCreate,
     OccurrenceSheetResponse,
     OccurrenceSheetUpdate,
@@ -82,6 +84,30 @@ def sheet_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'},
     )
+
+
+@router.get("/{sheet_id}/history", response_model=List[OccurrenceRevisionResponse])
+def sheet_history(
+    sheet_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("occurrence_sheets", "view")),
+):
+    """Earlier states of a report, newest first (signature images omitted)."""
+    return occurrence_service.list_history(db, current_user, sheet_id)
+
+
+@router.post("/{sheet_id}/review", response_model=OccurrenceSheetResponse)
+def review_sheet(
+    sheet_id: int,
+    body: OccurrenceReviewRequest,
+    db: Session = Depends(get_db),
+    # There is no separate manager role: the manager reviews through a Staff account, so
+    # this needs the same module access as editing a report (the guard also admits
+    # Admin/Controller). Tenant scope and the report's own state are enforced in the service.
+    current_user: User = Depends(require_module("occurrence_sheets", "edit")),
+):
+    """Stage two of the workflow: Checked By plus the manager's signature."""
+    return occurrence_service.review_sheet(db, current_user, sheet_id, body)
 
 
 @router.patch("/{sheet_id}", response_model=OccurrenceSheetResponse)

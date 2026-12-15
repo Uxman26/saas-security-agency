@@ -18,6 +18,7 @@ from app.schemas import (
     ChangePasswordRequest,
     ProfileUpdate,
     ThemeUpdate,
+    TimezoneUpdate,
     NotificationSoundUpdate,
     ResendVerificationRequest,
     ResetPasswordRequest,
@@ -512,6 +513,7 @@ def _me_response(db: Session, current_user: User) -> UserMeResponse:
         enabled_modules=enabled_modules,
         theme_preference=theme_preference,
         notification_sound_muted=bool(getattr(current_user, "notification_sound_muted", False)),
+        company_timezone=(getattr(co, "timezone", None) if co else None),
         companies=companies,
     )
 
@@ -582,6 +584,25 @@ def patch_my_theme(
     current_user.theme_preference = body.theme
     db.commit()
     db.refresh(current_user)
+    return _me_response(db, current_user)
+
+
+@router.patch("/me/timezone", response_model=UserMeResponse)
+def patch_my_timezone(
+    body: TimezoneUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Record the timezone the user's own device reports (IANA name).
+
+    Ungated beyond being signed in: it is the caller's own clock and affects only how
+    their own times, "today" boundaries and notifications are computed. The company default
+    is seeded from an administrator's device only (see timezone_service).
+    """
+    from app.services import timezone_service
+
+    if timezone_service.remember_user_timezone(db, current_user, body.timezone) is None:
+        raise HTTPException(status_code=422, detail="Unknown timezone. Use an IANA name such as Europe/Paris.")
     return _me_response(db, current_user)
 
 

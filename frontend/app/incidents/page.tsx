@@ -30,7 +30,7 @@ import type { IncidentCatalogue, Incident, Site } from '@/lib/types';
 import { toast } from '@/lib/toast';
 import { SignaturePad } from '@/components/signature-pad';
 import { openAuthFile } from '@/lib/use-auth-blob-url';
-import { AlertTriangle, BarChart3, Plus } from 'lucide-react';
+import { AlertTriangle, BarChart3, FileText, Plus } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 
@@ -77,7 +77,7 @@ export default function IncidentsPage() {
   const [detail, setDetail] = useState<Incident | null>(null);
   const [form, setForm] = useState({
     notes: '', site_id: '', latitude: '', longitude: '',
-    category: 'other', police_called: false, ambulance_called: false, fire_brigade_called: false, checked_by: '', signature_data: '',
+    category: 'other', police_called: false, ambulance_called: false, fire_brigade_called: false, action_taken: '', checked_by: '', signature_data: '', reviewer_signature_data: '',
   });
   const [catalogue, setCatalogue] = useState<IncidentCatalogue | null>(null);
   useEffect(() => {
@@ -108,6 +108,18 @@ export default function IncidentsPage() {
       toast.warning('Details of Incident are required');
       return;
     }
+    // Same rules (and wording) as the API: an incident cannot be submitted until the
+    // action, the reviewer and both signatures are present.
+    const missing = [
+      !form.action_taken.trim() && 'Action taken is required.',
+      !form.checked_by.trim() && 'Checked By (reviewer name) is required.',
+      !form.reviewer_signature_data && "Reviewer's digital signature is required.",
+      !form.signature_data && 'Staff digital signature is required.',
+    ].filter(Boolean) as string[];
+    if (missing.length) {
+      toast.warning(missing.join(' '));
+      return;
+    }
     try {
       await api.incidents.create({
         notes: form.notes.trim(),
@@ -115,8 +127,10 @@ export default function IncidentsPage() {
         police_called: form.police_called,
         ambulance_called: form.ambulance_called,
         fire_brigade_called: form.fire_brigade_called,
-        checked_by: form.checked_by || undefined,
-        signature_data: form.signature_data || undefined,
+        action_taken: form.action_taken.trim(),
+        checked_by: form.checked_by.trim(),
+        signature_data: form.signature_data,
+        reviewer_signature_data: form.reviewer_signature_data,
         site_id: form.site_id ? Number(form.site_id) : undefined,
         latitude: form.latitude ? Number(form.latitude) : undefined,
         longitude: form.longitude ? Number(form.longitude) : undefined,
@@ -125,7 +139,7 @@ export default function IncidentsPage() {
       setOpen(false);
       setForm({
         notes: '', site_id: '', latitude: '', longitude: '',
-        category: 'other', police_called: false, ambulance_called: false, fire_brigade_called: false, checked_by: '', signature_data: '',
+        category: 'other', police_called: false, ambulance_called: false, fire_brigade_called: false, action_taken: '', checked_by: '', signature_data: '', reviewer_signature_data: '',
       });
       load();
     } catch (e) {
@@ -143,6 +157,18 @@ export default function IncidentsPage() {
       await load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Update failed');
+    }
+  };
+
+  /** The complete report (details, action, Checked By and both signatures) as a PDF. */
+  const viewPdf = async (id: number) => {
+    try {
+      const blob = await api.incidents.pdf(id);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      toast.error('Could not open the PDF');
     }
   };
 
@@ -358,21 +384,38 @@ export default function IncidentsPage() {
                     ))}
                   </div>
                 </div>
+                <div className="space-y-1">
+                  <Label>Details of Incident</Label>
+                  <Textarea rows={4} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+                </div>
+                <div className="space-y-1">
+                  <Label>Action taken <span className="text-destructive">*</span></Label>
+                  <Textarea
+                    rows={3}
+                    value={form.action_taken}
+                    maxLength={5000}
+                    onChange={(e) => setForm((f) => ({ ...f, action_taken: e.target.value }))}
+                  />
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <Label>Checked By</Label>
+                  <div className="space-y-1 sm:col-span-2">
+                    <Label>Checked By <span className="text-destructive">*</span></Label>
                     <Input value={form.checked_by} onChange={(e) => setForm((f) => ({ ...f, checked_by: e.target.value }))} maxLength={100} />
                   </div>
-                  <div className="sm:col-span-2">
+                  <div>
                     <SignaturePad
+                      label="Reviewer's digital signature *"
+                      value={form.reviewer_signature_data}
+                      onChange={(v) => setForm((f) => ({ ...f, reviewer_signature_data: v || '' }))}
+                    />
+                  </div>
+                  <div>
+                    <SignaturePad
+                      label="Staff digital signature *"
                       value={form.signature_data}
                       onChange={(v) => setForm((f) => ({ ...f, signature_data: v || '' }))}
                     />
                   </div>
-                </div>
-                <div className="space-y-1">
-                  <Label>Details of Incident</Label>
-                  <Textarea rows={4} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
                 </div>
                 <div className="space-y-1">
                   <Label>Site (optional)</Label>
@@ -427,16 +470,29 @@ export default function IncidentsPage() {
                     <span className="text-muted-foreground">Site:</span> {detail.site_name || '—'}
                   </p>
                   <p className="whitespace-pre-wrap border rounded-md p-3 bg-muted/30">{detail.notes}</p>
+                  {detail.action_taken ? (
+                    <div className="space-y-1">
+                      <p className="text-muted-foreground">Action taken</p>
+                      <p className="whitespace-pre-wrap border rounded-md p-3 bg-muted/30">{detail.action_taken}</p>
+                    </div>
+                  ) : null}
                   {detail.checked_by ? (
                     <p className="text-sm"><span className="text-muted-foreground">Checked By:</span> {detail.checked_by}</p>
                   ) : null}
-                  {detail.signature_data?.startsWith('data:image') ? (
-                    <div className="space-y-1">
-                      <p className="text-sm text-muted-foreground">Digital signature</p>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={detail.signature_data} alt="Signature" className="max-h-32 rounded-md border bg-white object-contain" />
-                    </div>
-                  ) : null}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {[
+                      { label: "Reviewer's digital signature", data: detail.reviewer_signature_data },
+                      { label: 'Staff digital signature', data: detail.signature_data },
+                    ].map((sig) =>
+                      sig.data?.startsWith('data:image') ? (
+                        <div key={sig.label} className="space-y-1">
+                          <p className="text-sm text-muted-foreground">{sig.label}</p>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={sig.data} alt={sig.label} className="max-h-32 rounded-md border bg-white object-contain" />
+                        </div>
+                      ) : null,
+                    )}
+                  </div>
                   {(detail.attachments || []).length > 0 ? (
                     <div className="space-y-1">
                       <p className="text-muted-foreground">Attachments</p>
@@ -485,6 +541,10 @@ export default function IncidentsPage() {
                     <Pill dot tone={statusTone(detail.status)}>
                       {statusLabel(detail.status)}
                     </Pill>
+                    <Button variant="outline" size="sm" className="ml-auto" onClick={() => void viewPdf(detail.id)}>
+                      <FileText className="size-4 mr-1" />
+                      View PDF
+                    </Button>
                   </div>
                 </div>
               ) : null}

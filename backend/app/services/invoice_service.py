@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy.orm import Session, joinedload, noload
 from fastapi import HTTPException
 from typing import List, Optional, Any, Dict
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.authz import assert_owned_by_company
 from app.models import Allowance, AuditLog, Client, ClientBankAccount, CompanyBankAccount, CreditNote, Guard, Invoice, InvoiceLine, Payment, RotaPlan, Site, User
 from app.services.invoice_currency import normalize_invoice_currency
@@ -302,13 +303,13 @@ def sweep_overdue_invoices(db: Session, today: Optional[date] = None) -> dict:
     from app.models import AuditLog, Company
     from app.services import email_trigger_service, sms_trigger_service
     from app.services.invoice_payment_service import (
-        _uk_today,
+        _today as _zone_today,
         invoice_balance_due,
         is_overdue_since_sent,
         sync_invoice_payment_status,
     )
 
-    today = today or _uk_today()
+    today = today or _zone_today()
     marked = reminded = 0
     skipped: list[str] = []
     open_rows = (
@@ -1526,7 +1527,7 @@ def duplicate_invoice(db: Session, invoice_id: int, user_id: int) -> Invoice:
     if src.period_start and src.period_end and src.period_end >= src.period_start:
         shift = timedelta(days=(src.period_end - src.period_start).days + 1)
     number, _ = next_invoice_number(db, company.id, client_id=src.client_id, site_id=billed_site_id)
-    today = date.today()
+    today = _today_in_zone()
     due = src.due_date
     if src.due_date and src.invoice_date:
         # Keep the source's payment terms rather than a due date that may already be past.

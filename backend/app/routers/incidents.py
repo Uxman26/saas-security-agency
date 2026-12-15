@@ -52,6 +52,15 @@ async def create_incident_with_images(
     client_id: Optional[int] = Form(None),
     assignment_id: Optional[int] = Form(None),
     guard_id: Optional[int] = Form(None),
+    category: Optional[str] = Form(None),
+    police_called: bool = Form(False),
+    ambulance_called: bool = Form(False),
+    fire_brigade_called: bool = Form(False),
+    action_taken: Optional[str] = Form(None),
+    checked_by: Optional[str] = Form(None),
+    signature_name: Optional[str] = Form(None),
+    signature_data: Optional[str] = Form(None),
+    reviewer_signature_data: Optional[str] = Form(None),
     images: List[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_module("incidents", "create_with_images")),
@@ -82,6 +91,15 @@ async def create_incident_with_images(
         client_id=client_id,
         assignment_id=assignment_id,
         guard_id=guard_id,
+        category=category,
+        police_called=police_called,
+        ambulance_called=ambulance_called,
+        fire_brigade_called=fire_brigade_called,
+        action_taken=action_taken,
+        checked_by=checked_by,
+        signature_name=signature_name,
+        signature_data=signature_data,
+        reviewer_signature_data=reviewer_signature_data,
     )
     return incident_service.create_incident(db, current_user, body, attachment_paths=attachments)
 
@@ -128,6 +146,32 @@ def download_attachment(
     """Serve an incident photo behind the same permission check as the incident itself."""
     path, mime = incident_service.attachment_file(db, current_user, incident_id, attachment_id)
     return FileResponse(path, media_type=mime)
+
+
+@router.get("/{incident_id}/pdf")
+def incident_pdf_download(
+    incident_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("incidents", "view")),
+):
+    """The complete report as a PDF, ending with Checked By and both signatures."""
+    from fastapi.responses import Response
+
+    from app.models import Company, Incident
+    from app.services import incident_pdf
+
+    # Same scope check as the record itself (tenant, client pin, staff ownership).
+    out = incident_service.get_incident(db, current_user, incident_id)
+    company = db.query(Company).filter(Company.id == out.company_id).first()
+    row = db.query(Incident).filter(Incident.id == incident_id).first()
+    pdf = incident_pdf.render_incident_pdf(
+        row, company, site_name=out.site_name or "", reported_by_name=out.reported_by_name or ""
+    )
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="incident-{incident_id}.pdf"'},
+    )
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)

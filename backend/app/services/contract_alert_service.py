@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 from sqlalchemy.orm import Session
 from sqlalchemy import and_
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.html_safe import esc
 from app.models import Client, User, Company
 from app.services.email_service import is_configured, send_and_log
@@ -8,7 +9,7 @@ from app.services.module_service import is_module_enabled
 
 
 def count_contracts_expiring_soon(db: Session, company_id: int, days: int = 30) -> int:
-    today = date.today()
+    today = _today_in_zone()
     return (
         db.query(Client)
         .filter(
@@ -25,7 +26,7 @@ def count_contracts_expiring_soon(db: Session, company_id: int, days: int = 30) 
 def list_contract_expiry_alerts(db: Session, company_id: int, days: int = 30):
     from app.schemas import ContractExpiryAlert
 
-    today = date.today()
+    today = _today_in_zone()
     rows = (
         db.query(Client)
         .filter(
@@ -47,7 +48,7 @@ def list_contract_expiry_alerts(db: Session, company_id: int, days: int = 30):
 def notify_admin_contract_expiry(db: Session, company_id: int) -> None:
     if not is_configured():
         return
-    today = date.today()
+    today = _today_in_zone()
     window_end = today + timedelta(days=30)
     clients = (
         db.query(Client)

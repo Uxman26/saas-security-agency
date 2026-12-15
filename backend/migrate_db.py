@@ -61,6 +61,29 @@ def _ensure_user_notification_sound_muted():
         pass
 
 
+def _ensure_timezone_columns():
+    """users.timezone / companies.timezone: IANA names, NULL until a device reports one.
+
+    Deliberately no backfill: existing accounts are not silently assigned a region.
+    """
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        for table in ("users", "companies"):
+            if not insp.has_table(table):
+                continue
+            cols = {c["name"] for c in insp.get_columns(table)}
+            if "timezone" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN timezone VARCHAR(64)"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("timezone column migration failed")
+
+
 def _migrate_legacy_day_shift_type():
     """Rewrite stored shift_type 'day' → morning/afternoon/evening/night from start time."""
     try:
@@ -831,6 +854,54 @@ def _ensure_company_smtp_cc_email():
         logging.getLogger(__name__).exception("companies.smtp_cc_email migration failed")
 
 
+def _ensure_company_sent_copy_settings():
+    """companies.imap_* / smtp_save_to_sent: file a copy of each sent email in the Sent folder."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("companies"):
+            return
+        cols = {c["name"] for c in insp.get_columns("companies")}
+        str_type = "VARCHAR(255)" if engine.dialect.name == "postgresql" else "TEXT"
+        true_lit = "TRUE" if engine.dialect.name == "postgresql" else "1"
+        wanted = [
+            ("imap_server", str_type),
+            ("imap_port", "INTEGER"),
+            ("imap_sent_folder", str_type),
+            ("smtp_save_to_sent", f"BOOLEAN NOT NULL DEFAULT {true_lit}"),
+        ]
+        with engine.begin() as conn:
+            for name, ddl in wanted:
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE companies ADD COLUMN {name} {ddl}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("companies sent-copy settings migration failed")
+
+
+def _ensure_occurrence_sheet_revision():
+    """occurrence_sheets.revision (the revision a manager signs). The history table is
+    created from the model metadata."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("occurrence_sheets"):
+            return
+        cols = {c["name"] for c in insp.get_columns("occurrence_sheets")}
+        if "revision" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE occurrence_sheets ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("occurrence_sheets.revision migration failed")
+
+
 def _ensure_company_workforce_size():
     """Headcount band collected on Google signup (works on SQLite and Postgres)."""
     try:
@@ -938,6 +1009,7 @@ def _run_migrations():
     _ensure_user_theme_preference()
     _ensure_invoice_line_site_nullable()
     _ensure_user_notification_sound_muted()
+    _ensure_timezone_columns()
     _ensure_notification_cleared_at()
     _ensure_user_company_memberships()
     _migrate_legacy_day_shift_type()
@@ -961,6 +1033,8 @@ def _run_migrations():
     _ensure_standard_address_columns()
     _ensure_company_workforce_size()
     _ensure_company_smtp_cc_email()
+    _ensure_company_sent_copy_settings()
+    _ensure_occurrence_sheet_revision()
     _ensure_custom_receipt_columns()
     path = get_db_path()
     if not path:
@@ -3536,6 +3610,17 @@ def _run_migrations():
                     ("accident_reports", "checked_by", "TEXT"),
                     ("accident_reports", "signature_name", "TEXT"),
                     ("accident_reports", "signature_data", "TEXT"),
+                    ("incidents", "action_taken", "TEXT"),
+                    ("incidents", "reviewer_signature_data", "TEXT"),
+                    ("accident_reports", "action_taken", "TEXT"),
+                    ("accident_reports", "reviewer_signature_data", "TEXT"),
+                    ("occurrence_sheets", "reviewer_signature_data", "TEXT"),
+                    ("occurrence_sheets", "submitted_at", "TIMESTAMP"),
+                    ("occurrence_sheets", "reviewed_at", "TIMESTAMP"),
+                    ("occurrence_sheets", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
+                    ("occurrence_entries", "informed_manager_time", "VARCHAR(10)"),
+                    ("occurrence_entries", "informed_company_time", "VARCHAR(10)"),
+                    ("occurrence_entries", "informed_client_time", "VARCHAR(10)"),
                     ("sites", "assignment_instructions", "TEXT"),
                 ]
                 for table, col, spec in form_alters:

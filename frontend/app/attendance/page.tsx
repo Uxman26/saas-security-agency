@@ -63,7 +63,7 @@ import { TimeHmField, normalizeHm } from '@/components/ui/time-hm-field';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { formatDateTimeLocalInput, formatDateTimeUK, localDateOffset, londonWallToIso } from '@/lib/date-format';
+import { formatDateTimeLocalInput, formatDateTimeUK, localDateOffset, localWallToIso } from '@/lib/date-format';
 import {
   ATT_STATUS_FILTERS,
   EMPTY_ATT_FILTERS,
@@ -138,7 +138,7 @@ function toLocalInput(iso?: string | null) {
 }
 
 function fromLocalInput(v: string) {
-  return londonWallToIso(v);
+  return localWallToIso(v);
 }
 
 function maxLocalDateTime() {
@@ -147,7 +147,7 @@ function maxLocalDateTime() {
 
 function isFutureLocalInput(v: string) {
   if (!v) return false;
-  const iso = londonWallToIso(v);
+  const iso = localWallToIso(v);
   return !!iso && new Date(iso).getTime() > Date.now();
 }
 

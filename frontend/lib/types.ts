@@ -80,6 +80,9 @@ export interface User {
   enabled_modules?: Record<string, boolean> | null;
   theme_preference?: 'light' | 'dark' | 'system' | null;
   notification_sound_muted?: boolean;
+  /** IANA zone saved from this person's own device. */
+  timezone?: string | null;
+  company_timezone?: string | null;
   client_id?: number | null;
   guard_id?: number | null;
   module_access?: ModuleAccess[];
@@ -2185,6 +2188,11 @@ export interface EmailConfig {
   mail_from?: string | null;
   mail_from_name?: string | null;
   mail_cc_email?: string | null;
+  /** Mailbox settings used to file a copy of each sent email in the Sent folder. */
+  imap_server?: string | null;
+  imap_port?: number | null;
+  imap_sent_folder?: string | null;
+  save_to_sent?: boolean;
   templates: Record<string, string>;
   enabled: boolean;
   triggers?: Record<string, boolean>;
@@ -2773,6 +2781,10 @@ export interface OccurrenceEntry {
   informed_manager?: boolean;
   informed_company?: boolean;
   informed_client?: boolean;
+  /** "HH:MM" each ticked party was told, in the user's own timezone. Null when unticked. */
+  informed_manager_time?: string | null;
+  informed_company_time?: string | null;
+  informed_client_time?: string | null;
 }
 
 export interface OccurrenceSheet {
@@ -2790,13 +2802,34 @@ export interface OccurrenceSheet {
   shift_end?: string | null;
   checked_by?: string | null;
   signature_name?: string | null;
+  /** Staff member's drawn signature. */
   signature_data?: string | null;
+  /** Reviewer's ("Checked By") drawn signature. */
+  reviewer_signature_data?: string | null;
+  /** Workflow: open (draft) → reported (submitted for the manager, still editable) → reviewed (manager signed, locked) → closed. */
   status: string;
+  /** Bumps on every content change; the manager signs a specific revision. */
+  revision?: number;
+  submitted_at?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by_user_id?: number | null;
+  reviewed_by_name?: string | null;
   created_by_user_id: number;
   created_by_name?: string | null;
   entry_count: number;
   entries: OccurrenceEntry[];
   created_at: string;
+}
+
+/** An earlier state of an occurrence sheet (signature images are omitted). */
+export interface OccurrenceRevision {
+  id: number;
+  revision: number;
+  action: 'edited' | 'submitted' | 'reviewed' | string;
+  user_id?: number | null;
+  user_name?: string | null;
+  created_at: string;
+  snapshot: Record<string, unknown>;
 }
 
 export interface CatalogueOption { key: string; label: string }
@@ -2852,9 +2885,13 @@ export interface AccidentReport {
   ambulance_time_attended?: string | null;
   ambulance_time_left?: string | null;
   comments?: string | null;
+  action_taken?: string | null;
   checked_by?: string | null;
   signature_name?: string | null;
+  /** Staff member's drawn signature (PNG data-URL). */
   signature_data?: string | null;
+  /** Reviewer's ("Checked By") drawn signature (PNG data-URL). */
+  reviewer_signature_data?: string | null;
   status: string;
   created_at: string;
 }
@@ -2875,9 +2912,13 @@ export interface Incident {
   police_called?: boolean;
   ambulance_called?: boolean;
   fire_brigade_called?: boolean;
+  action_taken?: string | null;
   checked_by?: string | null;
   signature_name?: string | null;
+  /** Staff member's drawn signature (PNG data-URL). */
   signature_data?: string | null;
+  /** Reviewer's ("Checked By") drawn signature (PNG data-URL). */
+  reviewer_signature_data?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   accuracy?: number | null;

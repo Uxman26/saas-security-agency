@@ -2,6 +2,7 @@ import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSum
 import { storageGet, storageRemove } from '@/lib/safe-storage';
 import { loginPathForSession } from '@/lib/auth-routes';
 import { consumeTurnstileHeader } from '@/lib/turnstile';
+import { deviceTimeZone } from '@/lib/timezone';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -78,7 +79,10 @@ async function readErrorDetail(response: Response): Promise<unknown> {
 
 async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(input, init);
+    // Every call carries the device's own timezone so the server never has to assume one.
+    const headers = new Headers(init?.headers);
+    if (!headers.has('X-Timezone')) headers.set('X-Timezone', deviceTimeZone());
+    return await fetch(input, { ...init, headers });
   } catch {
     throw new ApiError(
       0,
@@ -315,7 +319,21 @@ export const api = {
           ...(exclude_user_id != null ? { exclude_user_id } : {}),
         }),
       }),
-    me: (): Promise<User> => request<User>('/auth/me'),
+    me: async (): Promise<User> => {
+      const user = await request<User>('/auth/me');
+      // Keep the saved account zone equal to the device's, so notifications and background
+      // jobs (which have no request) are computed in the zone the person is actually in.
+      const zone = deviceTimeZone();
+      if (user && user.timezone !== zone) {
+        request<User>('/auth/me/timezone', { method: 'PATCH', body: JSON.stringify({ timezone: zone }) })
+          .then((saved) => {
+            user.timezone = saved.timezone;
+            user.company_timezone = saved.company_timezone;
+          })
+          .catch(() => undefined);
+      }
+      return user;
+    },
     switchCompany: (company_id: number): Promise<User> =>
       request<User>('/auth/switch-company', {
         method: 'POST',
@@ -946,6 +964,8 @@ export const api = {
       const qs = q.toString();
       return request<import('./types').IncidentSummaryRow[]>(`/incidents/reports/summary${qs ? `?${qs}` : ''}`);
     },
+    // requestBlob carries the auth header — a bare <a href> would 401.
+    pdf: (id: number): Promise<Blob> => requestBlob(`/incidents/${id}/pdf`),
     catalogue: () => request<import('./types').IncidentCatalogue>('/incidents/catalogue'),
     matrix: (start_date?: string, end_date?: string, site_id?: number) => {
       const q = new URLSearchParams();
@@ -984,6 +1004,10 @@ export const api = {
       request<import('./types').OccurrenceSheet>('/occurrence-sheets', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: number, data: Record<string, unknown>) =>
       request<import('./types').OccurrenceSheet>(`/occurrence-sheets/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    /** The manager's sign-off (done from a Staff account): Checked By + signature, against a revision. */
+    review: (id: number, data: { checked_by: string; reviewer_signature_data: string; revision?: number }) =>
+      request<import('./types').OccurrenceSheet>(`/occurrence-sheets/${id}/review`, { method: 'POST', body: JSON.stringify(data) }),
+    history: (id: number) => request<import('./types').OccurrenceRevision[]>(`/occurrence-sheets/${id}/history`),
     remove: (id: number) => request<void>(`/occurrence-sheets/${id}`, { method: 'DELETE' }),
     pdf: (id: number): Promise<Blob> => requestBlob(`/occurrence-sheets/${id}/pdf`),
     blankPdf: (): Promise<Blob> => requestBlob('/occurrence-sheets/blank.pdf'),
@@ -1233,6 +1257,10 @@ export const api = {
       mail_from?: string;
       mail_from_name?: string;
       mail_cc_email?: string;
+      imap_server?: string;
+      imap_port?: number;
+      imap_sent_folder?: string;
+      save_to_sent?: boolean;
     }) => request<import('./types').EmailConfig>('/email/config', { method: 'PATCH', body: JSON.stringify(data) }),
     send: (data: { to_email: string; subject: string; body: string }): Promise<import('./types').EmailLog> => {
       const sanitized = {

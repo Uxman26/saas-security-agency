@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, joinedload
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Assignment, Guard, Site, Task, User
 from app.schemas import TaskCounts, TaskCreate, TaskResponse, TaskUpdate
 from app.services.company_service import get_company_by_user_id
@@ -29,7 +30,7 @@ OPEN_STATUSES = ("todo", "in_progress")
 def _out(row: Task) -> TaskResponse:
     data = TaskResponse.model_validate(row)
     overdue = bool(
-        row.due_date and row.status in OPEN_STATUSES and row.due_date < date.today()
+        row.due_date and row.status in OPEN_STATUSES and row.due_date < _today_in_zone()
     )
 
     def _name(rel) -> Optional[str]:
@@ -110,7 +111,7 @@ def _scope(db: Session, user: User, q):
         from app.services.attendance_service import _company_zone
 
         company = db.query(Company).filter(Company.id == user.company_id).first()
-        today = datetime.now(_company_zone(company)).date() if company else date.today()
+        today = datetime.now(_company_zone(company)).date() if company else _today_in_zone()
         site_ids = active_shift_site_ids(db, user.company_id, guard.id, today)
         personal = Task.guard_id == guard.id
         if not site_ids:
@@ -253,7 +254,7 @@ def list_tasks(
     if due_before:
         q = q.filter(Task.due_date <= due_before)
     if overdue_only:
-        q = q.filter(Task.due_date < date.today(), Task.status.in_(OPEN_STATUSES))
+        q = q.filter(Task.due_date < _today_in_zone(), Task.status.in_(OPEN_STATUSES))
     rows = q.order_by(Task.due_date.is_(None), Task.due_date, Task.id.desc()).limit(500).all()
     return [_out(r) for r in rows]
 
@@ -265,7 +266,7 @@ def counts(db: Session, user: User) -> TaskCounts:
         user,
         db.query(Task).filter(Task.company_id == company.id, Task.deleted_at.is_(None)),
     ).all()
-    today = date.today()
+    today = _today_in_zone()
     out = TaskCounts()
     for r in rows:
         out.total += 1

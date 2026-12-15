@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.database import get_db
 from app.models import User
 from app.rbac import require_internal_module, require_module, user_has_permission_db
@@ -47,7 +48,7 @@ def dashboard_insights(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("reports", "view")),
 ):
-    end = end or date.today()
+    end = end or _today_in_zone()
     start = start or end - timedelta(days=29)
     if start > end:
         raise HTTPException(status_code=422, detail="start must be on or before end")

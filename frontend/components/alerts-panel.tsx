@@ -56,15 +56,15 @@ export function AlertsPanel() {
           )}
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto">
-        <DialogHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pe-8">
-          <DialogTitle>{t('title')}</DialogTitle>
-          <div className="flex items-center gap-1 shrink-0">
+      <DialogContent className="max-h-[85vh] w-[calc(100vw-1.5rem)] grid-cols-[minmax(0,1fr)] overflow-x-hidden overflow-y-auto p-4 sm:w-full sm:max-w-md sm:p-6 md:max-w-lg">
+        <DialogHeader className="flex min-w-0 flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1 space-y-0 pe-8">
+          <DialogTitle className="min-w-0 break-words">{t('title')}</DialogTitle>
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="h-8 gap-1.5 text-xs text-muted-foreground"
+              className="h-8 gap-1.5 whitespace-normal text-start text-xs text-muted-foreground"
               title={soundMuted ? t('unmuteNotifications') : t('muteNotifications')}
               onClick={() => void setSoundMuted(!soundMuted)}
             >
@@ -76,7 +76,7 @@ export function AlertsPanel() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-8 gap-1.5 text-xs text-muted-foreground"
+                className="h-8 gap-1.5 whitespace-normal text-start text-xs text-muted-foreground"
                 onClick={() => void markAllLeadRead()}
               >
                 <CheckCheck className="size-3.5" />
@@ -88,7 +88,7 @@ export function AlertsPanel() {
         {!hasAny ? (
           <p className="text-sm text-muted-foreground py-4 text-center">{t('empty')}</p>
         ) : (
-          <div className="space-y-4 text-sm">
+          <div className="min-w-0 space-y-4 text-sm [overflow-wrap:anywhere]">
             {leadAlerts.length > 0 && (
               <div>
                 <p className="font-medium mb-2">{t('notifications', { count: leadAlerts.length })}</p>
@@ -99,7 +99,7 @@ export function AlertsPanel() {
                       <li
                         key={a.id}
                         className={cn(
-                          'rounded-md border px-3 py-2.5 transition-colors',
+                          'min-w-0 rounded-md border px-3 py-2.5 transition-colors',
                           unread
                             ? 'bg-muted/80 border-border font-medium shadow-sm'
                             : 'bg-transparent border-border/40 text-muted-foreground'
@@ -110,7 +110,7 @@ export function AlertsPanel() {
                             <button
                               type="button"
                               className={cn(
-                                'text-left hover:underline w-full',
+                                'w-full whitespace-normal break-words text-left hover:underline [overflow-wrap:anywhere]',
                                 unread ? 'text-foreground font-semibold' : 'font-normal'
                               )}
                               onClick={() => {
@@ -124,7 +124,7 @@ export function AlertsPanel() {
                             {a.body ? (
                               <p
                                 className={cn(
-                                  'text-xs mt-0.5',
+                                  'mt-0.5 whitespace-normal break-words text-xs [overflow-wrap:anywhere]',
                                   unread ? 'text-foreground/70' : 'text-muted-foreground'
                                 )}
                               >
@@ -166,7 +166,7 @@ export function AlertsPanel() {
                 </p>
                 <ul className="space-y-1.5">
                   {contracts.map((a) => (
-                    <li key={a.client_id} className="rounded-md border px-3 py-2">
+                    <li key={a.client_id} className="min-w-0 rounded-md border px-3 py-2 break-words">
                       <Link href="/clients" className="font-medium hover:underline" onClick={() => setOpen(false)}>
                         {a.client_name}
                       </Link>
@@ -184,7 +184,7 @@ export function AlertsPanel() {
                 </p>
                 <ul className="space-y-1.5">
                   {alerts.map((a, i) => (
-                    <li key={`${a.guard_id}-${a.document_type}-${i}`} className="rounded-md border px-3 py-2">
+                    <li key={`${a.guard_id}-${a.document_type}-${i}`} className="min-w-0 rounded-md border px-3 py-2 break-words">
                       <span className="font-medium">{a.guard_name}</span>
                       <span className="text-muted-foreground">
                         {' '}

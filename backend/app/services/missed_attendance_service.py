@@ -21,6 +21,7 @@ from app.services.attendance_service import (
 )
 from app.services.company_service import get_company_by_user_id
 from app.services.shift_reminder_service import (
+    _guard_zone,
     _oversight_user_ids,
     _staff_user_id,
     assignment_start_utc,
@@ -80,12 +81,13 @@ def sweep_missed_attendance(db: Session) -> dict:
         .all()
     )
     for company in companies:
-        zone = _company_zone(company)
-        local_now = now_utc.astimezone(zone)
-        today = local_now.date()
-        # Yesterday covers overnight ends that spill past midnight; tomorrow covers
-        # early starts near midnight when the worker ticks slightly early in UTC.
+        # Each shift is read in the assigned staff member's own timezone (see
+        # shift_reminder_service._guard_zone); staff may sit in different zones, so the
+        # candidate window comes from the UTC date. Yesterday covers overnight ends that
+        # spill past midnight; tomorrow covers early starts near midnight.
+        today = now_utc.date()
         days = [today - timedelta(days=1), today, today + timedelta(days=1)]
+        guard_zones: dict[int, object] = {}
         rows = (
             db.query(Assignment)
             .options(
@@ -102,6 +104,7 @@ def sweep_missed_attendance(db: Session) -> dict:
             if not _assignment_is_live(assignment):
                 skipped += 1
                 continue
+            zone = _guard_zone(db, company, assignment, guard_zones)
             start_utc = assignment_start_utc(assignment, zone)
             end_utc = assignment_end_utc(assignment, zone)
             att = _attendance_for(assignment)
@@ -122,6 +125,7 @@ def sweep_missed_attendance(db: Session) -> dict:
                     zone=zone,
                     now_utc=now_utc,
                     scheduled_label=(assignment.shift_start or "").strip(),
+                    scheduled_utc=start_utc,
                 ):
                     clock_in_sent += 1
 
@@ -139,6 +143,7 @@ def sweep_missed_attendance(db: Session) -> dict:
                     zone=zone,
                     now_utc=now_utc,
                     scheduled_label=(assignment.shift_end or "").strip(),
+                    scheduled_utc=end_utc,
                 ):
                     clock_out_sent += 1
 
@@ -224,9 +229,10 @@ def _notify(
     zone,
     now_utc: datetime,
     scheduled_label: str,
+    scheduled_utc: Optional[datetime] = None,
 ) -> bool:
     from app.models import User
-    from app.services import fcm_push_service
+    from app.services import fcm_push_service, timezone_service
 
     guard = assignment.guard or db.query(Guard).filter(Guard.id == assignment.guard_id).first()
     if not guard:
@@ -245,32 +251,43 @@ def _notify(
     event = "Clock-In" if kind == KIND_CLOCK_IN else "Clock-Out"
     title = f"Missed {event}"
     when = scheduled_label or (start if kind == KIND_CLOCK_IN else end) or "scheduled time"
-    staff_body = (
-        f"Missed {event}: you have not clocked "
-        f"{'in' if kind == KIND_CLOCK_IN else 'out'} for {site_name} on {date_label} "
-        f"(scheduled {when}, {zone_key})."
-    )
-    oversight_body = (
-        f"Missed {event}: {staff_name} at {site_name} on {date_label} "
-        f"(scheduled {when}, {zone_key})."
-    )
 
     staff_uid = _staff_user_id(db, company, guard)
-    recipients: list[tuple[int, str]] = []
+    recipients: list[int] = []
     seen: set[int] = set()
     if staff_uid:
-        recipients.append((staff_uid, staff_body))
+        recipients.append(staff_uid)
         seen.add(staff_uid)
     for uid in _oversight_user_ids(db, company, assignment.site_id):
         if uid in seen:
             continue
-        recipients.append((uid, oversight_body))
+        recipients.append(uid)
         seen.add(uid)
     if not recipients:
         return False
 
     delivered = False
-    for uid, body in recipients:
+    for uid in recipients:
+        user = db.query(User).filter(User.id == uid).first()
+        # The scheduled time is an instant: each recipient reads it in their own zone.
+        rzone = zone if uid == staff_uid else timezone_service.zone_for_user(user, company)
+        rkey = getattr(rzone, "key", "local")
+        rwhen = (
+            scheduled_utc.astimezone(rzone).strftime("%H:%M")
+            if scheduled_utc is not None
+            else when
+        )
+        if uid == staff_uid:
+            body = (
+                f"Missed {event}: you have not clocked "
+                f"{'in' if kind == KIND_CLOCK_IN else 'out'} for {site_name} on {date_label} "
+                f"(scheduled {rwhen}, {rkey})."
+            )
+        else:
+            body = (
+                f"Missed {event}: {staff_name} at {site_name} on {date_label} "
+                f"(scheduled {rwhen}, {rkey})."
+            )
         if _already_sent(
             db,
             company_id=company.id,
@@ -292,7 +309,6 @@ def _notify(
         db.add(row)
         db.flush()
         delivered = True
-        user = db.query(User).filter(User.id == uid).first()
         muted = bool(getattr(user, "notification_sound_muted", False))
         try:
             fcm_push_service.notify_after_app_notification(
@@ -313,7 +329,7 @@ def _notify(
                     "shift_end": end,
                     "site": site_name,
                     "staff": staff_name,
-                    "timezone": zone_key,
+                    "timezone": rkey,
                     "missed_event": "clock_in" if kind == KIND_CLOCK_IN else "clock_out",
                 },
             )

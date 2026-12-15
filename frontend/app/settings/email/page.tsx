@@ -70,6 +70,10 @@ export default function EmailSettingsPage() {
   const [smtpFrom, setSmtpFrom] = useState('');
   const [smtpFromName, setSmtpFromName] = useState('');
   const [smtpCcEmail, setSmtpCcEmail] = useState('');
+  const [saveToSent, setSaveToSent] = useState(true);
+  const [imapServer, setImapServer] = useState('');
+  const [imapPort, setImapPort] = useState('');
+  const [imapFolder, setImapFolder] = useState('');
   const [savingSmtp, setSavingSmtp] = useState(false);
   const [clearingLogs, setClearingLogs] = useState(false);
 
@@ -84,6 +88,10 @@ export default function EmailSettingsPage() {
       setSmtpFrom(c.mail_from || '');
       setSmtpFromName(c.mail_from_name || '');
       setSmtpCcEmail(c.mail_cc_email || '');
+      setSaveToSent(c.save_to_sent !== false);
+      setImapServer(c.imap_server || '');
+      setImapPort(c.imap_port != null ? String(c.imap_port) : '');
+      setImapFolder(c.imap_sent_folder || '');
       setSmtpPassword('');
     }).catch(() => {});
     api.email.logs().then(setLogs).catch(() => {});
@@ -110,6 +118,11 @@ export default function EmailSettingsPage() {
       toast.warning('Enter a valid CC email address');
       return;
     }
+    const imapPortNum = imapPort.trim() ? parseInt(imapPort.trim(), 10) : 0;
+    if (imapPort.trim() && (Number.isNaN(imapPortNum) || imapPortNum <= 0 || imapPortNum > 65535)) {
+      toast.warning('Enter a valid IMAP port number');
+      return;
+    }
     setSavingSmtp(true);
     try {
       const updated = await api.email.updateConfig({
@@ -119,6 +132,10 @@ export default function EmailSettingsPage() {
         mail_from: smtpFrom.trim() || undefined,
         mail_from_name: smtpFromName.trim() || undefined,
         mail_cc_email: ccEmail,
+        save_to_sent: saveToSent,
+        imap_server: imapServer.trim(),
+        imap_port: imapPortNum,
+        imap_sent_folder: imapFolder.trim(),
         ...(smtpPassword.trim() ? { mail_password: smtpPassword } : {}),
       });
       setConfig(updated);
@@ -128,6 +145,10 @@ export default function EmailSettingsPage() {
       setSmtpFrom(updated.mail_from || '');
       setSmtpFromName(updated.mail_from_name || '');
       setSmtpCcEmail(updated.mail_cc_email || '');
+      setSaveToSent(updated.save_to_sent !== false);
+      setImapServer(updated.imap_server || '');
+      setImapPort(updated.imap_port != null ? String(updated.imap_port) : '');
+      setImapFolder(updated.imap_sent_folder || '');
       setSmtpPassword('');
       toast.success('SMTP settings saved');
     } catch (e) {
@@ -343,6 +364,60 @@ export default function EmailSettingsPage() {
                     <p className="text-xs text-muted-foreground">
                       Copied automatically on every invoice and payment reminder email. Leave blank to turn off.
                     </p>
+                  </div>
+                  <div className="space-y-3 rounded-lg border p-4">
+                    <label className="flex items-start gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1 rounded border"
+                        checked={saveToSent}
+                        onChange={(e) => setSaveToSent(e.target.checked)}
+                      />
+                      <span>
+                        <span className="font-medium">Keep a copy in my Sent folder</span>
+                        <span className="block text-xs text-muted-foreground">
+                          SMTP only delivers a message; it does not save it to your mailbox. With this on, ControlOps also
+                          files each sent email in your Sent folder (over IMAP, using the same username and password) so it
+                          shows in Apple Mail, Spark, Outlook and webmail. Gmail and Microsoft 365 already do this themselves.
+                        </span>
+                      </span>
+                    </label>
+                    {saveToSent ? (
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="space-y-1.5 sm:col-span-2">
+                          <Label htmlFor="imap_server">IMAP server</Label>
+                          <Input
+                            id="imap_server"
+                            value={imapServer}
+                            onChange={(e) => setImapServer(e.target.value)}
+                            placeholder={smtpServer ? smtpServer.replace(/^smtp[.-]/i, 'imap.') : 'imap.example.com'}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="imap_port">IMAP port</Label>
+                          <Input
+                            id="imap_port"
+                            inputMode="numeric"
+                            value={imapPort}
+                            onChange={(e) => setImapPort(e.target.value)}
+                            placeholder="993"
+                          />
+                        </div>
+                        <div className="space-y-1.5 sm:col-span-3">
+                          <Label htmlFor="imap_folder">Sent folder name</Label>
+                          <Input
+                            id="imap_folder"
+                            value={imapFolder}
+                            onChange={(e) => setImapFolder(e.target.value)}
+                            placeholder="Detected automatically (for example Sent or Sent Items)"
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Leave all three blank to work them out from your SMTP server. Filing is best effort: if your mail
+                            server refuses it, the email is still delivered.
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                   <Button
                     className="bg-primary hover:bg-primary-hover text-primary-foreground"

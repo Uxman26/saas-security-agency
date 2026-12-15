@@ -19,6 +19,7 @@ from app.schemas import (
 )
 from app.services.company_service import get_company_by_user_id
 from app.services.signature_service import normalize_signature_data
+from app.services.report_validation import assert_submission_complete, touches_content
 from app.incident_catalog import (
     CATEGORY_KEYS,
     INCIDENT_CATEGORIES,
@@ -153,9 +154,11 @@ def _out(inc: Incident) -> IncidentResponse:
         police_called=bool(inc.police_called),
         ambulance_called=bool(inc.ambulance_called),
         fire_brigade_called=bool(inc.fire_brigade_called),
+        action_taken=getattr(inc, "action_taken", None),
         checked_by=getattr(inc, "checked_by", None),
         signature_name=getattr(inc, "signature_name", None),
         signature_data=getattr(inc, "signature_data", None),
+        reviewer_signature_data=getattr(inc, "reviewer_signature_data", None),
         latitude=inc.latitude,
         longitude=inc.longitude,
         accuracy=inc.accuracy,
@@ -172,6 +175,34 @@ def create_incident(
     data: IncidentCreate,
     attachment_paths: Optional[list[tuple[str, Optional[str]]]] = None,
 ) -> IncidentResponse:
+    try:
+        return _create_incident(db, user, data, attachment_paths)
+    except Exception:
+        # Photos are written to disk before the row exists; a rejected submission (for
+        # example a missing signature) must not leave them orphaned.
+        db.rollback()
+        for path, _mime in attachment_paths or []:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+        raise
+
+
+def _create_incident(
+    db: Session,
+    user: User,
+    data: IncidentCreate,
+    attachment_paths: Optional[list[tuple[str, Optional[str]]]] = None,
+) -> IncidentResponse:
+    staff_sig = normalize_signature_data(getattr(data, "signature_data", None))
+    reviewer_sig = normalize_signature_data(getattr(data, "reviewer_signature_data", None))
+    assert_submission_complete(
+        action_taken=data.action_taken,
+        checked_by=data.checked_by,
+        signature_data=staff_sig,
+        reviewer_signature_data=reviewer_sig,
+    )
     company = get_company_by_user_id(db, user.id)
     client_id = data.client_id
     if is_client_portal_user(user):
@@ -217,9 +248,11 @@ def create_incident(
         police_called=bool(data.police_called),
         ambulance_called=bool(data.ambulance_called),
         fire_brigade_called=bool(data.fire_brigade_called),
+        action_taken=(data.action_taken or "").strip() or None,
         checked_by=(data.checked_by or "").strip() or None,
         signature_name=(data.signature_name or "").strip() or None,
-        signature_data=normalize_signature_data(getattr(data, "signature_data", None)),
+        signature_data=staff_sig,
+        reviewer_signature_data=reviewer_sig,
         latitude=data.latitude,
         longitude=data.longitude,
         accuracy=data.accuracy,
@@ -231,6 +264,10 @@ def create_incident(
     for path, mime in attachment_paths or []:
         db.add(IncidentAttachment(incident_id=inc.id, file_path=path, mime_type=mime))
     db.commit()
+    # After the commit so a notification problem can never undo or fail the report.
+    from app.services import report_notify_service
+
+    report_notify_service.notify_incident_submitted(db, company=company, incident=inc, submitter=user)
     return get_incident(db, user, inc.id)
 
 
@@ -302,8 +339,24 @@ def update_incident(db: Session, user: User, incident_id: int, data: IncidentUpd
         if data.status is not None:
             raise HTTPException(status_code=403, detail="Insufficient permissions to change status")
     payload = data.model_dump(exclude_unset=True)
-    if "signature_data" in payload:
-        payload["signature_data"] = normalize_signature_data(payload.get("signature_data"))
+    for sig_key in ("signature_data", "reviewer_signature_data"):
+        if sig_key in payload:
+            payload[sig_key] = normalize_signature_data(payload.get(sig_key))
+    if "notes" in payload and not (payload.get("notes") or "").strip():
+        raise HTTPException(status_code=422, detail="Details of Incident are required.")
+    if touches_content(payload):
+        # An edit is a re-submission: the record as it would be saved must still carry
+        # the action, the reviewer and both signatures. Fields absent from the PATCH
+        # keep their stored value, so a partial edit of a complete report passes.
+        def _merged(key: str):
+            return payload[key] if key in payload else getattr(inc, key, None)
+
+        assert_submission_complete(
+            action_taken=_merged("action_taken"),
+            checked_by=_merged("checked_by"),
+            signature_data=_merged("signature_data"),
+            reviewer_signature_data=_merged("reviewer_signature_data"),
+        )
     prev_status = (inc.status or "open").strip().lower()
     if "category" in payload:
         payload["category"] = normalize_category(payload["category"])

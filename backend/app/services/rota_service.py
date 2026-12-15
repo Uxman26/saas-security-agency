@@ -15,7 +15,6 @@ from app.services.attendance_service import (
     CANCELLED_PAID,
     LAST_MIN_COVER,
     CANCELLED_STATUSES,
-    DEFAULT_COMPANY_TZ,
     _company_zone,
     compute_worked_hours,
     gps_verified_for,
@@ -24,7 +23,7 @@ from app.services.attendance_service import (
 from app.services.company_service import get_company_by_user_id
 from app.services.early_finish_hours import agreed_hours_apply
 from app.services.rate_service import normalize_pay_type
-from app.services.shift_clock import attendance_if_unmarked, london_now, shift_has_started
+from app.services.shift_clock import attendance_if_unmarked, local_now, shift_has_started
 from app.services.work_filters import EMPTY_SCOPE, WorkScope, resolve_work_scope
 
 _CANONICAL_SHIFT_TYPES = frozenset({"morning", "afternoon", "evening", "night"})
@@ -191,7 +190,7 @@ def _attendance_status(
     # while an overnight shift is still running, is still worked time.
     if att and att.booked_at:
         return "late" if att.status == "late" else "on_time"
-    clock = now or london_now()
+    clock = now or local_now()
     return attendance_if_unmarked(a.date, a.shift_start, clock)
 
 
@@ -209,7 +208,7 @@ def _late_minutes(
     try:
         parts = str(a.shift_start).split(":")
         sh, sm = int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
-        tz = zone or ZoneInfo(DEFAULT_COMPANY_TZ)
+        tz = zone or _company_zone(None)
         due = datetime.combine(a.date, time(sh, sm), tzinfo=tz)
         booked = att.booked_at
         if booked.tzinfo is None:
@@ -244,7 +243,7 @@ def list_rota_details(
     to its site ids before anything queries.
 
     ``unmarked_only`` keeps started shifts with no attendance mark, using the same
-    Europe/London clock as rota-plan unmarked counts so "Show only these" matches the banner.
+    same clock (the requesting user's timezone) as rota-plan unmarked counts so "Show only these" matches the banner.
     """
     company = get_company_by_user_id(db, user_id)
     scope = resolve_work_scope(
@@ -263,12 +262,12 @@ def list_rota_details(
     if rota_plan_ids:
         q = q.filter(Assignment.rota_plan_id.in_(rota_plan_ids))
     rows = q.order_by(Assignment.date, Guard.full_name).all()
-    # Unmarked attendance is defined on the London clock (same as rota plan badges).
-    # Detail status otherwise follows the company zone for display.
+    # One clock for everything below — the user's own timezone — so the "unmarked" filter,
+    # the rota plan badges and the displayed status can never disagree about "now".
     zone = _company_zone(company)
     now = datetime.now(zone)
     today = now.date()
-    mark_clock = london_now() if unmarked_only else now
+    mark_clock = now
     att_map = {}
     late_map = {}
     ot_map = {}
@@ -519,7 +518,7 @@ def _planner_shift_details(
                     seen.add(fp)
                     break_m = int(sh.get("breakM") or 0) + int(sh.get("breakH") or 0) * 60
                     hrs = calc_shift_hours(start_t, end_t, break_m)
-                    status = attendance_if_unmarked(d, start_t, now or london_now())
+                    status = attendance_if_unmarked(d, start_t, now or local_now())
                     cli = site.client if site else None
                     out.append(
                         RotaDetailResponse(

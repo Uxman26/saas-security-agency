@@ -11,6 +11,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.config import settings
 from app.models import Assignment, Guard, Site, User
 from app.schemas import AssignmentCreate
@@ -140,7 +141,7 @@ def intervals_overlap(a_start: str, a_end: str, b_start: str, b_end: str) -> boo
 
 
 def resolve_next_weekday(name: str, *, today: Optional[date] = None) -> date:
-    today = today or date.today()
+    today = today or _today_in_zone()
     target = _WEEKDAYS[name.lower()]
     delta = (target - today.weekday()) % 7
     if delta == 0:
@@ -542,7 +543,7 @@ def parse_shift_request(db: Session, user: User, message: str) -> dict[str, Any]
             "partial": {"original_message": message},
         }
     company = get_company_by_user_id(db, user.id)
-    today = date.today()
+    today = _today_in_zone()
     when = _parse_date_phrase(message, today)
     start, end = _parse_times(message)
 

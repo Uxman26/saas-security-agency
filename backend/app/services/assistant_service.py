@@ -13,6 +13,7 @@ from typing import Any, Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.config import settings
 from app.models import Client, Guard, Invoice, Site, User
 from app.rbac import user_has_permission_db
@@ -221,7 +222,7 @@ def _tool_search(db: Session, user: User, message: str) -> list[dict]:
 def _tool_attendance_summary(db: Session, user: User) -> Optional[str]:
     if not _can_module(db, user, "attendance"):
         return None
-    end = date.today()
+    end = _today_in_zone()
     start = end - timedelta(days=7)
     rows = attendance_service.get_all_attendance(
         db, user.id, start_date=start, end_date=end
@@ -264,7 +265,7 @@ def _tool_shift_count(db: Session, user: User) -> Optional[str]:
     guard_ids = [r[0] for r in db.query(Guard.id).filter(Guard.company_id == company.id).all()]
     if not guard_ids:
         return "No staff in this company, so no shifts this month."
-    start = date.today().replace(day=1)
+    start = _today_in_zone().replace(day=1)
     count = (
         db.query(Assignment)
         .filter(Assignment.guard_id.in_(guard_ids), Assignment.date >= start)

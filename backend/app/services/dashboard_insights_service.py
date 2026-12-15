@@ -5,6 +5,7 @@ from typing import Optional
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import (
     Assignment,
     Attendance,
@@ -106,7 +107,7 @@ def _shift_status(att: Optional[Attendance]) -> str:
 
 def get_dashboard_insights(db: Session, user: User, start: date, end: date) -> dict:
     cid = get_company_by_user_id(db, user.id).id
-    today = date.today()
+    today = _today_in_zone()
     span = (end - start).days + 1
     prev_end = start - timedelta(days=1)
     prev_start = prev_end - timedelta(days=span - 1)

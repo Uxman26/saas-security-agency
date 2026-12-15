@@ -38,13 +38,10 @@ def _aware(dt: Optional[datetime]) -> Optional[datetime]:
 
 
 def _zone(name: Optional[str] = None) -> ZoneInfo:
-    from app.services.attendance_service import DEFAULT_COMPANY_TZ
+    from app.services import timezone_service
 
-    raw = (name or DEFAULT_COMPANY_TZ).strip() or DEFAULT_COMPANY_TZ
-    try:
-        return ZoneInfo(raw)
-    except Exception:
-        return ZoneInfo(DEFAULT_COMPANY_TZ)
+    valid = timezone_service.valid_zone_name(name)
+    return ZoneInfo(valid) if valid else timezone_service.zone_for_company(None)
 
 
 def _route_zone(db: Session, route: PatrolRoute) -> ZoneInfo:
@@ -66,7 +63,7 @@ def slot_datetimes_for_day(
     zone: Optional[ZoneInfo] = None,
 ) -> list[datetime]:
     """Company wall-clock slots for one calendar day, returned as UTC instants."""
-    tz = zone or ZoneInfo("Europe/London")
+    tz = zone or _zone(None)
     freq = max(int(frequency_minutes or 60), 5)
     a, b = _parse_hm(start_hm), _parse_hm(end_hm)
     out: list[datetime] = []

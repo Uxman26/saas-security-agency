@@ -62,10 +62,12 @@ def sweep_shift_reminders(db: Session) -> dict:
         .all()
     )
     for company in companies:
-        zone = _company_zone(company)
-        local_now = now_utc.astimezone(zone)
-        today = local_now.date()
-        days = [today, today + timedelta(days=1)]
+        # A shift's wall-clock start belongs to the person working it, so it is read in
+        # *their* timezone. Staff can sit in different zones, so the candidate window is
+        # built from the UTC date (± a day) and the exact instant check below decides.
+        today = now_utc.date()
+        days = [today - timedelta(days=1), today, today + timedelta(days=1)]
+        guard_zones: dict[int, object] = {}
         rows = (
             db.query(Assignment)
             .options(
@@ -78,6 +80,7 @@ def sweep_shift_reminders(db: Session) -> dict:
             .all()
         )
         for assignment in rows:
+            zone = _guard_zone(db, company, assignment, guard_zones)
             start_utc = assignment_start_utc(assignment, zone)
             if start_utc is None:
                 skipped += 1
@@ -103,6 +106,26 @@ def sweep_shift_reminders(db: Session) -> dict:
     if sent:
         db.commit()
     return {"sent": sent, "skipped": skipped}
+
+
+def _guard_zone(db: Session, company: Company, assignment: Assignment, cache: dict):
+    """The assigned staff member's own timezone (their account), else the company's."""
+    from app.models import User
+    from app.services import timezone_service
+
+    guard = assignment.guard
+    gid = getattr(guard, "id", None) or assignment.guard_id
+    if gid in cache:
+        return cache[gid]
+    zone = None
+    if guard is not None:
+        uid = _staff_user_id(db, company, guard)
+        user = db.query(User).filter(User.id == uid).first() if uid else None
+        zone = timezone_service.zone_for_user(user, company)
+    if zone is None:
+        zone = timezone_service.zone_for_company(company, use_request=False)
+    cache[gid] = zone
+    return zone
 
 
 def _attendance_for(assignment: Assignment) -> Optional[Attendance]:
@@ -175,38 +198,48 @@ def _send_one(db: Session, company: Company, assignment: Assignment, start_utc: 
     if site is None and assignment.site_id:
         site = db.query(Site).filter(Site.id == assignment.site_id).first()
     site_name = site.name if site else "site"
+    from app.services import timezone_service
+
     local_start = start_utc.astimezone(zone)
     shift_date = assignment.date or local_start.date()
     date_str = shift_date.isoformat()
-    date_label = shift_date.strftime("%d/%m/%Y")
     start = (assignment.shift_start or local_start.strftime("%H:%M")).strip()
     end = (assignment.shift_end or "").strip()
     shift = f"{start}–{end}" if start and end else start or "scheduled"
     zone_key = getattr(zone, "key", "local")
     staff_name = (getattr(guard, "full_name", None) or getattr(guard, "name", None) or "Staff").strip()
     title = "Shift reminder"
-    staff_body = f"Your shift at {site_name} on {date_label} starts at {start} ({zone_key})."
-    oversight_body = f"{staff_name} at {site_name} on {date_label} starts at {shift} ({zone_key})."
 
     staff_uid = _staff_user_id(db, company, guard)
-    recipients: list[tuple[int, str]] = []
+    recipients: list[int] = []
     seen: set[int] = set()
     if staff_uid:
-        recipients.append((staff_uid, staff_body))
+        recipients.append(staff_uid)
         seen.add(staff_uid)
     for uid in _oversight_user_ids(db, company, assignment.site_id):
         if uid in seen:
             continue
-        recipients.append((uid, oversight_body))
+        recipients.append(uid)
         seen.add(uid)
     if not recipients:
         return False
 
     delivered = False
     staff_notified = False
-    for uid, body in recipients:
+    for uid in recipients:
         if _already_sent_to(db, company.id, uid, assignment.id, now_utc):
             continue
+        user = db.query(User).filter(User.id == uid).first()
+        # Each recipient is told the start in their own timezone, with that zone named.
+        rzone = zone if uid == staff_uid else timezone_service.zone_for_user(user, company)
+        rlocal = start_utc.astimezone(rzone)
+        rkey = getattr(rzone, "key", "local")
+        rdate = rlocal.strftime("%d/%m/%Y")
+        rtime = rlocal.strftime("%H:%M")
+        if uid == staff_uid:
+            body = f"Your shift at {site_name} on {rdate} starts at {rtime} ({rkey})."
+        else:
+            body = f"{staff_name} at {site_name} on {rdate} starts at {rtime} ({rkey})."
         row = AppNotification(
             company_id=company.id,
             user_id=uid,
@@ -221,7 +254,6 @@ def _send_one(db: Session, company: Company, assignment: Assignment, start_utc: 
         delivered = True
         if uid == staff_uid:
             staff_notified = True
-        user = db.query(User).filter(User.id == uid).first()
         muted = bool(getattr(user, "notification_sound_muted", False))
         try:
             fcm_push_service.notify_after_app_notification(
@@ -241,7 +273,8 @@ def _send_one(db: Session, company: Company, assignment: Assignment, start_utc: 
                     "shift_end": end,
                     "site": site_name,
                     "staff": staff_name,
-                    "timezone": zone_key,
+                    "timezone": rkey,
+                    "starts_at_utc": start_utc.astimezone(timezone.utc).isoformat(),
                 },
             )
         except Exception:

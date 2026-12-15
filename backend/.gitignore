@@ -1,4 +1,6 @@
 security.db
+security.db-shm
+security.db-wal
 venv/
 .env*
 !.env.example

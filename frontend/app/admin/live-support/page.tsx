@@ -159,7 +159,7 @@ export default function AdminLiveSupportPage() {
   const counts = (report?.counts as Record<string, number> | undefined) || {};
   const list = pane === 'inbox' ? inbox : history;
   const tzOptions = useMemo(() => {
-    const current = String(availability?.timezone || 'Europe/London');
+    const current = String(availability?.timezone || 'UTC');
     return LIVE_CHAT_TIMEZONES.includes(current) ? LIVE_CHAT_TIMEZONES : [current, ...LIVE_CHAT_TIMEZONES];
   }, [availability?.timezone]);
 
@@ -222,7 +222,7 @@ export default function AdminLiveSupportPage() {
                         <Label>Timezone</Label>
                         <select
                           className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                          value={String(availability.timezone || 'Europe/London')}
+                          value={String(availability.timezone || 'UTC')}
                           disabled={!canWrite}
                           onChange={(e) => {
                             scheduleDirtyRef.current = true;

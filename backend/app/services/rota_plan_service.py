@@ -15,7 +15,7 @@ from app.services.attendance_service import AGREED_HOURS_STATUSES, CANCELLED_PAI
 from app.services.early_finish_hours import agreed_early_finish_hours
 from app.services.rate_service import normalize_pay_type
 from app.services.rota_service import _late_minutes, normalize_shift_type
-from app.services.shift_clock import london_now, shift_has_started
+from app.services.shift_clock import local_now, shift_has_started
 from app.services.work_filters import WorkScope, resolve_work_scope
 
 
@@ -266,7 +266,7 @@ def _unmarked_counts(db: Session, plan_ids: List[int], now: datetime) -> dict:
 def _unmarked_attendance_count(db: Session, plan: RotaPlan) -> int:
     if plan.status != "published":
         return 0
-    return int(_unmarked_counts(db, [plan.id], london_now()).get(plan.id, 0) or 0)
+    return int(_unmarked_counts(db, [plan.id], local_now(getattr(plan, "company", None))).get(plan.id, 0) or 0)
 
 
 def _to_list_item(db: Session, plan: RotaPlan, *, include_counts: bool = True) -> RotaPlanListItem:
@@ -365,7 +365,7 @@ def _to_list_items(db: Session, plans: List[RotaPlan]) -> List[RotaPlanListItem]
             .distinct()
         ):
             published_guards.setdefault(pid, set()).add(int(gid))
-        unmarked = _unmarked_counts(db, published_ids, london_now())
+        unmarked = _unmarked_counts(db, published_ids, local_now(getattr(plans[0], "company", None)))
 
     draft_site_lower: dict = {}
     company_id = plans[0].company_id
@@ -1186,13 +1186,11 @@ def _payload_from_assignments(
 
 def _local_hm(moment: datetime, zone=None) -> str:
     """HH:MM of a stored (UTC) timestamp in the company's zone."""
-    from zoneinfo import ZoneInfo
-
-    from app.services.attendance_service import DEFAULT_COMPANY_TZ
+    from app.services import timezone_service
 
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
-    return moment.astimezone(zone or ZoneInfo(DEFAULT_COMPANY_TZ)).strftime("%H:%M")
+    return moment.astimezone(zone or timezone_service.zone_for_company(None)).strftime("%H:%M")
 
 
 def _attendance_for_assignments(db: Session, slot_by_assignment: dict[int, str], zone=None) -> dict:

@@ -48,18 +48,17 @@ NOTE_REQUIRED_DETAIL = "Note is required for Late, Absent, No show, and Cancelle
 EARLY_BOOK_ON_MINUTES = 5
 # Late only after the scheduled start minute has fully passed (11:15 → late from 11:16).
 LATE_GRACE = timedelta(minutes=1)
-DEFAULT_COMPANY_TZ = "Europe/London"
 GPS_VERIFIED_ACCURACY_M = 25.0
 GPS_MAX_ACCEPTED_ACCURACY_M = 75.0
 _GPS_ACCURACY_RE = re.compile(r"±\s*([0-9]+(?:\.[0-9]+)?)\s*m", re.IGNORECASE)
 
 
 def _company_zone(company) -> ZoneInfo:
-    name = (getattr(company, "timezone", None) or DEFAULT_COMPANY_TZ).strip() or DEFAULT_COMPANY_TZ
-    try:
-        return ZoneInfo(name)
-    except Exception:
-        return ZoneInfo(DEFAULT_COMPANY_TZ)
+    """The zone to read shift wall-clock times in: the requesting device's, else the
+    account / company setting. Never an implicit region — see timezone_service."""
+    from app.services import timezone_service
+
+    return timezone_service.zone_for_company(company)
 
 
 def _naive_company_now(company=None) -> datetime:
@@ -245,7 +244,7 @@ def arrival_booked_at(shift_date: date, shift_start, arrived_at, zone: Optional[
     start = _hm_minutes(shift_start)
     if start is not None and start - arrived > 12 * 60:
         day = day + timedelta(days=1)
-    tz = zone or ZoneInfo(DEFAULT_COMPANY_TZ)
+    tz = zone or _company_zone(None)
     local = datetime.combine(day, time(arrived // 60, arrived % 60), tzinfo=tz)
     return local.astimezone(timezone.utc).replace(tzinfo=None)
 

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, ForeignKey, Date, DateTime, Boolean, Float, Text, UniqueConstraint, Enum, Uuid, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from sqlalchemy.sql.expression import true as sql_true
 from app.database import Base
 
 
@@ -104,6 +105,9 @@ class User(Base):
     sidebar_modules_json = Column(Text, nullable=True)
     theme_preference = Column(String, nullable=True)
     notification_sound_muted = Column(Boolean, default=False)
+    # IANA name (e.g. "America/New_York") reported by the user's own device; drives every
+    # clock, date boundary and notification time for this person. See timezone_service.
+    timezone = Column(String(64), nullable=True)
     mfa_enabled = Column(Boolean, default=False)
     mfa_secret = Column(String, nullable=True)
     mfa_backup_codes_json = Column(Text, nullable=True)
@@ -179,6 +183,9 @@ class Company(Base):
     # Public Company ID for login. Not the integer primary key.
     login_id = Column(String(16), unique=True, nullable=True, index=True)
     name = Column(String, nullable=False)
+    # IANA name; seeded from the administrator's device and used for background jobs that
+    # have no request. NULL means "not known yet" — never an implicit region.
+    timezone = Column(String(64), nullable=True)
     admin_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
     subscription_tier = Column(String, default="basic")
     subscription_status = Column(String, default="pending")
@@ -223,6 +230,11 @@ class Company(Base):
     smtp_from_name = Column(String)
     # Copied on every invoice and payment-reminder email the company sends.
     smtp_cc_email = Column(String, nullable=True)
+    # IMAP side of the same mailbox, used only to file a copy of each sent email in Sent.
+    imap_server = Column(String, nullable=True)  # blank: derived from the SMTP host
+    imap_port = Column(Integer, nullable=True)  # blank: 993
+    imap_sent_folder = Column(String, nullable=True)  # blank: auto-detected
+    smtp_save_to_sent = Column(Boolean, nullable=False, default=True, server_default=sql_true())
     twilio_account_sid = Column(String)
     twilio_auth_token = Column(String)
     twilio_phone_number = Column(String)
@@ -2423,9 +2435,14 @@ class Incident(Base):
     police_called = Column(Boolean, default=False)
     ambulance_called = Column(Boolean, default=False)
     fire_brigade_called = Column(Boolean, default=False)
+    # Action taken (mandatory on submit), reviewer name, and two drawn signatures:
+    # signature_data is the reporting staff member's, reviewer_signature_data the
+    # reviewer's ("Checked By"). Both are PNG data-URLs.
+    action_taken = Column(Text)
     checked_by = Column(String)
     signature_name = Column(String)
-    signature_data = Column(Text)  # PNG base64 (drawn signature)
+    signature_data = Column(Text)  # staff signature (PNG base64)
+    reviewer_signature_data = Column(Text)  # reviewer signature (PNG base64)
     latitude = Column(Float)
     longitude = Column(Float)
     accuracy = Column(Float)
@@ -2484,9 +2501,11 @@ class AccidentReport(Base):
     ambulance_time_left = Column(String)
 
     comments = Column(Text)
+    action_taken = Column(Text)
     checked_by = Column(String)
     signature_name = Column(String)
-    signature_data = Column(Text)
+    signature_data = Column(Text)  # staff signature (PNG base64)
+    reviewer_signature_data = Column(Text)  # reviewer signature (PNG base64)
     status = Column(String, default="open")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -2561,8 +2580,20 @@ class OccurrenceSheet(Base):
     shift_end = Column(String)
     checked_by = Column(String)
     signature_name = Column(String)
-    signature_data = Column(Text)
+    signature_data = Column(Text)  # staff signature (PNG base64)
+    reviewer_signature_data = Column(Text)  # reviewer ("Checked By") signature (PNG base64)
+    # Two-stage workflow: the officer signs and submits (status open -> reported,
+    # submitted_at), then a reviewer adds Checked By + their signature (reported ->
+    # reviewed, reviewed_at / reviewed_by_user_id). The officer's own submission and
+    # signature are never rewritten by the review stage.
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     status = Column(String, default="open")
+    # Counts content changes. A reviewer signs a specific revision: if the officer edits the
+    # report after the reviewer opened it, the sign-off is refused rather than covering text
+    # the reviewer never saw.
+    revision = Column(Integer, nullable=False, default=1, server_default="1")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -2570,12 +2601,33 @@ class OccurrenceSheet(Base):
     client = relationship("Client")
     guard = relationship("Guard")
     created_by = relationship("User", foreign_keys=[created_by_user_id])
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_user_id])
     entries = relationship(
         "OccurrenceEntry",
         back_populates="sheet",
         cascade="all, delete-orphan",
         order_by="OccurrenceEntry.serial_no",
     )
+
+
+class OccurrenceSheetRevision(Base):
+    """A saved earlier state of an occurrence sheet (taken just before each change).
+
+    The report stays editable after the officer submits it, so every overwrite first keeps
+    what it replaces. Nothing here is ever updated or deleted by the app.
+    """
+
+    __tablename__ = "occurrence_sheet_revisions"
+    id = Column(Integer, primary_key=True, index=True)
+    sheet_id = Column(Integer, ForeignKey("occurrence_sheets.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    revision = Column(Integer, nullable=False)  # the sheet revision this snapshot is OF
+    action = Column(String, nullable=False)  # edited | submitted | reviewed
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    snapshot_json = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", foreign_keys=[user_id])
 
 
 class OccurrenceEntry(Base):
@@ -2592,6 +2644,11 @@ class OccurrenceEntry(Base):
     informed_manager = Column(Boolean, default=False, nullable=False)
     informed_company = Column(Boolean, default=False, nullable=False)
     informed_client = Column(Boolean, default=False, nullable=False)
+    # Wall-clock "HH:MM" (the reporting officer's own timezone, like start/finish) at
+    # which each ticked party was told. NULL whenever the matching box is unticked.
+    informed_manager_time = Column(String(10))
+    informed_company_time = Column(String(10))
+    informed_client_time = Column(String(10))
     sheet = relationship("OccurrenceSheet", back_populates="entries")
 
 

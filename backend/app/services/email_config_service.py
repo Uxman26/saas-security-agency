@@ -69,6 +69,10 @@ def get_email_config(db: Session, user_id: int) -> dict:
         "mail_from": company.smtp_from or "",
         "mail_from_name": company.smtp_from_name or "",
         "mail_cc_email": company.smtp_cc_email or "",
+        "imap_server": company.imap_server or "",
+        "imap_port": int(company.imap_port) if company.imap_port else None,
+        "imap_sent_folder": company.imap_sent_folder or "",
+        "save_to_sent": company.smtp_save_to_sent is not False,
         "templates": parse_templates(company.email_templates_json),
         "enabled": is_module_enabled(company, "email"),
         "triggers": parse_triggers(company.email_triggers_json),
@@ -102,6 +106,17 @@ def update_email_config(db: Session, user_id: int, payload: dict) -> dict:
         if cc_email and (cc_email.count("@") != 1 or any(c.isspace() for c in cc_email) or "." not in cc_email.split("@")[1]):
             raise HTTPException(status_code=400, detail="Enter a valid CC email address.")
         company.smtp_cc_email = cc_email or None
+    if "imap_server" in payload and payload["imap_server"] is not None:
+        host = payload["imap_server"].strip()
+        if host and (any(c.isspace() for c in host) or "/" in host or "@" in host):
+            raise HTTPException(status_code=400, detail="Enter a valid IMAP server host name, for example imap.example.com.")
+        company.imap_server = host or None
+    if "imap_port" in payload and payload["imap_port"] is not None:
+        company.imap_port = int(payload["imap_port"]) or None
+    if "imap_sent_folder" in payload and payload["imap_sent_folder"] is not None:
+        company.imap_sent_folder = payload["imap_sent_folder"].strip() or None
+    if payload.get("save_to_sent") is not None:
+        company.smtp_save_to_sent = bool(payload["save_to_sent"])
     db.commit()
     db.refresh(company)
     return get_email_config(db, user_id)

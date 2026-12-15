@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.database import SessionLocal
 from app.models import Guard
 
@@ -43,7 +44,7 @@ def _scheduled_maintenance_sync() -> dict[str, Any]:
     def run():
         db: Session = SessionLocal()
         try:
-            today = date.today()
+            today = _today_in_zone()
             soon = today + timedelta(days=30)
             q = (
                 db.query(Guard)

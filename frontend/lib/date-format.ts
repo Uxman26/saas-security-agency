@@ -1,3 +1,5 @@
+import { deviceTimeZone } from '@/lib/timezone';
+
 /** Local calendar YYYY-MM-DD (avoids UTC day-shift from toISOString). */
 export function localDateKey(d = new Date()): string {
   const y = d.getFullYear();
@@ -48,7 +50,6 @@ export function formatDateUK(iso: string | undefined | null): string {
   return `${String(p.d).padStart(2, '0')}/${String(p.m).padStart(2, '0')}/${p.y}`;
 }
 
-const COMPANY_TZ = 'Europe/London';
 
 export function parseApiInstant(iso: string | undefined | null): Date | null {
   if (!iso) return null;
@@ -64,7 +65,7 @@ export function parseApiInstant(iso: string | undefined | null): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-/** Display date+time as DD/MM/YYYY HH:MM (24h) in Europe/London. Date-only values stay calendar dates. */
+/** Display date+time as DD/MM/YYYY HH:MM (24h) in the viewer's own timezone. Date-only values stay calendar dates. */
 export function formatDateTimeUK(iso: string | undefined | null): string {
   if (!iso) return '';
   const s = String(iso).trim();
@@ -72,7 +73,7 @@ export function formatDateTimeUK(iso: string | undefined | null): string {
   const d = parseApiInstant(s);
   if (!d) return s;
   const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: COMPANY_TZ,
+    timeZone: deviceTimeZone(),
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -85,10 +86,10 @@ export function formatDateTimeUK(iso: string | undefined | null): string {
   return `${get('day')}/${get('month')}/${get('year')} ${get('hour')}:${get('minute')}`;
 }
 
-function londonOffsetMs(instant: Date): number {
+function zoneOffsetMs(instant: Date): number {
   const name =
     new Intl.DateTimeFormat('en-GB', {
-      timeZone: COMPANY_TZ,
+      timeZone: deviceTimeZone(),
       timeZoneName: 'longOffset',
       hour: 'numeric',
     })
@@ -102,12 +103,12 @@ function londonOffsetMs(instant: Date): number {
   return /BST/i.test(name) ? 3600000 : 0;
 }
 
-/** `datetime-local` value (YYYY-MM-DDTHH:MM) in Europe/London. */
+/** `datetime-local` value (YYYY-MM-DDTHH:MM) in the viewer's own timezone. */
 export function formatDateTimeLocalInput(iso: string | undefined | null): string {
   const d = parseApiInstant(iso);
   if (!d) return '';
   const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: COMPANY_TZ,
+    timeZone: deviceTimeZone(),
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
@@ -120,8 +121,8 @@ export function formatDateTimeLocalInput(iso: string | undefined | null): string
   return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
 }
 
-/** Parse a London wall `datetime-local` value to a UTC ISO string. */
-export function londonWallToIso(localInput: string): string | null {
+/** Parse a `datetime-local` value, read in the viewer's own timezone, to a UTC ISO string. */
+export function localWallToIso(localInput: string): string | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(localInput).trim());
   if (!m) return null;
   const y = Number(m[1]);
@@ -130,9 +131,9 @@ export function londonWallToIso(localInput: string): string | null {
   const h = Number(m[4]);
   const mi = Number(m[5]);
   const asUtc = Date.UTC(y, mo - 1, d, h, mi);
-  const offset = londonOffsetMs(new Date(asUtc));
+  const offset = zoneOffsetMs(new Date(asUtc));
   let utc = asUtc - offset;
-  const offset2 = londonOffsetMs(new Date(utc));
+  const offset2 = zoneOffsetMs(new Date(utc));
   if (offset2 !== offset) utc = asUtc - offset2;
   return new Date(utc).toISOString();
 }

@@ -291,7 +291,7 @@ export function SendDocumentDialog({
               onChange={(e) => setNote(e.target.value)}
               maxLength={2000}
               rows={3}
-              placeholder="Add a note for the client. It appears in the email above the standard text."
+              placeholder="Add a note for the client. It appears in dark blue within the email."
             />
           </div>
         ) : null}

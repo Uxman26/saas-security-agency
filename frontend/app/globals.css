@@ -583,7 +583,7 @@ select:-webkit-autofill {
     --rota-hours-w: 62px;
     --rota-pay-w: 68px;
     --rota-charge-w: 68px;
-    --rota-publish-w: 88px;
+    --rota-publish-w: 96px;
   }
 
   .rota-grid-table .rota-sticky-emp,

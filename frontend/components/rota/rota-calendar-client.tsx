@@ -8,6 +8,7 @@ import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { TimeHmField, DurationHmField } from '@/components/ui/time-hm-field';
@@ -42,6 +43,8 @@ import {
   ArrowLeft,
   ArrowUpDown,
   CalendarPlus,
+  ClipboardList,
+  ListChecks,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -158,6 +161,9 @@ const ROTA_STICKY_PUBLISH_BG = {
 // Cancelled appears once in the Status list. Whether it was paid is a second question,
 // asked underneath, because the two cancellations behave differently in payroll and the
 // planner stores them as separate statuses.
+/** Toolbar filters shrink together so they stay on one line. */
+const filterCls =
+  'h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-1.5 text-xs max-sm:h-9 max-sm:w-full sm:max-w-[150px]';
 /** Marks a filter dropdown that is narrowing the grid, so a leftover filter is easy to spot. */
 const FILTER_ACTIVE_CLS = 'border-primary bg-primary/10 font-semibold text-primary';
 
@@ -216,50 +222,57 @@ function EmployeePublishCell({
   onPublish: () => void;
   onUnpublish: () => void;
 }) {
-  const btn = 'w-full rounded px-1.5 py-1 text-[10px] font-semibold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
+  const pill = cn(
+    'flex w-full items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[10px] font-semibold leading-none whitespace-nowrap',
+    busy
+      ? 'bg-muted text-muted-foreground'
+      : published
+        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+        : 'bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200'
+  );
+  const label = (
+    <>
+      {busy ? (
+        <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden />
+      ) : published ? (
+        <Check className="size-3 shrink-0" aria-hidden />
+      ) : (
+        <Clock className="size-3 shrink-0" aria-hidden />
+      )}
+      {busy ? 'Saving…' : published ? 'Published' : 'Draft'}
+    </>
+  );
+  // Only offer what this user may do from the current state; otherwise it is just a badge.
+  if (published ? !canUnpublish : !canPublish) return <span className={pill}>{label}</span>;
   return (
-    <div className="flex flex-col items-stretch gap-1">
-      {/* Brand orange + check reads as "done" at a glance; draft stays deliberately quiet. */}
-      <span
-        className={cn(
-          'flex items-center justify-center gap-0.5 rounded-full px-1.5 py-0.5 text-center text-[9px] font-bold leading-tight ring-1',
-          busy
-            ? 'bg-muted text-muted-foreground ring-transparent'
-            : published
-              ? 'bg-primary text-primary-foreground ring-primary'
-              : 'bg-muted text-muted-foreground ring-border'
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          className={cn(
+            pill,
+            'transition-[filter] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:hover:brightness-125'
+          )}
+          aria-label={`${name}: ${published ? 'published' : 'draft'}. Change status`}
+          title={published ? `Unpublish ${name} only` : `Publish ${name} only`}
+        >
+          {label}
+          <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        {published ? (
+          <DropdownMenuItem onSelect={onUnpublish}>
+            <Undo2 /> Unpublish
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={onPublish}>
+            <Check /> Publish
+          </DropdownMenuItem>
         )}
-      >
-        {busy ? null : published ? <Check className="size-2.5 shrink-0" aria-hidden /> : null}
-        {busy ? 'Saving…' : published ? 'Published' : 'Draft'}
-      </span>
-      {/* Publish carries the brand orange like the header action; Unpublish stays
-          outline so emphasis reads from fill vs outline as well as hue. */}
-      {canPublish ? (
-        <button
-          type="button"
-          className={cn(btn, 'bg-primary text-primary-foreground border-primary hover:bg-primary/90')}
-          disabled={disabled || published}
-          onClick={onPublish}
-          title={published ? `${name} is already published` : `Publish ${name} only`}
-          aria-label={`Publish ${name}`}
-        >
-          Publish
-        </button>
-      ) : null}
-      {canUnpublish ? (
-        <button
-          type="button"
-          className={cn(btn, 'bg-background text-foreground border-input hover:bg-muted')}
-          disabled={disabled || !published}
-          onClick={onUnpublish}
-          title={published ? `Unpublish ${name} only` : `${name} is not published`}
-          aria-label={`Unpublish ${name}`}
-        >
-          Unpublish
-        </button>
-      ) : null}
-    </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -440,9 +453,10 @@ export function RotaCalendarClient() {
   const [unpublishing, setUnpublishing] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
   const [nameEditing, setNameEditing] = useState(false);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  /** The app bar's title area (see app-shell); the rota name sits there on wide screens. */
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setHeaderSlot(document.getElementById('app-header-slot')), []);
   const [exporting, setExporting] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
   const bootstrappedRef = useRef(false);
   const loadRotaPlanRef = useRef(loadRotaPlan);
   loadRotaPlanRef.current = loadRotaPlan;
@@ -1297,21 +1311,11 @@ export function RotaCalendarClient() {
     return () => window.cancelAnimationFrame(id);
   }, [state.days.length, daysOpen, scrollDayColumnIntoView]);
 
-  useEffect(() => {
-    if (!exportMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!exportMenuRef.current?.contains(e.target as Node)) setExportMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [exportMenuOpen]);
-
   const exportRotaCsv = useCallback(() => {
     if (!downloadPlannerRotaCsv(state, resolveShiftRate, showPayable)) {
       toast.warning('No days to export');
       return;
     }
-    setExportMenuOpen(false);
     toast.snack('Rota exported as CSV');
   }, [state, resolveShiftRate, showPayable]);
 
@@ -1323,7 +1327,6 @@ export function RotaCalendarClient() {
     setExporting(true);
     try {
       await downloadPlannerRotaPdf(state, undefined, allSites);
-      setExportMenuOpen(false);
       toast.snack('Rota exported as PDF');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'PDF export failed');
@@ -2554,15 +2557,21 @@ export function RotaCalendarClient() {
     );
   }
 
-  return (
-    <div className="rota-density flex min-h-0 w-full min-w-0 max-w-none flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto sm:overflow-hidden px-3 py-3 sm:gap-4 sm:px-4 sm:py-4 lg:px-5 lg:py-5 xl:px-6">
-      <div className="flex shrink-0 flex-col gap-2 sm:gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 space-y-1">
-          <Button variant="ghost" size="sm" className="-ml-2 h-8" type="button" onClick={() => router.push('/rota')}>
-            <ArrowLeft className="size-4 mr-1" />
-            Back
-          </Button>
-          <div className="group flex min-w-0 max-w-full items-center gap-2 sm:max-w-2xl">
+  const heading = (
+    <div className="rota-density @container flex min-w-0 flex-1 items-center gap-2">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="shrink-0"
+        type="button"
+        onClick={() => router.push('/rota')}
+        title="Back to rotas"
+        aria-label="Back to rotas"
+      >
+        <ArrowLeft className="size-4" />
+      </Button>
+      <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1">
             {nameEditing ? (
               <Input
                 autoFocus
@@ -2580,13 +2589,14 @@ export function RotaCalendarClient() {
                   }
                 }}
                 placeholder="Enter a clear rota name"
+                title="Press Enter to save the new name, or Esc to cancel."
                 aria-label="Edit rota name"
-                className="text-xl font-bold h-10 border-primary bg-background shadow-sm px-2"
+                className="h-7 max-w-64 border-primary bg-background px-2 text-base font-bold shadow-sm"
               />
             ) : canEditRota ? (
               <button
                 type="button"
-                className="text-xl font-bold h-10 px-0 text-left truncate hover:underline decoration-muted-foreground/40 underline-offset-4 max-w-full"
+                className="min-w-0 truncate text-left text-base leading-6 font-bold hover:underline decoration-muted-foreground/40 underline-offset-4"
                 onClick={() => {
                   setNameDraft(state.rotaName || '');
                   setNameEditing(true);
@@ -2597,7 +2607,7 @@ export function RotaCalendarClient() {
                 {state.rotaName || 'Untitled rota'}
               </button>
             ) : (
-              <h1 className="text-xl font-bold h-10 px-0 text-left truncate max-w-full leading-10">
+              <h1 className="min-w-0 truncate text-base leading-6 font-bold">
                 {state.rotaName || 'Untitled rota'}
               </h1>
             )}
@@ -2612,27 +2622,43 @@ export function RotaCalendarClient() {
                 title="Rename rota"
                 aria-label="Rename rota"
               >
-                <Pencil className="size-4" />
+                <Pencil className="size-3.5" />
               </button>
             ) : null}
           </div>
-          {nameEditing ? (
-            <p className="text-xs text-muted-foreground">
-              Press Enter to save the new name, or Esc to cancel.
-            </p>
-          ) : null}
-          <p className="text-xs text-muted-foreground sm:text-sm">{meta}</p>
-        </div>
-        <div className="flex flex-wrap gap-2 shrink-0">
-          <Button variant="outline" size="sm" type="button" onClick={() => setShowAi((v) => !v)}>
-            <Sparkles className="size-3.5 mr-1" />
-            {showAi ? 'Hide AI' : 'AI Rota'}
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/rota/attendance-report">Attendance report</Link>
-          </Button>
-        </div>
+        <p className="truncate text-xs leading-4 text-muted-foreground" title={meta}>
+          {meta}
+        </p>
       </div>
+      <Button
+        variant={showAi ? 'secondary' : 'outline'}
+        size="sm"
+        type="button"
+        className="shrink-0"
+        onClick={() => setShowAi((v) => !v)}
+        aria-pressed={showAi}
+        title={showAi ? 'Hide AI' : 'AI Rota'}
+      >
+        <Sparkles className="size-3.5" />
+        <span className="sr-only @min-[560px]:not-sr-only">{showAi ? 'Hide AI' : 'AI Rota'}</span>
+      </Button>
+      <Button variant="outline" size="sm" className="shrink-0" asChild>
+        <Link href="/rota/attendance-report" title="Attendance report">
+          <ClipboardList className="size-3.5" />
+          <span className="sr-only @min-[560px]:not-sr-only">Attendance report</span>
+        </Link>
+      </Button>
+    </div>
+  );
+
+  /** Icon only until the toolbar is wide enough to spell the actions out on one line. */
+  const toolLabel = 'sr-only @min-[1400px]:not-sr-only';
+  const hasMoreMenu = canUnpublishRota || canEditRota;
+
+  return (
+    <div className="rota-density flex min-h-0 w-full min-w-0 max-w-none flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto sm:overflow-hidden px-2 py-2 sm:px-3">
+      {headerSlot ? createPortal(heading, headerSlot) : null}
+      <div className={cn('flex shrink-0', headerSlot && 'xl:hidden')}>{heading}</div>
 
       {showAi ? (
         <div className="shrink-0">
@@ -2646,151 +2672,111 @@ export function RotaCalendarClient() {
         </div>
       )}
 
-      <div className="flex shrink-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="@container shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 @min-[1080px]:flex-nowrap">
           {canEditRota && (
-            <Button size="sm" type="button" onClick={() => setPickOpen(true)}>
+            <Button size="sm" type="button" className="shrink-0" onClick={() => setPickOpen(true)}>
+              <UserPlus className="size-3.5" />
               Add Staff
             </Button>
           )}
-          <div className="flex rounded-md border p-0.5 bg-muted/40">
+          <div className="flex shrink-0 rounded-md border bg-muted/40 p-px">
             {(['table', 'timeline'] as const).map((v) => (
               <Button
                 key={v}
                 type="button"
-                variant={state.rotaView === v ? 'secondary' : 'ghost'}
+                variant="ghost"
                 size="sm"
-                className="text-xs capitalize"
+                aria-pressed={state.rotaView === v}
+                className={cn(
+                  'h-7 px-2.5 text-xs capitalize',
+                  state.rotaView === v && 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary'
+                )}
                 onClick={() => setRotaView(v)}
               >
                 {v}
               </Button>
             ))}
           </div>
+          <div className="flex shrink-0 gap-1">
+            <Button
+              variant="outline"
+              size="icon-sm"
+              type="button"
+              onClick={() => void goToPlan(prevPlan, 'prev')}
+              disabled={!prevPlan || !!switchingPlan}
+              title={prevPlan ? `Previous rota: ${planRangeLabel(prevPlan)}` : 'No earlier rota'}
+              aria-label="View previous rota"
+            >
+              {switchingPlan === 'prev' ? <Loader2 className="size-4 animate-spin" /> : <ChevronLeft className="size-4" />}
+            </Button>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              type="button"
+              onClick={() => void goToPlan(nextPlan, 'next')}
+              disabled={!nextPlan || !!switchingPlan}
+              title={nextPlan ? `Next rota: ${planRangeLabel(nextPlan)}` : 'No later rota'}
+              aria-label="View next rota"
+            >
+              {switchingPlan === 'next' ? <Loader2 className="size-4 animate-spin" /> : <ChevronRight className="size-4" />}
+            </Button>
+          </div>
           {canEditRota && (
             <>
-              <Button variant="outline" size="sm" type="button" onClick={openReorder} title="Reorder employees">
-                <ArrowUpDown className="size-3.5 sm:mr-1" />
-                <span className="max-sm:sr-only">Reorder employees</span>
+              <Button variant="outline" size="sm" type="button" className="shrink-0" onClick={openDaysEditor} title="Add days">
+                <CalendarPlus className="size-3.5" />
+                <span className={toolLabel}>Add days</span>
               </Button>
-              <Button variant="outline" size="sm" type="button" onClick={openDaysEditor} title="Add days">
-                <CalendarPlus className="size-3.5 sm:mr-1" />
-                <span className="max-sm:sr-only">Add days</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                disabled={!canUndo}
-                title={canUndo ? 'Undo last rota action' : 'Nothing to undo'}
-                onClick={() => {
-                  void undoLastAction().then((ok) => {
-                    if (ok) toast.snack('Undone');
-                  });
-                }}
-              >
-                <Undo2 className="size-3.5 sm:mr-1" />
-                <span className="max-sm:sr-only">Undo</span>
+              <Button variant="outline" size="sm" type="button" className="shrink-0" onClick={openReorder} title="Reorder employees">
+                <ArrowUpDown className="size-3.5" />
+                <span className={toolLabel}>Reorder</span>
               </Button>
             </>
           )}
-          <div className={cn('relative', !canExportRota && 'hidden')} ref={exportMenuRef}>
-            <Button
-              variant="outline"
-              size="sm"
-              type="button"
-              onClick={() => setExportMenuOpen((open) => !open)}
-              disabled={!state.days.length || exporting}
-              title="Export rota"
-            >
-              <Download className="size-3.5 sm:mr-1" />
-              <span className="max-sm:sr-only">Export rota</span>
-              <ChevronDown className="size-3.5 ml-1 opacity-70" />
-            </Button>
-            {exportMenuOpen ? (
-              <div className="absolute right-0 z-50 mt-1 w-52 rounded-md border bg-popover text-popover-foreground shadow-md py-1">
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-muted text-left"
-                  onClick={exportRotaCsv}
-                >
-                  <FileSpreadsheet className="size-3.5 shrink-0" />
-                  CSV spreadsheet
-                </button>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-muted text-left disabled:opacity-50"
-                  onClick={() => void exportRotaPdf()}
-                  disabled={exporting}
-                >
-                  {exporting ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : <Download className="size-3.5 shrink-0" />}
-                  PDF (shareable)
-                </button>
-              </div>
-            ) : null}
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            type="button"
-            onClick={() => void goToPlan(prevPlan, 'prev')}
-            disabled={!prevPlan || !!switchingPlan}
-            title={prevPlan ? `Open ${planRangeLabel(prevPlan)}` : 'No earlier rota'}
-          >
-            {switchingPlan === 'prev' ? (
-              <Loader2 className="size-3.5 mr-1 animate-spin" />
-            ) : (
-              <ChevronLeft className="size-3.5 sm:mr-1" />
-            )}
-            <span className="max-sm:sr-only">View Previous Rota</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            type="button"
-            onClick={() => void goToPlan(nextPlan, 'next')}
-            disabled={!nextPlan || !!switchingPlan}
-            title={nextPlan ? `Open ${planRangeLabel(nextPlan)}` : 'No later rota'}
-          >
-            <span className="max-sm:sr-only">View Next Rota</span>
-            {switchingPlan === 'next' ? (
-              <Loader2 className="size-3.5 sm:ml-1 animate-spin" />
-            ) : (
-              <ChevronRight className="size-3.5 sm:ml-1" />
-            )}
-          </Button>
-          {!canEditRota ? null : employeeSelectMode ? (
-            <>
-              <Button variant="outline" size="sm" type="button" onClick={exitEmployeeSelectMode}>
-                Cancel selection
-              </Button>
-              {selectedEmpIds.size > 0 ? (
+          {canExportRota ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
                   variant="outline"
                   size="sm"
                   type="button"
-                  className="text-destructive border-destructive/40 hover:bg-destructive/10"
-                  onClick={removeSelectedEmployees}
+                  className="shrink-0"
+                  disabled={!state.days.length || exporting}
+                  title="Export rota"
                 >
-                  <Trash2 className="size-3.5 mr-1" />
-                  Remove selected ({selectedEmpIds.size})
+                  {exporting ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                  <span className={toolLabel}>Export</span>
                 </Button>
-              ) : null}
-            </>
-          ) : (
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onSelect={exportRotaCsv}>
+                  <FileSpreadsheet /> CSV spreadsheet
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void exportRotaPdf()} disabled={exporting}>
+                  <Download /> PDF (shareable)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {canEditRota && (
             <Button
               variant="outline"
               size="sm"
               type="button"
-              onClick={() => setEmployeeSelectMode(true)}
-              disabled={rows.length === 0}
+              className="shrink-0"
+              disabled={!canUndo}
+              title={canUndo ? 'Undo last rota action' : 'Nothing to undo'}
+              onClick={() => {
+                void undoLastAction().then((ok) => {
+                  if (ok) toast.snack('Undone');
+                });
+              }}
             >
-              <span className="sm:hidden">Select</span>
-              <span className="max-sm:hidden">Select employees</span>
+              <Undo2 className="size-3.5" />
+              <span className={toolLabel}>Undo</span>
             </Button>
           )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
           <Button
             size="sm"
             variant={mobileFiltersOpen || activeFilterCount > 0 ? 'secondary' : 'outline'}
@@ -2799,173 +2785,185 @@ export function RotaCalendarClient() {
             aria-expanded={mobileFiltersOpen}
             onClick={() => setMobileFiltersOpen((v) => !v)}
           >
-            <SlidersHorizontal className="size-3.5 mr-1" />
+            <SlidersHorizontal className="size-3.5" />
             Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
           </Button>
+          {/* Filters share the row when it is wide enough, otherwise take one of their own. */}
           <div
             className={cn(
-              'max-sm:order-last max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:gap-2 sm:contents',
+              'order-last grid w-full grid-cols-2 gap-1.5 sm:flex @min-[1080px]:order-none @min-[1080px]:w-auto @min-[1080px]:min-w-0 @min-[1080px]:flex-1 @min-[1080px]:justify-end',
               !mobileFiltersOpen && 'max-sm:hidden'
             )}
           >
-          <select
-            className={cn(
-              "h-8 rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0",
-              statusFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | AttStatus)}
-            aria-label="Status"
-          >
-            <option value="all">Status: All</option>
-            {statusOptions.map((o) => (
-              <option key={o.value} value={o.value}>
-                Status: {o.label}
-              </option>
-            ))}
-          </select>
-          {jobTitleOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 max-w-[150px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
-              jobTitleFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
-              value={jobTitleFilter}
-              onChange={(e) => setJobTitleFilter(e.target.value)}
-              aria-label="Job title"
+              className={cn(filterCls, statusFilter !== 'all' && FILTER_ACTIVE_CLS)}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | AttStatus)}
+              aria-label="Attendance status"
+              title="Attendance status"
             >
-              <option value="all">Job title: All</option>
-              {jobTitleOptions.map((t) => (
-                <option key={t} value={t}>
-                  Job title: {t}
+              <option value="all">All status</option>
+              {statusOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>
-          ) : null}
-          {siteOptions.length > 0 ? (
+            {siteOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 max-w-[150px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
-              siteFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
+              className={cn(filterCls, siteFilter !== 'all' && FILTER_ACTIVE_CLS)}
               value={siteFilter}
               onChange={(e) => setSiteFilter(e.target.value)}
               aria-label="Site"
+              title="Site"
             >
-              <option value="all">Site: All</option>
-              {siteOptions.map((t) => (
-                <option key={t} value={t}>
-                  Site: {t}
+              <option value="all">All sites</option>
+              {siteOptions.map((o) => (
+                <option key={o} value={o}>
+                  {o}
                 </option>
               ))}
             </select>
-          ) : null}
-          {contractorOptions.length > 0 ? (
+            ) : null}
+            {jobTitleOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 max-w-[170px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
-              contractorFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
+              className={cn(filterCls, jobTitleFilter !== 'all' && FILTER_ACTIVE_CLS)}
+              value={jobTitleFilter}
+              onChange={(e) => setJobTitleFilter(e.target.value)}
+              aria-label="Job title"
+              title="Job title"
+            >
+              <option value="all">All jobs</option>
+              {jobTitleOptions.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+            ) : null}
+            {contractorOptions.length > 0 ? (
+            <select
+              className={cn(filterCls, contractorFilter !== 'all' && FILTER_ACTIVE_CLS)}
               value={contractorFilter}
               onChange={(e) => setContractorFilter(e.target.value)}
               aria-label="Contractor"
+              title="Contractor"
             >
-              <option value="all">Contractor: All</option>
-              {contractorOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Contractor: {c.name}
+              <option value="all">All contractors</option>
+              {contractorOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
                 </option>
               ))}
             </select>
-          ) : null}
-          {subContractorOptions.length > 0 ? (
+            ) : null}
+            {subContractorOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 max-w-[170px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
-              subContractorFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
+              className={cn(filterCls, subContractorFilter !== 'all' && FILTER_ACTIVE_CLS)}
               value={subContractorFilter}
               onChange={(e) => setSubContractorFilter(e.target.value)}
               aria-label="Sub-contractor"
+              title="Sub-contractor"
             >
-              <option value="all">Sub-contractor: All</option>
-              {subContractorOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Sub-contractor: {c.name}
+              <option value="all">All sub-contractors</option>
+              {subContractorOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
                 </option>
               ))}
             </select>
-          ) : null}
-          {typeOptions.length > 0 ? (
+            ) : null}
+            {typeOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0",
-              typeFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
+              className={cn(filterCls, typeFilter !== 'all' && FILTER_ACTIVE_CLS)}
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as 'all' | ShiftType)}
               aria-label="Shift period"
+              title="Shift period"
             >
-              <option value="all">Shift: All</option>
+              <option value="all">All shifts</option>
               {typeOptions.map((o) => (
                 <option key={o.value} value={o.value}>
-                  Shift: {o.label.charAt(0) + o.label.slice(1).toLowerCase()}
+                  {o.label.charAt(0) + o.label.slice(1).toLowerCase()}
                 </option>
               ))}
             </select>
+            ) : null}
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 @min-[1080px]:ml-0">
+            {canPublishRota ? (
+              <Button size="sm" type="button" onClick={publish} disabled={publishing || unpublishing} title="Publish the whole rota">
+                {publishing ? 'Publishing…' : 'Publish'}
+              </Button>
+            ) : null}
+            {hasMoreMenu ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon-sm" type="button" title="More options" aria-label="More options">
+                    {unpublishing ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  {canEditRota ? (
+                    <DropdownMenuItem
+                      disabled={!employeeSelectMode && rows.length === 0}
+                      onSelect={() => (employeeSelectMode ? exitEmployeeSelectMode() : setEmployeeSelectMode(true))}
+                    >
+                      <ListChecks /> {employeeSelectMode ? 'Cancel selection' : 'Select employees'}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canUnpublishRota ? (
+                    <DropdownMenuItem
+                      disabled={unpublishing || publishing || publishedGuardIds.size === 0}
+                      onSelect={unpublishAll}
+                    >
+                      <Undo2 /> Unpublish whole rota
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* Only takes up space while a selection or a filter is in use. */}
+      {(canEditRota && employeeSelectMode) || activeFilterCount > 0 ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
+          {canEditRota && employeeSelectMode ? (
+            <>
+              <span className="font-medium">{selectedEmpIds.size} selected</span>
+              <Button variant="outline" size="xs" type="button" onClick={exitEmployeeSelectMode}>
+                Cancel selection
+              </Button>
+              {selectedEmpIds.size > 0 ? (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  type="button"
+                  className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                  onClick={removeSelectedEmployees}
+                >
+                  <Trash2 />
+                  Remove selected ({selectedEmpIds.size})
+                </Button>
+              ) : null}
+            </>
           ) : null}
           {activeFilterCount > 0 ? (
             <>
               {/* Totals are a property of the rota, not of the filter, so they keep
                   counting every shift — say so rather than let the numbers look wrong. */}
-              <span className="text-[11px] text-muted-foreground max-sm:col-span-2">
+              <span className="text-muted-foreground">
                 {rows.length} of {state.employees.length} staff · totals cover the whole rota
               </span>
-              <Button size="sm" variant="ghost" type="button" onClick={clearFilters} className="h-8 text-xs max-sm:col-span-2">
+              <Button size="xs" variant="outline" type="button" onClick={clearFilters}>
                 Clear filters ({activeFilterCount})
               </Button>
             </>
           ) : null}
-          </div>
-          {canPublishRota ? (
-            <Button
-              size="sm"
-              type="button"
-              onClick={publish}
-              disabled={publishing || unpublishing}
-            >
-              {publishing ? 'Publishing…' : 'Publish'}
-            </Button>
-          ) : null}
-          {canUnpublishRota ? (
-            <Button
-              size="sm"
-              variant="outline"
-              type="button"
-              onClick={unpublishAll}
-              disabled={unpublishing || publishing || publishedGuardIds.size === 0}
-            >
-              {unpublishing ? 'Unpublishing…' : 'Unpublish'}
-            </Button>
-          ) : null}
-          <span className="shrink-0 whitespace-nowrap text-xs rounded-full bg-sky-100 dark:bg-sky-950/50 text-sky-900 dark:text-sky-100 px-2 py-1 tabular-nums">
-            Total {formatHoursDecimal(totalRotaHours)}
-            <span className="text-muted-foreground font-normal ml-1">
-              {showHoursWithoutBreak ? '(incl. breaks)' : '(excl. breaks)'}
-            </span>
-          </span>
-          {showPayable ? (
-            <span className="shrink-0 whitespace-nowrap text-xs rounded-full bg-emerald-100 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-100 px-2 py-1 tabular-nums">
-              Payable {formatMoney(totalRotaPayable)}
-            </span>
-          ) : null}
-          {showPayable ? (
-            <span className="shrink-0 whitespace-nowrap text-xs rounded-full bg-sky-100 dark:bg-sky-950/50 text-sky-900 dark:text-sky-100 px-2 py-1 tabular-nums">
-              Chargeable {formatMoney(totalRotaChargeable)}
-            </span>
-          ) : null}
         </div>
-      </div>
+      ) : null}
 
       {state.rotaView === 'table' && (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card max-sm:h-[78svh] max-sm:flex-none">
@@ -3131,20 +3129,10 @@ export function RotaCalendarClient() {
                   </th>
                 ) : null}
                 <th
-                  className="rota-sticky-publish sticky top-0 right-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-top shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
+                  className="rota-sticky-publish sticky top-0 right-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-middle shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
                   style={{ ...ROTA_STICKY_PUBLISH_BG }}
                 >
                   <div className="font-semibold leading-tight">Status</div>
-                  <p
-                    className={cn(
-                      'mt-1 font-semibold text-[9px] leading-tight tabular-nums',
-                      publishedRowCount > 0 && publishedRowCount === rows.length
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-muted-foreground'
-                    )}
-                  >
-                    {publishedRowCount}/{rows.length} published
-                  </p>
                 </th>
               </tr>
             </thead>
@@ -3444,7 +3432,7 @@ export function RotaCalendarClient() {
                     </td>
                   ) : null}
                   <td
-                    className="rota-sticky-publish sticky right-0 z-50 align-top p-1.5 border-l border-b shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
+                    className="rota-sticky-publish sticky right-0 z-50 align-middle p-1 border-l border-b shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
                     style={{ ...ROTA_STICKY_PUBLISH_BG }}
                   >
                     <EmployeePublishCell
@@ -3540,8 +3528,15 @@ export function RotaCalendarClient() {
       {state.rotaView === 'timeline' && (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card max-sm:h-[78svh] max-sm:flex-none">
           <div className="rota-grid-scroll min-h-[min(50vh,420px)] flex-1 space-y-3 p-3 sm:min-h-[min(60vh,520px)] lg:min-h-0">
-            <p className="text-xs text-muted-foreground shrink-0">
-              Scroll each day left/right along the 24-hour axis. Today auto-scrolls to the current time.
+            <p className="flex shrink-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>Scroll each day left/right along the 24-hour axis. Today auto-scrolls to the current time.</span>
+              {/* The table shows these in its bottom row; this view has none. */}
+              <span className="font-semibold text-foreground tabular-nums">
+                Total {formatHoursDecimal(totalRotaHours)} {showHoursWithoutBreak ? '(incl. breaks)' : '(excl. breaks)'}
+                {showPayable
+                  ? ` · Payable ${formatMoney(totalRotaPayable)} · Chargeable ${formatMoney(totalRotaChargeable)}`
+                  : ''}
+              </span>
             </p>
             {timelineDays.map((dk, dayIdx) => {
               const tone = TIMELINE_DAY_TONES[dayIdx % TIMELINE_DAY_TONES.length];

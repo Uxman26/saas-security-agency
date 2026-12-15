@@ -882,6 +882,46 @@ def _ensure_company_sent_copy_settings():
         logging.getLogger(__name__).exception("companies sent-copy settings migration failed")
 
 
+def _ensure_report_review_columns():
+    """Reviewer sign-off columns on occurrence sheets, incidents and accident reports.
+
+    The form_alters list further down only runs on SQLite, so on Postgres these were never
+    added and every /occurrence-sheets and /incidents request failed (2026-12-15).
+    """
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        pg = engine.dialect.name == "postgresql"
+        ts_type = "TIMESTAMP WITH TIME ZONE" if pg else "TIMESTAMP"
+        wanted = (
+            ("incidents", "action_taken", "TEXT"),
+            ("incidents", "reviewer_signature_data", "TEXT"),
+            ("accident_reports", "action_taken", "TEXT"),
+            ("accident_reports", "reviewer_signature_data", "TEXT"),
+            ("occurrence_sheets", "reviewer_signature_data", "TEXT"),
+            ("occurrence_sheets", "submitted_at", ts_type),
+            ("occurrence_sheets", "reviewed_at", ts_type),
+            ("occurrence_sheets", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
+            ("occurrence_entries", "informed_manager_time", "VARCHAR(10)"),
+            ("occurrence_entries", "informed_company_time", "VARCHAR(10)"),
+            ("occurrence_entries", "informed_client_time", "VARCHAR(10)"),
+        )
+        insp = inspect(engine)
+        tables = set(insp.get_table_names())
+        existing = {
+            t: {c["name"] for c in insp.get_columns(t)} for t in {w[0] for w in wanted} & tables
+        }
+        with engine.begin() as conn:
+            for table, col, spec in wanted:
+                if table in existing and col not in existing[table]:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {spec}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("report review column migration failed")
+
+
 def _ensure_occurrence_sheet_revision():
     """occurrence_sheets.revision (the revision a manager signs). The history table is
     created from the model metadata."""
@@ -1034,6 +1074,7 @@ def _run_migrations():
     _ensure_company_workforce_size()
     _ensure_company_smtp_cc_email()
     _ensure_company_sent_copy_settings()
+    _ensure_report_review_columns()
     _ensure_occurrence_sheet_revision()
     _ensure_custom_receipt_columns()
     path = get_db_path()

@@ -38,6 +38,7 @@ export function ModuleHeader({
 type TabItem<T extends string> = {
   id: T;
   label: string;
+  icon?: React.ComponentType<{ className?: string }>;
   /** Small red count beside the label, for something on that tab needing attention. */
   badge?: number;
   badgeTitle?: string;
@@ -54,7 +55,7 @@ export function ModuleTabs<T extends string>({
 }) {
   return (
     <div className="dash-scroll-x flex gap-1 overflow-x-auto border-b border-hairline">
-      {tabs.map(({ id, label, badge, badgeTitle }) => (
+      {tabs.map(({ id, label, icon: Icon, badge, badgeTitle }) => (
         <button
           key={id}
           type="button"
@@ -66,6 +67,7 @@ export function ModuleTabs<T extends string>({
               : 'border-transparent text-muted-foreground hover:border-foreground/15 hover:text-foreground'
           )}
         >
+          {Icon ? <Icon className={cn('size-4', value === id && 'text-primary')} /> : null}
           {label}
           {badge ? (
             <span

@@ -30,16 +30,19 @@ export function DashboardHeader({
   description,
   /** Shown behind the ⓘ next to the title, for the detail that would clutter the subtitle. */
   hint,
+  icon: Icon,
   actions,
 }: {
   title: string;
   description?: string;
   hint?: string;
+  icon?: React.ComponentType<{ className?: string }>;
   actions?: React.ReactNode;
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div className="min-w-0">
+      <div className={cn('min-w-0', Icon && 'grid grid-cols-[auto_1fr] items-center gap-x-3.5')}>
+        {Icon ? <Icon className="row-span-2 size-10 text-primary" /> : null}
         <h1 className="flex items-center gap-2 text-[1.625rem] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[1.875rem]">
           {title}
           {hint ? (

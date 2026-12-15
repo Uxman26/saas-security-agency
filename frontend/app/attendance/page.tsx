@@ -32,13 +32,38 @@ import {
   type StatCardSpec,
 } from '@/components/module-dashboard';
 import { StatusPieChart } from '@/components/charts/status-chart';
-import { AlertTriangle, Calendar, Clock, Plus, Pencil, PoundSterling, Trash2, Users } from 'lucide-react';
+import {
+  DueNowPanel,
+  FigureCards,
+  LiveActivityFeed,
+  LiveActivityTable,
+  LiveSites,
+  TodayPanel,
+  UpcomingPanel,
+  type FigureCard,
+} from '@/components/attendance/live-board';
+import {
+  AlertTriangle,
+  Calendar,
+  CalendarCheck,
+  Clock,
+  History,
+  Layers,
+  LayoutGrid,
+  Pencil,
+  Plus,
+  PoundSterling,
+  RefreshCw,
+  Trash2,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { TimeHmField, normalizeHm } from '@/components/ui/time-hm-field';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { formatDateTimeLocalInput, formatDateTimeUK, londonWallToIso } from '@/lib/date-format';
+import { formatDateTimeLocalInput, formatDateTimeUK, localDateOffset, londonWallToIso } from '@/lib/date-format';
 import {
   ATT_STATUS_FILTERS,
   EMPTY_ATT_FILTERS,
@@ -49,8 +74,10 @@ import {
   groupBySite,
   groupByStaff,
   hasLateHighlight,
+  isLiveOpen,
   lateCountFor,
   lateCountsByGuardMonth,
+  liveBoard,
   shiftDateOf,
   type AttFilters,
   type AttStatusFilter,
@@ -123,6 +150,8 @@ function isFutureLocalInput(v: string) {
   const iso = londonWallToIso(v);
   return !!iso && new Date(iso).getTime() > Date.now();
 }
+
+const LIVE_REFRESH_MS = 30_000;
 
 export default function AttendancePage() {
   const { user: permUser } = useAuth();
@@ -198,10 +227,54 @@ export default function AttendancePage() {
     api.assignments.list({ start_date: start, end_date: end }).then(setAssignments).catch(() => {});
   }, []);
 
-  const dueUpcoming = useMemo(
-    () => dueAndUpcoming(assignments, attendance, guards, sites, { siteId: filters.siteId, guardId: filters.guardId }),
-    [assignments, attendance, guards, sites, filters.siteId, filters.guardId]
+  // The live panels keep their own copy: always today, whatever the Records filters say.
+  const [live, setLive] = useState<{ assignments: Assignment[]; attendance: Attendance[] } | null>(null);
+  const [liveOnline, setLiveOnline] = useState(true);
+  const [now, setNow] = useState(() => new Date());
+  const loadLive = useCallback(async () => {
+    const range = { start_date: localDateOffset(-1), end_date: localDateOffset(3) };
+    try {
+      const [shifts, marks] = await Promise.all([api.assignments.list(range), api.attendance.list(range)]);
+      setLive({ assignments: shifts, attendance: marks });
+      setLiveOnline(true);
+    } catch {
+      setLiveOnline(false);
+    }
+    setNow(new Date());
+  }, []);
+
+  const showsLive = tab === 'overview' || tab === 'today';
+  useEffect(() => {
+    void loadLive();
+  }, [loadLive]);
+  useEffect(() => {
+    if (!showsLive) return;
+    const refresh = () => {
+      if (!document.hidden) void loadLive();
+    };
+    const id = window.setInterval(refresh, LIVE_REFRESH_MS);
+    // Coming back to the browser tab catches up straight away.
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [showsLive, loadLive]);
+
+  const liveRows = useMemo(
+    () => (live ? liveBoard(live.assignments, live.attendance, guards, sites, now) : []),
+    [live, guards, sites, now]
   );
+  const openRows = useMemo(() => liveRows.filter(isLiveOpen), [liveRows]);
+  const upcomingRows = useMemo(
+    () => (live ? dueAndUpcoming(live.assignments, live.attendance, guards, sites).upcoming : []),
+    [live, guards, sites]
+  );
+
+  const refreshAll = () => {
+    loadAttendance();
+    void loadLive();
+  };
 
   const handleBook = async () => {
     if (!bookAssignmentId) return;
@@ -216,7 +289,7 @@ export default function AttendancePage() {
       setBookAssignmentId('');
       setBookGuardId('');
       setBookOff(false);
-      loadAttendance();
+      refreshAll();
       toast.success(bookOff ? 'Booked off' : 'Booked on');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Booking failed');
@@ -282,7 +355,7 @@ export default function AttendancePage() {
         booked_off_at: fromLocalInput(editBookedOffAt),
       });
       setEditRec(null);
-      loadAttendance();
+      refreshAll();
       toast.success('Attendance updated');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Update failed');
@@ -297,7 +370,7 @@ export default function AttendancePage() {
       async () => {
         try {
           await api.attendance.delete(id);
-          loadAttendance();
+          refreshAll();
           toast.success('Attendance deleted');
         } catch (e) {
           toast.error(e instanceof Error ? e.message : 'Delete failed');
@@ -423,53 +496,68 @@ export default function AttendancePage() {
   const exceptionTotal =
     exceptions.notBookedOn.length + exceptions.notBookedOff.length + metrics.noShow + metrics.late;
 
-  const primaryStats: StatCardSpec[] = [
+  const openRecords = (status: AttStatusFilter) => {
+    setFilter('status', status);
+    setTab('records');
+  };
+  const scope = hasActiveFilters ? 'In current filter' : 'All records';
+  const figures: FigureCard[] = [
     {
       key: 'due',
-      label: 'Due now',
-      value: dueUpcoming.due.length,
-      icon: Clock,
-      tone: dueUpcoming.due.length ? 'warning' : 'muted',
-      action: { label: 'Open', onClick: () => setTab('today') },
+      label: 'Due Now',
+      value: openRows.length,
+      caption: 'To clock in or out',
+      icon: CalendarCheck,
+      tone: 'orange',
+      onClick: () => setTab('today'),
     },
     {
-      key: 'clocked',
+      key: 'on_time',
       label: 'On Time',
       value: metrics.onTime,
-      icon: Users,
-      tone: 'positive',
+      caption: scope,
+      icon: UserCheck,
+      tone: 'green',
+      onClick: () => openRecords('on_time'),
     },
     {
       key: 'late',
       label: 'Late',
       value: metrics.late,
+      caption: scope,
       icon: Clock,
-      tone: metrics.late ? 'danger' : 'muted',
-      action: metrics.late ? { label: 'View', onClick: () => { setFilter('status', 'late'); setTab('records'); } } : undefined,
+      tone: 'red',
+      onClick: () => openRecords('late'),
     },
     {
       key: 'exceptions',
-      label: 'Needs action',
+      label: 'Needs Action',
       value: exceptionTotal,
+      caption: 'Late or missed',
       icon: AlertTriangle,
-      tone: exceptionTotal ? 'danger' : 'muted',
-      action: exceptionTotal ? { label: 'View', onClick: () => setTab('exceptions') } : undefined,
+      tone: 'red',
+      onClick: () => setTab('exceptions'),
     },
     {
       key: 'shifts',
-      label: 'Shifts in filter',
+      label: 'Shifts in Filter',
       value: metrics.totalShifts,
+      caption: scope,
       icon: Calendar,
-      tone: 'neutral',
+      tone: 'blue',
+      onClick: () => setTab('records'),
     },
     {
       key: 'staff',
-      label: 'Staff in filter',
+      label: 'Staff in Filter',
       value: metrics.totalStaff,
+      caption: scope,
       icon: Users,
-      tone: 'neutral',
+      tone: 'blue',
+      onClick: () => setTab('breakdown'),
     },
   ];
+  const bookProps = { canBook: canCreateMod, onBookOn: openBookOn, onBookOff: openBookOff };
 
   const secondaryStats: StatCardSpec[] = [
     { key: 'last_min', label: 'Last-Minute Booking', value: metrics.lastMinute, icon: Clock, tone: 'info' },
@@ -522,11 +610,13 @@ export default function AttendancePage() {
         <ModulePage>
           <DashboardHeader
             title="Attendance"
+            icon={CalendarCheck}
             hint="Book on/off stamps the current time. Late is measured against the shift start."
-            description="Due → clocked in → late → missing → completed. Use the tabs to focus on what needs action."
+            description="Track workforce attendance for today and take action when needed."
             actions={
               <div className="flex gap-2">
-                <Button variant="outline" onClick={loadAttendance} disabled={loading}>
+                <Button variant="outline" onClick={refreshAll} disabled={loading}>
+                  <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
                   {loading ? 'Loading...' : 'Refresh'}
                 </Button>
                 <Dialog open={bookOpen} onOpenChange={setBookOpen}>
@@ -601,24 +691,26 @@ export default function AttendancePage() {
 
           <ModuleTabs
             tabs={[
-              { id: 'overview', label: 'Overview' },
+              { id: 'overview', label: 'Overview', icon: LayoutGrid },
               {
                 id: 'today',
-                label: `Today (${dueUpcoming.due.length + dueUpcoming.upcoming.length})`,
+                icon: CalendarCheck,
+                label: `Today (${openRows.length})`,
               },
-              { id: 'records', label: 'Records' },
+              { id: 'records', label: 'Records', icon: Layers },
               {
                 id: 'exceptions',
-                label: `Exceptions (${exceptions.notBookedOn.length + exceptions.notBookedOff.length + metrics.noShow})`,
+                icon: AlertTriangle,
+                label: `Exceptions (${exceptionTotal})`,
               },
-              { id: 'breakdown', label: 'By site / staff' },
-              { id: 'history', label: 'History' },
+              { id: 'breakdown', label: 'By site / staff', icon: Users },
+              { id: 'history', label: 'History', icon: History },
             ]}
             value={tab}
             onChange={setTab}
           />
 
-          <StatCards cards={primaryStats} />
+          <FigureCards cards={figures} />
 
           {(tab === 'records' || tab === 'history' || tab === 'breakdown' || tab === 'exceptions') && (
             <FilterBar
@@ -679,46 +771,23 @@ export default function AttendancePage() {
 
           {tab === 'overview' && (
             <div className="space-y-6">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {[
-                  {
-                    title: 'Due / upcoming',
-                    count: dueUpcoming.due.length + dueUpcoming.upcoming.length,
-                    hint: `${dueUpcoming.due.length} due · ${dueUpcoming.upcoming.length} upcoming`,
-                    tab: 'today' as const,
-                  },
-                  {
-                    title: 'Missing book-on',
-                    count: metrics.notBookedOn,
-                    hint: 'Started shifts without clock-in',
-                    tab: 'exceptions' as const,
-                  },
-                  {
-                    title: 'Missing book-off',
-                    count: metrics.notBookedOff,
-                    hint: 'Ended shifts still open',
-                    tab: 'exceptions' as const,
-                  },
-                  {
-                    title: 'Late this filter',
-                    count: metrics.late,
-                    hint: 'Review patterns by staff',
-                    tab: 'breakdown' as const,
-                  },
-                ].map((card) => (
-                  <button
-                    key={card.title}
-                    type="button"
-                    onClick={() => setTab(card.tab)}
-                    className="rounded-xl border bg-card p-4 text-left shadow-sm transition hover:border-primary/40 hover:bg-accent/30"
-                  >
-                    <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{card.title}</div>
-                    <div className="mt-1 text-2xl font-semibold tabular-nums">{card.count}</div>
-                    <div className="mt-1 text-xs text-muted-foreground">{card.hint}</div>
-                  </button>
-                ))}
+              <div className="grid gap-5 xl:grid-cols-3">
+                <LiveActivityTable
+                  className="xl:col-span-2"
+                  rows={liveRows}
+                  now={now.getTime()}
+                  loading={!live}
+                  online={liveOnline}
+                  onViewAll={() => setTab('today')}
+                />
+                <LiveSites rows={liveRows} loading={!live} onViewDetails={() => setTab('breakdown')} />
+              </div>
+              <div className="grid gap-5 xl:grid-cols-2">
+                <DueNowPanel rows={openRows} now={now.getTime()} loading={!live} {...bookProps} />
+                <UpcomingPanel rows={upcomingRows} loading={!live} />
               </div>
 
+              <h2 className="pt-2 text-lg font-semibold tracking-tight">Attendance summary</h2>
               <StatCards cards={secondaryStats} />
 
               {loading ? (
@@ -777,94 +846,18 @@ export default function AttendancePage() {
           )}
 
           {tab === 'today' && (
-            <div className="space-y-6">
-              <ResultsCard title="Due now" count={dueUpcoming.due.length}>
-                <div className="overflow-x-auto p-4">
-                  {dueUpcoming.due.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-muted-foreground">Nothing due right now.</p>
-                  ) : (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Staff</TableHead>
-                          <TableHead>Site</TableHead>
-                          <TableHead>Shift</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead className="w-28" />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {dueUpcoming.due.map((row) => (
-                          <TableRow key={`due-${row.assignment_id}`} className="bg-amber-500/5">
-                            <TableCell className="font-medium">{row.guard_name}</TableCell>
-                            <TableCell>{row.site_name}</TableCell>
-                            <TableCell className="whitespace-nowrap tabular-nums">
-                              {row.shift_start || '—'}–{row.shift_end || '—'}
-                            </TableCell>
-                            <TableCell>
-                              <Pill tone={row.booked_on ? 'info' : 'warning'}>
-                                {row.booked_on && !row.booked_off
-                                  ? 'Clocked in'
-                                  : row.status === 'not_booked_on'
-                                    ? 'Not booked on'
-                                    : 'Due'}
-                              </Pill>
-                            </TableCell>
-                            <TableCell>
-                              {canCreateMod && !row.booked_on ? (
-                                <Button size="sm" variant="outline" className="h-7" onClick={() => openBookOn(row.assignment_id, row.guard_id)}>
-                                  Book on
-                                </Button>
-                              ) : canCreateMod && row.booked_on && !row.booked_off ? (
-                                <Button size="sm" variant="outline" className="h-7" onClick={() => openBookOff(row.assignment_id, row.guard_id)}>
-                                  Book off
-                                </Button>
-                              ) : (
-                                '—'
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
-                </div>
-              </ResultsCard>
-
-              <ResultsCard title="Upcoming (next 3 days)" count={dueUpcoming.upcoming.length}>
-                <div className="overflow-x-auto p-4">
-                  {dueUpcoming.upcoming.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-muted-foreground">No upcoming shifts in the next 3 days.</p>
-                  ) : (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Date</TableHead>
-                          <TableHead>Staff</TableHead>
-                          <TableHead>Site</TableHead>
-                          <TableHead>Shift</TableHead>
-                          <TableHead>Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {dueUpcoming.upcoming.map((row) => (
-                          <TableRow key={`up-${row.assignment_id}`}>
-                            <TableCell className="whitespace-nowrap">{row.date}</TableCell>
-                            <TableCell className="font-medium">{row.guard_name}</TableCell>
-                            <TableCell>{row.site_name}</TableCell>
-                            <TableCell className="whitespace-nowrap tabular-nums">
-                              {row.shift_start || '—'}–{row.shift_end || '—'}
-                            </TableCell>
-                            <TableCell>
-                              <Pill tone="info">Scheduled</Pill>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
-                </div>
-              </ResultsCard>
+            <div className="grid items-start gap-5 xl:grid-cols-3">
+              <div className="min-w-0 space-y-5 xl:col-span-2">
+                <TodayPanel rows={liveRows} now={now.getTime()} loading={!live} {...bookProps} />
+                <UpcomingPanel rows={upcomingRows} loading={!live} />
+              </div>
+              <LiveActivityFeed
+                rows={liveRows}
+                now={now.getTime()}
+                loading={!live}
+                online={liveOnline}
+                onViewAll={() => setTab('records')}
+              />
             </div>
           )}
 
@@ -1139,7 +1132,7 @@ export default function AttendancePage() {
                           selection={selection}
                           noun="attendance record"
                           deleteOne={(id) => api.attendance.delete(id)}
-                          onDone={() => { loadAttendance(); }}
+                          onDone={refreshAll}
                           description="Any the server won’t allow are skipped and listed afterwards. This cannot be undone."
                         />
                       </BulkActionBar>

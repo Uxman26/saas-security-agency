@@ -56,11 +56,13 @@ def notify_oversight_clock_event(
         getattr(guard, "full_name", None) or getattr(guard, "name", None) or "Staff"
     ).strip()
 
-    zone = _company_zone(company)
-    zone_key = getattr(zone, "key", "local")
-    local_event = event_at_utc.astimezone(zone)
-    time_str = local_event.strftime("%H:%M")
-    shift_date = assignment.date or local_event.date()
+    from app.services import timezone_service
+
+    # The shift's own date/times are the assignment's wall-clock values (the staff
+    # member's day); the *event* time is an instant, shown to each recipient in their
+    # own timezone below.
+    staff_zone = timezone_service.zone_for_company(company, use_request=False)
+    shift_date = assignment.date or event_at_utc.astimezone(staff_zone).date()
     date_str = shift_date.isoformat()
     date_label = shift_date.strftime("%d/%m/%Y")
     start = (assignment.shift_start or "").strip()
@@ -76,10 +78,6 @@ def notify_oversight_clock_event(
         qualifier = " (early finish)"
     elif book_off and overtime:
         qualifier = " (overtime)"
-    body = (
-        f"{staff_name} {action.lower()}{qualifier} at {site_name} · {date_label} · "
-        f"shift {shift_span} · at {time_str} ({zone_key})"
-    )[:500]
 
     recipients: list[int] = []
     seen: set[int] = set()
@@ -104,6 +102,15 @@ def notify_oversight_clock_event(
 
     delivered = 0
     for uid in recipients:
+        user = db.query(User).filter(User.id == uid).first()
+        zone = timezone_service.zone_for_user(user, company)
+        zone_key = getattr(zone, "key", "local")
+        local_event = event_at_utc.astimezone(zone)
+        time_str = local_event.strftime("%H:%M")
+        body = (
+            f"{staff_name} {action.lower()}{qualifier} at {site_name} · {date_label} · "
+            f"shift {shift_span} · at {time_str} ({zone_key})"
+        )[:500]
         row = AppNotification(
             company_id=company.id,
             user_id=uid,
@@ -116,7 +123,6 @@ def notify_oversight_clock_event(
         db.add(row)
         db.flush()
         delivered += 1
-        user = db.query(User).filter(User.id == uid).first()
         muted = bool(getattr(user, "notification_sound_muted", False))
         try:
             fcm_push_service.notify_after_app_notification(

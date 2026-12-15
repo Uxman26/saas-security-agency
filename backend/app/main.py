@@ -6,6 +6,7 @@ from app.routers import teams, absence, recycle_bin, document_centre, client_rec
 from app.routers import subscriptions, documents, rates, allowances, attendance, payroll, invoices, payments, credit_notes, reports, admin, admin_ext, admin_complete, admin_trials, admin_refunds, admin_server_monitor, roles, users, special_days, contractors, receipts, company, expenses, sms, leads, marketing, stripe_billing, billing, portal, patrol, incidents, accident_reports, occurrence_sheets, tasks, lone_worker, modules, job_titles, live_support, assistant, search, finance_ext, feedback
 from app.middleware.api_usage import ApiUsageMiddleware
 from app.middleware.client_source import ClientSourceMiddleware
+from app.middleware.timezone_context import TimezoneMiddleware
 from app.database import engine, Base
 from app.config import settings
 from app.openapi import configure_openapi
@@ -71,6 +72,7 @@ app.add_middleware(ApiUsageMiddleware)
 # Added last so it wraps the others and is the outermost layer: the shift history needs
 # to know whether a change came from the web or the mobile app before any handler runs.
 app.add_middleware(ClientSourceMiddleware)
+app.add_middleware(TimezoneMiddleware)
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse as StarletteJSONResponse

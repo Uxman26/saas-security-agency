@@ -210,7 +210,7 @@ export function HelpAssistant() {
       const canStart = status.available || status.can_queue;
       if (!canStart) {
         const next = status.next_open_at
-          ? `\n\nNext available: ${new Date(status.next_open_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} (${status.timezone || 'Europe/London'}).`
+          ? `\n\nNext available: ${new Date(status.next_open_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} (${status.timezone || 'UTC'}).`
           : '';
         const note = `${status.offline_message || 'Live agents are currently unavailable.'}${next}${
           status.contact_email ? `\n\nYou can also email ${status.contact_email}.` : ''

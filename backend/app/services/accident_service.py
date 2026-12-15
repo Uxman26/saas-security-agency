@@ -28,6 +28,7 @@ from app.services.portal_access import (
     pinned_site_ids,
 )
 from app.services.signature_service import normalize_signature_data
+from app.services.report_validation import assert_submission_complete, touches_content
 from app.services.recycle_bin import archive as _bin_archive
 
 STATUSES = ("open", "under_review", "closed")
@@ -120,8 +121,16 @@ def create_report(db: Session, user: User, data: AccidentReportCreate) -> Accide
     payload = data.model_dump()
     payload.pop("site_id", None)
     payload.pop("guard_id", None)
-    if "signature_data" in payload:
-        payload["signature_data"] = normalize_signature_data(payload.get("signature_data"))
+    for sig_key in ("signature_data", "reviewer_signature_data"):
+        payload[sig_key] = normalize_signature_data(payload.get(sig_key))
+    assert_submission_complete(
+        action_taken=payload.get("action_taken"),
+        checked_by=payload.get("checked_by"),
+        signature_data=payload.get("signature_data"),
+        reviewer_signature_data=payload.get("reviewer_signature_data"),
+    )
+    for text_key in ("action_taken", "checked_by"):
+        payload[text_key] = (payload.get(text_key) or "").strip() or None
     row = AccidentReport(
         company_id=company.id,
         site_id=site.id if site else None,
@@ -202,8 +211,21 @@ def update_report(
     company = get_company_by_user_id(db, user.id)
     row = _row_for_write(db, user, company.id, report_id)
     payload = data.model_dump(exclude_unset=True)
-    if "signature_data" in payload:
-        payload["signature_data"] = normalize_signature_data(payload.get("signature_data"))
+    for sig_key in ("signature_data", "reviewer_signature_data"):
+        if sig_key in payload:
+            payload[sig_key] = normalize_signature_data(payload.get(sig_key))
+    if touches_content(payload):
+        # An edit is a re-submission: validate the record as it would be saved. Fields
+        # absent from the PATCH keep their stored value.
+        def _merged(key: str):
+            return payload[key] if key in payload else getattr(row, key, None)
+
+        assert_submission_complete(
+            action_taken=_merged("action_taken"),
+            checked_by=_merged("checked_by"),
+            signature_data=_merged("signature_data"),
+            reviewer_signature_data=_merged("reviewer_signature_data"),
+        )
     prev_status = row.status
 
     if "status" in payload:

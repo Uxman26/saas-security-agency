@@ -19,6 +19,7 @@ from typing import Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Company, Invoice, Site, User
 from app.services.invoice_currency import INVOICE_CURRENCIES
 from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
@@ -187,7 +188,7 @@ def render(
     if reminder:
         overdue_days = 0
         if inv.due_date:
-            overdue_days = max(0, ((today or date.today()) - inv.due_date).days)
+            overdue_days = max(0, ((today or _today_in_zone()) - inv.due_date).days)
         badge_text = f"OVERDUE · {overdue_days} DAY{'S' if overdue_days != 1 else ''}" if overdue_days else "OVERDUE"
         badge = (
             f'<div style="margin:0 0 14px"><span style="display:inline-block;padding:5px 12px;border:2px solid {DANGER};'

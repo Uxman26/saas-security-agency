@@ -8,6 +8,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Expense, Invoice
 from app.schemas import ExpenseCreate, ExpenseUpdate
 from app.services.company_service import get_company_by_user_id
@@ -164,7 +165,7 @@ def update_expense(db: Session, expense_id: int, data: ExpenseUpdate, user_id: i
         payload["total_amount"] = total
         payload["vat_exempt"] = is_exempt
     if "payment_status" in payload and payload["payment_status"] != exp.payment_status:
-        payload["paid_on"] = date.today() if payload["payment_status"] == "paid" else None
+        payload["paid_on"] = _today_in_zone() if payload["payment_status"] == "paid" else None
     for k, v in payload.items():
         setattr(exp, k, v)
     db.commit()

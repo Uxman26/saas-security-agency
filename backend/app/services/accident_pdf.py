@@ -16,6 +16,7 @@ from reportlab.pdfgen import canvas as pdfcanvas
 
 from app.models import AccidentReport, Company
 from app.services.pdf_branding import BANNER_HEIGHT, draw_marketing_banner
+from app.services.report_pdf_common import draw_signature, wrap_text
 
 PAGE = landscape(A4)
 W, H = PAGE
@@ -192,10 +193,45 @@ def render_accident_pdf(
         _wrapped(c, comments_x, y + 21 * mm, val("comments"), right - comments_x,
                  size=8, leading=9, max_lines=3)
 
-    # --- signature ------------------------------------------------------------------
+    # --- action taken ---------------------------------------------------------------
     y -= 6 * mm
-    _labelled(c, M, y, "Supervisor Signature", "", 100 * mm)
-    _labelled(c, M + 110 * mm, y, "Date", val("report_date"), 60 * mm)
+    c.setFont("Helvetica-Bold", 9)
+    c.setFillGray(0)
+    c.drawString(M, y, "Action taken:")
+    if blank or report is None:
+        for i in range(2):
+            _rule(c, M + 26 * mm, y - 1.6 - i * 6 * mm, right - M - 26 * mm)
+    else:
+        lines = wrap_text(c, val("action_taken"), right - M - 28 * mm, size=8.5)[:3]
+        c.setFont("Helvetica", 8.5)
+        for i, line in enumerate(lines):
+            c.drawString(M + 26 * mm, y - i * 10, line)
+
+    # --- check + signatures ---------------------------------------------------------
+    # Three blocks across: reviewer name, reviewer signature, staff signature.
+    y -= 26 * mm
+    block_w = (right - M - 2 * 8 * mm) / 3
+    sig_h = 14 * mm
+    blocks = (
+        ("Checked By", None, val("checked_by")),
+        ("Reviewer's Digital Signature", val("reviewer_signature_data"), ""),
+        ("Staff Digital Signature", val("signature_data"), ""),
+    )
+    for i, (label, sig, text) in enumerate(blocks):
+        x = M + i * (block_w + 8 * mm)
+        if text and not blank:
+            c.setFont("Helvetica-Bold", 10)
+            c.setFillGray(0)
+            c.drawString(x + 1, y + 3, text[:48])
+        elif sig and not blank:
+            draw_signature(c, sig, x, y + 1.5, block_w, sig_h)
+        _rule(c, x, y, block_w)
+        c.setFont("Helvetica", 8)
+        c.setFillGray(0.25)
+        c.drawString(x, y - 9, label)
+        c.setFillGray(0)
+    c.setFont("Helvetica", 8)
+    c.drawRightString(right, y - 9, f"Date: {val('report_date')}" if not blank else "Date:")
 
     # --- footer ---------------------------------------------------------------------
     c.setFont("Helvetica-Oblique", 7)

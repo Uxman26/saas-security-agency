@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import (
     ApiUsageLog,
     EmailLog,
@@ -33,7 +34,7 @@ def _month_label(d: date) -> str:
 
 def monthly_trends(db: Session, user_id: int, months: int = 6) -> list[dict[str, Any]]:
     company = get_company_by_user_id(db, user_id)
-    today = date.today()
+    today = _today_in_zone()
     out = []
     for i in range(months - 1, -1, -1):
         m = today.month - i
@@ -56,7 +57,7 @@ def monthly_trends(db: Session, user_id: int, months: int = 6) -> list[dict[str,
 
 def subscription_trend(db: Session, user_id: int, months: int = 6) -> list[dict[str, Any]]:
     company = get_company_by_user_id(db, user_id)
-    today = date.today()
+    today = _today_in_zone()
     out = []
     for i in range(months - 1, -1, -1):
         m = today.month - i
@@ -100,7 +101,7 @@ def subscription_summary(db: Session, user_id: int) -> dict[str, Any]:
             end_d = end.date()
         else:
             end_d = end
-        days_left = (end_d - date.today()).days
+        days_left = (end_d - _today_in_zone()).days
         expiring = 0 <= days_left <= 30
     paid_total = sum(float(i.get("amount_paid") or 0) for i in invoices)
     outstanding = sum(

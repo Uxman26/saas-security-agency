@@ -69,8 +69,10 @@ const EMPTY: FormState = {
   fire_time_attended: '',
   fire_time_left: '',
   ambulance_informed: false,
+  action_taken: '',
   checked_by: '',
   signature_data: '',
+  reviewer_signature_data: '',
   ambulance_time_informed: '',
   ambulance_time_attended: '',
   ambulance_time_left: '',
@@ -153,6 +155,18 @@ export default function AccidentReportsPage() {
   const save = async () => {
     if (!form.report_date || !String(form.supervisor_name).trim()) {
       toast.error('Date and supervisor name are required');
+      return;
+    }
+    // Same rules (and wording) as the API: a report cannot be submitted until the
+    // action, the reviewer and both signatures are present.
+    const missing = [
+      !String(form.action_taken || '').trim() && 'Action taken is required.',
+      !String(form.checked_by || '').trim() && 'Checked By (reviewer name) is required.',
+      !form.reviewer_signature_data && "Reviewer's digital signature is required.",
+      !form.signature_data && 'Staff digital signature is required.',
+    ].filter(Boolean) as string[];
+    if (missing.length) {
+      toast.error(missing.join(' '));
       return;
     }
     setSaving(true);
@@ -620,13 +634,25 @@ export default function AccidentReportsPage() {
                 </div>
 
                 
+                  <div className="space-y-1">
+                    <Label>Action taken <span className="text-destructive">*</span></Label>
+                    <Textarea rows={3} value={String(form.action_taken || '')} onChange={(e) => set('action_taken', e.target.value)} maxLength={5000} />
+                  </div>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <Label>Checked By</Label>
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label>Checked By <span className="text-destructive">*</span></Label>
                       <Input value={String(form.checked_by || '')} onChange={(e) => set('checked_by', e.target.value)} maxLength={100} />
                     </div>
-                    <div className="space-y-1 sm:col-span-2">
+                    <div className="space-y-1">
                       <SignaturePad
+                        label="Reviewer's digital signature *"
+                        value={String(form.reviewer_signature_data || '') || null}
+                        onChange={(v) => set('reviewer_signature_data', v || '')}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <SignaturePad
+                        label="Staff digital signature *"
                         value={String(form.signature_data || '') || null}
                         onChange={(v) => set('signature_data', v || '')}
                       />

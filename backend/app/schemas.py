@@ -239,10 +239,17 @@ class UserResponse(UserBase):
     is_active: bool
     email_verified: bool = False
     auth_provider: Optional[str] = "local"
+    timezone: Optional[str] = None
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class TimezoneUpdate(BaseModel):
+    """The device's IANA timezone, e.g. ``Asia/Karachi``. Validated server-side."""
+
+    timezone: str = Field(min_length=1, max_length=64)
 
 
 class ProfileUpdate(BaseModel):
@@ -297,6 +304,7 @@ class UserMeResponse(UserResponse):
     enabled_modules: Optional[dict[str, bool]] = None
     theme_preference: Optional[str] = None
     notification_sound_muted: bool = False
+    company_timezone: Optional[str] = None
     companies: List[CompanyMembershipOut] = Field(default_factory=list)
 
 
@@ -1478,6 +1486,11 @@ class EmailConfigResponse(BaseModel):
     mail_from: Optional[str] = None
     mail_from_name: Optional[str] = None
     mail_cc_email: Optional[str] = None
+    # Where a copy of every sent email is filed so it shows in the user's Sent folder.
+    imap_server: Optional[str] = None
+    imap_port: Optional[int] = None
+    imap_sent_folder: Optional[str] = None
+    save_to_sent: bool = True
     templates: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
     triggers: dict[str, bool] = Field(default_factory=dict)
@@ -1495,6 +1508,11 @@ class EmailConfigUpdate(BaseModel):
     mail_from_name: Optional[str] = None
     # Always copied on invoice emails; "" clears it.
     mail_cc_email: Optional[str] = Field(default=None, max_length=254)
+    # "" clears each; blank host/port/folder mean "work it out from the SMTP host".
+    imap_server: Optional[str] = Field(default=None, max_length=255)
+    imap_port: Optional[int] = Field(default=None, ge=0, le=65535)  # 0 clears
+    imap_sent_folder: Optional[str] = Field(default=None, max_length=255)
+    save_to_sent: Optional[bool] = None
 
 
 class EmailLogResponse(BaseModel):
@@ -3333,9 +3351,13 @@ class IncidentCreate(BaseModel):
     police_called: bool = False
     ambulance_called: bool = False
     fire_brigade_called: bool = False
+    # Action taken, reviewer name and both signatures are mandatory on submit; the
+    # service reports every missing one at once (see report_validation).
+    action_taken: Optional[str] = Field(default=None, max_length=5000)
     checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = Field(default=None, max_length=100)
     signature_data: Optional[str] = Field(default=None, max_length=600000)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     accuracy: Optional[float] = None
@@ -3354,9 +3376,11 @@ class IncidentUpdate(BaseModel):
     police_called: Optional[bool] = None
     ambulance_called: Optional[bool] = None
     fire_brigade_called: Optional[bool] = None
-    checked_by: Optional[str] = None
+    action_taken: Optional[str] = Field(default=None, max_length=5000)
+    checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = None
-    signature_data: Optional[str] = None
+    signature_data: Optional[str] = Field(default=None, max_length=600000)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
 
     @field_validator("status")
     @classmethod
@@ -3401,9 +3425,11 @@ class IncidentResponse(BaseModel):
     police_called: bool = False
     ambulance_called: bool = False
     fire_brigade_called: bool = False
+    action_taken: Optional[str] = None
     checked_by: Optional[str] = None
     signature_name: Optional[str] = None
     signature_data: Optional[str] = None
+    reviewer_signature_data: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     accuracy: Optional[float] = None
@@ -3482,6 +3508,11 @@ class OccurrenceEntryIn(BaseModel):
     informed_manager: bool = False
     informed_company: bool = False
     informed_client: bool = False
+    # "HH:MM" each ticked party was told (the officer's own clock). Required on submit for
+    # every ticked party and dropped for any that is unticked.
+    informed_manager_time: Optional[str] = Field(default=None, max_length=10)
+    informed_company_time: Optional[str] = Field(default=None, max_length=10)
+    informed_client_time: Optional[str] = Field(default=None, max_length=10)
 
 
 class OccurrenceEntryResponse(OccurrenceEntryIn):
@@ -3499,13 +3530,16 @@ class OccurrenceSheetBase(BaseModel):
     officer_names: Optional[str] = Field(default=None, max_length=300)
     shift_start: Optional[str] = Field(default=None, max_length=10)
     shift_end: Optional[str] = Field(default=None, max_length=10)
-    checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = Field(default=None, max_length=100)
+    # The reporting officer's drawn signature, given when they submit the sheet.
     signature_data: Optional[str] = Field(default=None, max_length=600000)
 
 
 class OccurrenceSheetCreate(OccurrenceSheetBase):
     entries: List[OccurrenceEntryIn] = []
+    # False saves a draft (status "open"). True submits it for review in one step, which
+    # enforces the submission rules and notifies the reviewers.
+    submit: bool = False
 
 
 class OccurrenceSheetUpdate(BaseModel):
@@ -3515,12 +3549,21 @@ class OccurrenceSheetUpdate(BaseModel):
     officer_names: Optional[str] = None
     shift_start: Optional[str] = None
     shift_end: Optional[str] = None
-    checked_by: Optional[str] = None
     signature_name: Optional[str] = None
-    signature_data: Optional[str] = None
+    signature_data: Optional[str] = Field(default=None, max_length=600000)
     status: Optional[str] = None
     # When present, replaces the whole line set — the sheet is edited as one document.
     entries: Optional[List[OccurrenceEntryIn]] = None
+
+
+class OccurrenceReviewRequest(BaseModel):
+    """Stage two: the reviewer's name and drawn signature."""
+
+    checked_by: str = Field(min_length=1, max_length=100)
+    reviewer_signature_data: str = Field(min_length=1, max_length=600000)
+    # The revision the reviewer was shown. If the report changed since, the sign-off is
+    # refused (409) so the signature only ever covers what was reviewed.
+    revision: Optional[int] = Field(default=None, ge=1)
 
 
 class OccurrenceSheetResponse(OccurrenceSheetBase):
@@ -3535,10 +3578,28 @@ class OccurrenceSheetResponse(OccurrenceSheetBase):
     created_by_name: Optional[str] = None
     entry_count: int = 0
     entries: List[OccurrenceEntryResponse] = []
+    checked_by: Optional[str] = None
+    reviewer_signature_data: Optional[str] = None
+    submitted_at: Optional[datetime] = None
+    reviewed_at: Optional[datetime] = None
+    reviewed_by_user_id: Optional[int] = None
+    reviewed_by_name: Optional[str] = None
+    revision: int = 1
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class OccurrenceRevisionResponse(BaseModel):
+    id: int
+    revision: int
+    action: str
+    user_id: Optional[int] = None
+    user_name: Optional[str] = None
+    created_at: Optional[datetime] = None
+    # The earlier state, without signature images (flags say whether each was present).
+    snapshot: dict = {}
 
 
 class IncidentMatrixRow(BaseModel):
@@ -3587,9 +3648,11 @@ class AccidentReportBase(BaseModel):
     ambulance_time_attended: Optional[str] = Field(default=None, max_length=10)
     ambulance_time_left: Optional[str] = Field(default=None, max_length=10)
     comments: Optional[str] = Field(default=None, max_length=5000)
+    action_taken: Optional[str] = Field(default=None, max_length=5000)
     checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = Field(default=None, max_length=100)
     signature_data: Optional[str] = Field(default=None, max_length=600000)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
 
 
 class AccidentReportCreate(AccidentReportBase):
@@ -3619,9 +3682,11 @@ class AccidentReportUpdate(BaseModel):
     ambulance_time_attended: Optional[str] = None
     ambulance_time_left: Optional[str] = None
     comments: Optional[str] = None
-    checked_by: Optional[str] = None
+    action_taken: Optional[str] = Field(default=None, max_length=5000)
+    checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = None
-    signature_data: Optional[str] = None
+    signature_data: Optional[str] = Field(default=None, max_length=600000)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
     status: Optional[str] = None
 
 

@@ -6,6 +6,7 @@ from typing import List, Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Assignment, Client, Site, User
 from app.schemas import ClientResponse, GuardResponse, PortalHoursResponse, RotaDetailResponse, SiteResponse
 from app.services.company_service import get_company_by_user_id
@@ -87,7 +88,7 @@ def _month_bounds(d: date) -> tuple[date, date]:
 
 
 def _resolve_hours_range(period: str, start: Optional[date], end: Optional[date]) -> tuple[date, date, str]:
-    today = date.today()
+    today = _today_in_zone()
     p = (period or "week").lower().strip()
     if p == "month":
         s, e = _month_bounds(today)
@@ -207,7 +208,7 @@ def list_portal_rota(
 ) -> List[RotaDetailResponse]:
     guard_id, client_id = _rota_scope_ids(user, db)
     scoped_site_id, pinned = _resolve_site_scope(db, user, site_id)
-    today = date.today()
+    today = _today_in_zone()
     mode_l = (mode or "current").lower().strip()
     if mode_l == "current":
         start_date, end_date = _week_bounds(today)

@@ -9,6 +9,7 @@ from email.mime.application import MIMEApplication
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formatdate, make_msgid
 from typing import Any, Optional
 from urllib.parse import urlparse
 
@@ -262,6 +263,10 @@ def send_with_config(
     if cc:
         msg["Cc"] = ", ".join(cc)
     msg["Subject"] = subject
+    # Stamp Date and Message-ID here, not leave it to the server, so the copy filed in the
+    # Sent folder is the same message (same id, same time) as the one that was delivered.
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=(mail_from.rsplit("@", 1)[-1] or None) if "@" in mail_from else None)
     if inline_images:
         # HTML plus the images it shows by cid:, kept together so clients draw them in place.
         related = MIMEMultipart("related")
@@ -279,17 +284,25 @@ def send_with_config(
         part.add_header("Content-Disposition", "attachment", filename=filename)
         msg.attach(part)
     server = None
+    delivered = False
     try:
         server = open_smtp(cfg)
         if username and password:
             server.login(username, password)
         server.send_message(msg)
+        delivered = True
     finally:
         if server is not None:
             try:
                 server.quit()
             except Exception:
                 pass
+    if delivered:
+        # SMTP only hands the message over for delivery; mail apps show "Sent" from the
+        # mailbox, so file the copy there (best effort, never fails the send).
+        from app.services.sent_copy_service import save_to_sent
+
+        save_to_sent(cfg, msg.as_bytes())
 
 
 def _safe_smtp_error(

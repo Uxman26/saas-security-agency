@@ -3,6 +3,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Guard
 from app.services.company_service import get_company_by_user_id
 from app.services.rota_service import list_rota_details, rota_summary
@@ -48,7 +49,7 @@ def staff_individual_report(db: Session, user_id: int, guard_id: int, start_date
     if not guard:
         return {}
     details = list_rota_details(db, user_id, start_date, end_date, guard_id=guard_id)
-    today = date.today()
+    today = _today_in_zone()
     scheduled = sum(1 for d in details if d.date >= today or d.attendance_status == "scheduled")
     completed = sum(1 for d in details if d.date < today and d.attendance_status in ("on_time", "late", "last_min_cover", "absent"))
     total_hours = round(sum(d.hours for d in details), 2)

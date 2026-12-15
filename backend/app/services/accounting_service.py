@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
@@ -207,7 +208,7 @@ def post_payment(db: Session, company_id: int, payment: Payment) -> None:
     amt = float(payment.amount or 0)
     if amt <= 0:
         return
-    paid_date = payment.paid_at.date() if getattr(payment.paid_at, "date", None) else date.today()
+    paid_date = payment.paid_at.date() if getattr(payment.paid_at, "date", None) else _today_in_zone()
     _post_entry(
         db,
         company_id,
@@ -240,7 +241,7 @@ def post_expense(db: Session, company_id: int, expense: Expense) -> None:
     ap = _acct(db, company_id, "2110")
     if not exp or not bank:
         return
-    entry_date = expense.expense_date or date.today()
+    entry_date = expense.expense_date or _today_in_zone()
     ex = float(expense.amount_ex_vat or 0)
     vat_amt = float(expense.vat_amount or 0)
     total = float(expense.total_amount or 0)
@@ -279,7 +280,7 @@ def post_invoice_issued(db: Session, company_id: int, invoice: Invoice) -> None:
     _post_entry(
         db,
         company_id,
-        entry_date=invoice.invoice_date or date.today(),
+        entry_date=invoice.invoice_date or _today_in_zone(),
         reference=invoice_no(invoice) if invoice.invoice_number else f"INV-{invoice.id}",
         memo="Invoice issued",
         source_type="invoice",
@@ -309,7 +310,7 @@ def post_credit_note(db: Session, company_id: int, cn: CreditNote) -> None:
     _post_entry(
         db,
         company_id,
-        entry_date=cn.credit_date or date.today(),
+        entry_date=cn.credit_date or _today_in_zone(),
         reference=f"CN-{cn.number or cn.id}",
         memo="Credit note issued",
         source_type="credit_note",
@@ -337,7 +338,7 @@ def post_payroll(db: Session, company_id: int, payroll: Payroll) -> None:
     _post_entry(
         db,
         company_id,
-        entry_date=payroll.period_end or date.today(),
+        entry_date=payroll.period_end or _today_in_zone(),
         reference=f"PR-{payroll.id}",
         memo="Payroll",
         source_type="payroll",
@@ -532,7 +533,7 @@ def general_ledger(
 def ar_aging(db: Session, company_id: int, as_of: Optional[date] = None) -> dict:
     from app.services.invoice_payment_service import batch_invoice_settlements, invoice_balance_due
 
-    as_of = as_of or date.today()
+    as_of = as_of or _today_in_zone()
     invoices = (
         db.query(Invoice)
         .options(joinedload(Invoice.client))
@@ -583,7 +584,7 @@ def ar_aging(db: Session, company_id: int, as_of: Optional[date] = None) -> dict
 
 
 def ap_aging(db: Session, company_id: int, as_of: Optional[date] = None) -> dict:
-    as_of = as_of or date.today()
+    as_of = as_of or _today_in_zone()
     expenses = (
         db.query(Expense)
         .filter(
@@ -709,7 +710,7 @@ def delete_account(db: Session, company_id: int, account_id: int) -> None:
 
 
 def run_fixed_expenses(db: Session) -> dict:
-    today = date.today()
+    today = _today_in_zone()
     created = 0
     rows = db.query(FixedExpense).filter(FixedExpense.status == "active").all()
     for fe in rows:
@@ -762,7 +763,7 @@ def run_recurring_invoices(db: Session) -> dict:
     from app.schemas import InvoiceCreate, InvoiceLineBase
     from app.services import invoice_service
 
-    today = date.today()
+    today = _today_in_zone()
     created = 0
     rows = db.query(RecurringInvoice).filter(RecurringInvoice.status == "active").all()
     for ri in rows:

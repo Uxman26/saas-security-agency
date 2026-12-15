@@ -69,9 +69,11 @@ def get_report(
 def report_pdf(
     report_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_module("accident_reports", "pdf_download")),
+    current_user: User = Depends(require_module("accident_reports", "view")),
 ):
-    # Routed through the service so the same scope check guards the PDF as the record.
+    # "View report" on mobile renders this PDF, so anyone who may open the record may open
+    # its PDF — it contains nothing the record itself does not. Routed through the
+    # service so the same scope check guards the PDF as the record.
     out = accident_service.get_report(db, current_user, report_id)
     company = db.query(Company).filter(Company.id == out.company_id).first()
     row = db.query(AccidentReport).filter(AccidentReport.id == report_id).first()

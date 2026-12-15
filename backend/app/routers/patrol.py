@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.database import get_db
 from app.models import User
 from app.rbac import require_module
@@ -242,7 +243,7 @@ def dashboard_kpis(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_module("patrol", "view")),
 ):
-    end = end_date or date.today()
+    end = end_date or _today_in_zone()
     start = start_date or (end - timedelta(days=7))
     return patrol_service.dashboard_kpis(db, current_user, start, end)
 

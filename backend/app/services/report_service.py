@@ -2,6 +2,7 @@ from typing import Optional
 from sqlalchemy.orm import Session
 from sqlalchemy import func, case, and_, or_
 from datetime import date, timedelta
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import (
     Guard,
     GuardDocument,
@@ -110,7 +111,7 @@ def _shifts_by_day(db: Session, company_id: int, start: date, end: date) -> list
 
 
 def _payroll_by_month(db: Session, company_id: int, months: int = 6) -> list[ChartPoint]:
-    cutoff = date.today().replace(day=1) - timedelta(days=months * 31)
+    cutoff = _today_in_zone().replace(day=1) - timedelta(days=months * 31)
     if db.get_bind().dialect.name == "postgresql":
         month = func.to_char(Payroll.period_end, "YYYY-MM")
     else:
@@ -129,7 +130,7 @@ def _payroll_by_month(db: Session, company_id: int, months: int = 6) -> list[Cha
 
 
 def _attendance_breakdown(db: Session, company_id: int, days: int = 30) -> list[ChartPoint]:
-    since = date.today() - timedelta(days=days)
+    since = _today_in_zone() - timedelta(days=days)
     rows = (
         db.query(Attendance.status, func.count(Attendance.id))
         .join(Assignment, Attendance.assignment_id == Assignment.id)
@@ -159,7 +160,7 @@ def get_dashboard_stats(db: Session, user_id: int, company_id: Optional[int] = N
     if cid is None:
         company = get_company_by_user_id(db, user_id)
         cid = company.id
-    today = date.today()
+    today = _today_in_zone()
     cutoff = today + timedelta(days=30)
     month_start = today.replace(day=1)
     since_30 = today - timedelta(days=30)
@@ -335,7 +336,7 @@ def get_dashboard_stats(db: Session, user_id: int, company_id: Optional[int] = N
 
 def get_dashboard_overview(db: Session, user_id: int) -> DashboardOverview:
     company = get_company_by_user_id(db, user_id)
-    today = date.today()
+    today = _today_in_zone()
     # Pass company_id to avoid a second company lookup
     stats = get_dashboard_stats(db, user_id, company_id=company.id)
     shifts = _shifts_by_day(db, company.id, today - timedelta(days=13), today + timedelta(days=7))
@@ -363,7 +364,7 @@ def get_contract_expiry_alerts(db: Session, user_id: int, days: int = 30):
 
 def get_compliance_alerts(db: Session, user_id: int, days: int = 30) -> list:
     company = get_company_by_user_id(db, user_id)
-    cutoff = date.today() + timedelta(days=days)
+    cutoff = _today_in_zone() + timedelta(days=days)
     rows = (
         db.query(GuardDocument, Guard)
         .join(Guard)

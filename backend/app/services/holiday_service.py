@@ -20,6 +20,7 @@ from typing import Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import AbsenceRecord, Guard, LeaveEmbargo, LeaveSettings, ToilEntry
 from app.services import absence_service, audit_service
 from app.services.company_service import get_company_by_user_id
@@ -88,7 +89,7 @@ def accrued_hours(entitlement: float, start: date, end: date, on: date) -> float
 
 def overview(db: Session, user_id: int, on: Optional[date] = None) -> dict:
     company = get_company_by_user_id(db, user_id)
-    on = on or date.today()
+    on = on or _today_in_zone()
     settings = get_settings_row(db, company.id)
     guards = _active_guards(db, company.id, on)
     if not guards:
@@ -129,7 +130,7 @@ def overview(db: Session, user_id: int, on: Optional[date] = None) -> dict:
     ):
         toil_taken[r.guard_id] += r.hours or 0
 
-    today = date.today()
+    today = _today_in_zone()
     staff = []
     for g in guards:
         start, end = bounds[g.id]
@@ -473,7 +474,7 @@ def add_toil(db: Session, user_id: int, data: dict) -> dict:
     e = ToilEntry(
         company_id=company.id,
         guard_id=guard.id,
-        earned_on=data.get("earned_on") or date.today(),
+        earned_on=data.get("earned_on") or _today_in_zone(),
         hours=hours,
         reason=(data.get("reason") or None),
         created_by_user_id=user_id,

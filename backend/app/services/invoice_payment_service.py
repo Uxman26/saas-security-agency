@@ -73,17 +73,18 @@ def invoice_balance_due(
 OVERDUE_AFTER_SENT_DAYS = 90
 
 
-def _uk_today() -> date:
-    from zoneinfo import ZoneInfo
+def _today() -> date:
+    """"Today" for overdue maths, in the requesting user's timezone."""
+    from app.services import timezone_service
 
-    return datetime.now(ZoneInfo("Europe/London")).date()
+    return timezone_service.today_in_zone()
 
 
 def is_overdue_since_sent(inv: Invoice, today: Optional[date] = None) -> bool:
     sent_at = getattr(inv, "sent_at", None)
     if sent_at is None:
         return False
-    today = today or _uk_today()
+    today = today or _today()
     due = getattr(inv, "due_date", None)
     if due is not None:
         due_day = due.date() if isinstance(due, datetime) else due

@@ -34,6 +34,12 @@ def company_smtp_config(company: Company) -> dict[str, Any]:
         "mail_password": company.smtp_password,
         "mail_from": (company.smtp_from or company.smtp_username or company.email or settings.mail_from or "").strip(),
         "mail_from_name": (company.smtp_from_name or company.name or settings.mail_from_name or "").strip(),
+        # After sending, the same message is filed in the mailbox's Sent folder over IMAP,
+        # because SMTP alone never puts anything there.
+        "save_to_sent": company.smtp_save_to_sent is not False,
+        "imap_server": (company.imap_server or "").strip(),
+        "imap_port": company.imap_port,
+        "imap_sent_folder": (company.imap_sent_folder or "").strip(),
     }
 
 

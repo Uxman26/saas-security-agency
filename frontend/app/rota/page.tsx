@@ -9,6 +9,7 @@ import { InlineTableSkeleton } from '@/components/skeletons';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule, isPortalRole } from '@/lib/permissions';
 import { formatDateUK, formatDateTimeUK, localDateKey } from '@/lib/date-format';
+import { todayInDeviceZone } from '@/lib/timezone';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -340,9 +341,9 @@ function RotaHubPage() {
     }
     const planIds = unmarkedRotas.map((r) => r.id);
     const startDate = [...unmarkedRotas.map((r) => r.start_date)].filter(Boolean).sort()[0] || todayKey();
-    // Match the company clock used for unmarked counts (Europe/London), not the browser's local day.
-    const londonToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date());
-    const endDate = [londonToday, ...unmarkedRotas.map((r) => r.end_date)].filter(Boolean).sort().at(-1) || londonToday;
+    // Same clock the server uses for unmarked counts: this device's own timezone (sent as X-Timezone).
+    const today = todayInDeviceZone();
+    const endDate = [today, ...unmarkedRotas.map((r) => r.end_date)].filter(Boolean).sort().at(-1) || today;
     let cancelled = false;
     setMarkShiftsLoading(true);
     api.assignments

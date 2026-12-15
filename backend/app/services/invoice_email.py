@@ -11,6 +11,7 @@ login that a mail client does not have.
 from __future__ import annotations
 
 import base64
+import re
 from datetime import date, datetime
 from html import escape
 from io import BytesIO
@@ -31,6 +32,8 @@ MUTED = "#64748B"
 LINE = "#E2E8F0"
 PANEL = "#F8FAFC"
 DANGER = "#DC2626"
+# Dark blue, so the sender's own note stands out from the standard text.
+NOTE = "#1E3A8A"
 # Rows listed in the email body; a long rota invoice points to the PDF for the rest.
 MAX_ROWS = 8
 
@@ -132,6 +135,21 @@ def _render_message(company: Company, template_key: str, context: dict) -> str:
         raise HTTPException(status_code=400, detail="This email template is invalid. Check it in Email settings.")
 
 
+def _insert_note(message: str, note: str, invoice_number: str) -> str:
+    """Put the sender's own note, typed in the Send dialog, under the sentence about the invoice.
+
+    Tenants can rewrite the template, so the spot is the first paragraph naming the
+    invoice; without one the note goes after the whole message.
+    """
+    text = escape(note.strip()).replace("\r\n", "\n").replace("\n", "<br>")
+    block = f'<p style="color:{NOTE}">{text}</p>'
+    number = escape(invoice_number)
+    for para in re.finditer(r"<p\b[^>]*>.*?</p>", message, re.IGNORECASE | re.DOTALL):
+        if number and number in para.group(0):
+            return message[: para.end()] + block + message[para.end() :]
+    return message + block
+
+
 def _row(label: str, value: str, *, bold: bool = False, color: str = INK, top: bool = False) -> str:
     weight = "700" if bold else "400"
     border = f"border-top:1px solid {LINE};" if top else ""
@@ -171,9 +189,7 @@ def render(
     ctx = _message_context(inv, company, amount_text)
     message = _render_message(company, "payment_reminder" if reminder else "invoice_sent", ctx)
     if custom_message and custom_message.strip():
-        # The sender's own note, typed in the Send dialog, goes above the standard text.
-        note = escape(custom_message.strip()).replace("\r\n", "\n").replace("\n", "<br>")
-        message = f'<div style="margin:0 0 16px;white-space:normal">{note}</div>{message}'
+        message = _insert_note(message, custom_message, ctx["invoice_number"])
     subject = f"Payment reminder — {invoice_label(inv)}" if reminder else invoice_label(inv)
     company_name = escape((company.name or "").strip())
 

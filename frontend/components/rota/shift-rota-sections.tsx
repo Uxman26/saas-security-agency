@@ -27,10 +27,13 @@ type Props = {
 export function ShiftTypeBadge({
   shiftType,
   compact,
+  short,
   className,
 }: {
   shiftType: ShiftRec['shiftType'];
   compact?: boolean;
+  /** Three letters while the surrounding container is narrow. */
+  short?: boolean;
   className?: string;
 }) {
   const opt = shiftTypeOption(shiftType);
@@ -40,15 +43,29 @@ export function ShiftTypeBadge({
       className={cn(
         'shrink-0 rounded font-bold uppercase leading-none border border-border/60',
         compact ? 'px-1 py-0.5 text-[8px]' : 'px-1.5 py-1 text-[10px] tracking-wide',
+        short && '@max-[130px]:border-0 @max-[130px]:px-0.5',
         className
       )}
       style={{ backgroundColor: opt.bg, color: opt.text }}
       title={`Shift type: ${opt.label}`}
     >
-      {opt.label}
+      {short ? (
+        // In a narrow day column the full word would push the times out.
+        <>
+          <span className="@min-[130px]:hidden" aria-hidden>
+            {opt.label === 'NIGHT' ? 'NGT' : opt.label.slice(0, 3)}
+          </span>
+          <span className="sr-only @min-[130px]:not-sr-only">{opt.label}</span>
+        </>
+      ) : (
+        opt.label
+      )}
     </span>
   );
 }
+
+/** Dropped from view in a narrow day column; the colour and tooltip still say what it is. */
+const ATT_PREFIX = 'Attendance: ';
 
 export function ShiftRotaSections({ shift, attendance, compact, className }: Props) {
   const rawStatus = (attendance?.status || '').trim();
@@ -77,21 +94,21 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
   const labelCls = compact
     ? 'text-[10px] font-semibold leading-tight normal-case'
     : 'text-xs font-semibold uppercase tracking-wide';
-  const bodyCls = compact ? 'text-[12px] leading-tight' : 'text-sm leading-snug';
+  const bodyCls = compact ? 'text-[11px] leading-tight' : 'text-sm leading-snug';
   const timeCls = compact
-    ? 'text-[13px] font-semibold leading-tight tabular-nums'
+    ? 'text-[12px] font-semibold leading-tight tracking-tighter tabular-nums'
     : 'text-sm leading-snug font-medium tabular-nums';
   const noteCls = compact
     ? 'text-[9px] text-muted-foreground italic line-clamp-2 break-all'
     : 'text-xs text-muted-foreground italic break-words';
 
   return (
-    <div className={cn('min-w-0', compact ? 'space-y-0.5' : 'space-y-1', className)}>
-      <div className="flex min-w-0 items-center justify-between gap-1">
+    <div className={cn('min-w-0', compact ? '@container space-y-0.5 tracking-tight [word-spacing:0.12em]' : 'space-y-1', className)}>
+      <div className={cn('flex min-w-0 items-center justify-between', compact ? 'flex-wrap gap-x-0.5' : 'gap-x-1')}>
         <span className={cn(timeCls, 'truncate')}>
           {compact ? `${shift.start}–${shift.end}` : `Time: ${shift.start} – ${shift.end}`}
         </span>
-        <ShiftTypeBadge shiftType={shift.shiftType} compact={compact} />
+        <ShiftTypeBadge shiftType={shift.shiftType} compact={compact} short={compact} />
       </div>
       <div
         className={cn(
@@ -99,7 +116,7 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
           'font-bold text-foreground',
           // In a grid cell the site name breaks onto another line after roughly 20 characters
           // instead of being cut off.
-          compact ? 'whitespace-normal break-words max-w-[20ch]' : 'truncate'
+          compact ? 'line-clamp-2 max-w-[20ch] break-words whitespace-normal @max-[130px]:text-[10px]' : 'truncate'
         )}
         title={site}
       >
@@ -120,7 +137,14 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
                 style={{ color: attStatusBarColor(attStatus || rawStatus) || undefined }}
                 title={attLine}
               >
-                {attLine}
+                {compact && attLine.startsWith(ATT_PREFIX) ? (
+                  <>
+                    <span className="sr-only @min-[130px]:not-sr-only">{ATT_PREFIX}</span>
+                    {attLine.slice(ATT_PREFIX.length)}
+                  </>
+                ) : (
+                  attLine
+                )}
               </div>
               {hasAgreedHours(attStatus) ? (
                 <div className={cn(bodyCls, 'text-muted-foreground')}>

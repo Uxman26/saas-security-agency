@@ -481,11 +481,12 @@ select:-webkit-autofill {
    <col> widths and the table's min-width, so changing them here rescales the whole
    grid and the horizontal scroll extent together. */
 .rota-grid-table {
-  --rota-emp-w: 210px;
-  --rota-day-w: 168px;
+  --rota-emp-w: 184px;
+  /* The least a day may shrink to; days share whatever width is left over. */
+  --rota-day-w: 98px;
   --rota-hours-w: 66px;
-  --rota-pay-w: 72px;
-  --rota-charge-w: 72px;
+  --rota-pay-w: 62px;
+  --rota-charge-w: 68px;
   --rota-publish-w: 96px;
 }
 

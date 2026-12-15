@@ -78,12 +78,12 @@ const EMP_MENU_H = 348;
    on `.rota-grid-table` in globals.css, which narrows them below `sm` so a phone can
    reach every column in fewer swipes. These constants stay the desktop values and are
    only used for scroll maths, which is a no-op on mobile where nothing is frozen. */
-const ROTA_PAY_COL_W = 72;
-const ROTA_CHARGE_COL_W = 72;
+const ROTA_PAY_COL_W = 62;
+const ROTA_CHARGE_COL_W = 68;
 const ROTA_HOURS_COL_W = 66;
 const ROTA_PUBLISH_COL_W = 96;
-const ROTA_EMP_COL_W = 210;
-const ROTA_DAY_COL_W = 160;
+const ROTA_EMP_COL_W = 184;
+const ROTA_DAY_COL_W = 98;
 /** Column widths as CSS vars so the media query in globals.css can override them. */
 const COL_VAR = {
   emp: 'var(--rota-emp-w)',
@@ -2996,8 +2996,9 @@ export function RotaCalendarClient() {
           >
             <colgroup>
               <col style={{ width: COL_VAR.emp, minWidth: COL_VAR.emp }} />
+              {/* No width: the table's min-width keeps days readable and they share the rest. */}
               {tableDays.map((dk) => (
-                <col key={dk} style={{ width: COL_VAR.day, minWidth: COL_VAR.day }} />
+                <col key={dk} />
               ))}
               <col style={{ width: COL_VAR.hours, minWidth: COL_VAR.hours }} />
               {showPayable ? <col style={{ width: COL_VAR.pay, minWidth: COL_VAR.pay }} /> : null}
@@ -3026,10 +3027,10 @@ export function RotaCalendarClient() {
                       />
                     ) : null}
                     <Input
-                      placeholder="Search staff by name…"
+                      placeholder={`Search ${state.employees.length} staff…`}
                       value={empFilter}
                       onChange={(e) => setEmpFilter(e.target.value)}
-                      className="h-8 text-xs flex-1 min-w-0 text-left"
+                      className="h-8 min-w-0 flex-1 px-2 text-left text-xs font-normal md:text-xs"
                       aria-label="Search shifts by staff name"
                     />
                     {/* Kept to one line so the header row stays slim; the how-to lives in the tooltip. */}
@@ -3067,7 +3068,7 @@ export function RotaCalendarClient() {
                     }
                   >
                     <div className="flex flex-col items-center gap-0.5 leading-tight">
-                      <span className="block whitespace-nowrap">{dayParts.weekday}</span>
+                      <span className="block whitespace-nowrap">{dayParts.weekday.slice(0, 3)}</span>
                       <span className="block whitespace-nowrap text-[11px] font-bold tabular-nums tracking-tight">
                         {dayParts.date}
                       </span>
@@ -3089,7 +3090,7 @@ export function RotaCalendarClient() {
                   );
                 })}
                 <th
-                  className="rota-sticky-hours sticky top-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-top shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
+                  className="rota-sticky-hours sticky top-0 z-[60] p-1 text-center text-[11px] border-l border-b align-middle shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
                   style={{ right: `calc(${COL_VAR.publish}${showPayable ? ` + ${COL_VAR.pay} + ${COL_VAR.charge}` : ''})`, ...ROTA_STICKY_HOURS_BG }}
                 >
                   <div className="font-semibold leading-tight">Total hours</div>
@@ -3103,18 +3104,18 @@ export function RotaCalendarClient() {
                         ? 'Showing full shift hours (breaks not deducted). Click to deduct breaks.'
                         : 'Showing hours with breaks deducted. Click to show hours without break.'
                     }
-                    className={`mt-1 w-full rounded border px-1 py-0.5 text-[9px] font-medium leading-tight transition-colors ${
+                    className={`mt-0.5 w-full rounded border px-0 py-0.5 text-[9px] font-medium tracking-tight whitespace-nowrap leading-tight transition-colors ${
                       showHoursWithoutBreak
                         ? 'border-orange-500 bg-orange-500 text-white'
                         : 'border-border bg-background text-muted-foreground hover:bg-muted'
                     }`}
                   >
-                    {showHoursWithoutBreak ? 'Without break' : 'Breaks deducted'}
+                    {showHoursWithoutBreak ? 'Incl. breaks' : 'Excl. breaks'}
                   </button>
                 </th>
                 {showPayable ? (
                   <th
-                    className="rota-sticky-pay sticky top-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-top shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
+                    className="rota-sticky-pay sticky top-0 z-[60] p-1 text-center text-[11px] border-l border-b align-middle shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
                     style={{ right: `calc(${COL_VAR.publish} + ${COL_VAR.charge})`, ...ROTA_STICKY_PAY_BG }}
                   >
                     <div className="font-semibold leading-tight">Payable</div>
@@ -3122,10 +3123,10 @@ export function RotaCalendarClient() {
                 ) : null}
                 {showPayable ? (
                   <th
-                    className="rota-sticky-pay sticky top-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-top shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
+                    className="rota-sticky-pay sticky top-0 z-[60] p-1 text-center text-[11px] border-l border-b align-middle shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
                     style={{ right: `${COL_VAR.publish}`, ...ROTA_STICKY_PAY_BG }}
                   >
-                    <div className="font-semibold leading-tight">Chargeable</div>
+                    <div className="leading-tight font-semibold tracking-tight">Chargeable</div>
                   </th>
                 ) : null}
                 <th
@@ -3152,7 +3153,7 @@ export function RotaCalendarClient() {
                 >
                   <td
                     className={cn(
-                      'rota-sticky-emp sticky left-0 z-50 p-2 align-top border-r border-b shadow-[2px_0_8px_-2px_rgba(0,0,0,0.18)] isolate',
+                      'rota-sticky-emp sticky left-0 z-50 px-1.5 py-1 align-middle border-r border-b shadow-[2px_0_8px_-2px_rgba(0,0,0,0.18)] isolate',
                       emp.rotaPending && 'border-amber-500',
                       // Published marker lives on the sticky name cell so it stays
                       // visible however far the grid is scrolled sideways.
@@ -3172,13 +3173,13 @@ export function RotaCalendarClient() {
                       } as CSSProperties
                     }
                   >
-                    <div className="flex gap-1.5 items-start min-w-0">
+                    <div className="flex gap-1 items-center min-w-0">
                       <button
                         type="button"
                         draggable
                         onDragStart={(e) => onRowReorderDragStart(e, emp.id)}
                         onDragEnd={onDragEnd}
-                        className="mt-2 shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted cursor-grab active:cursor-grabbing"
+                        className="shrink-0 rounded py-0.5 text-muted-foreground hover:text-foreground hover:bg-muted cursor-grab active:cursor-grabbing"
                         aria-label={`Drag to reorder ${emp.name}`}
                         title="Drag to reorder"
                       >
@@ -3187,7 +3188,7 @@ export function RotaCalendarClient() {
                       {employeeSelectMode ? (
                         <input
                           type="checkbox"
-                          className="mt-2.5 size-4 shrink-0 rounded border-input"
+                          className="size-4 shrink-0 rounded border-input"
                           checked={selectedEmpIds.has(emp.id)}
                           onChange={(e) => toggleEmpSelected(emp.id, e.target.checked)}
                           aria-label={`Select ${emp.name}`}
@@ -3197,16 +3198,16 @@ export function RotaCalendarClient() {
                         <button
                           type="button"
                           className={cn(
-                            'flex gap-1.5 text-left w-full min-w-0 rounded-md hover:bg-muted/60 p-1 -m-1',
+                            'flex items-center gap-1.5 text-left w-full min-w-0 rounded-md hover:bg-muted/60 py-1',
                             emp.rotaPending && 'border border-amber-500 bg-amber-50 dark:bg-amber-950'
                           )}
                           onClick={(e) => toggleEmpMenu(e, emp.id)}
                         >
-                          <EmployeeAvatar emp={emp} className="size-9 text-[11px] shrink-0" />
+                          <EmployeeAvatar emp={emp} className="size-8 text-[11px] shrink-0" />
                           <span className="min-w-0 flex-1">
                             {/* Block (not flex) so a long name wraps across lines and the
                                 warning icon flows inline after it rather than squashing it. */}
-                            <span className="text-[13px] font-bold block break-words whitespace-normal leading-snug">
+                            <span className="text-[12px] font-bold block break-words whitespace-normal leading-tight">
                               {emp.name}
                               {empHasConflict(emp.id) || emp.rotaPending ? (
                                 <AlertTriangle
@@ -3220,7 +3221,7 @@ export function RotaCalendarClient() {
                               <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Pending</span>
                             ) : null}
                           </span>
-                          <MoreHorizontal className="size-3.5 shrink-0 text-muted-foreground mt-0.5" />
+                          <MoreHorizontal className="size-3.5 shrink-0 text-muted-foreground" />
                         </button>
                       </div>
                     </div>
@@ -3245,7 +3246,7 @@ export function RotaCalendarClient() {
                       <td
                         key={dk}
                         className={cn(
-                          'relative z-0 align-top p-1 border-l border-b border-border overflow-hidden transition-colors',
+                          'relative z-0 h-px align-middle p-1 border-l border-b border-border overflow-hidden transition-colors',
                           mark === 'adding' && 'bg-emerald-50 dark:bg-emerald-950/40 ring-1 ring-inset ring-emerald-400/50',
                           mark === 'removing' && 'bg-red-50 dark:bg-red-950/40 opacity-55',
                           // The grid's centre is white: shift cards, their colour bars and
@@ -3270,7 +3271,7 @@ export function RotaCalendarClient() {
                         }
                         onDrop={mark ? undefined : (e) => onDropDay(e, dk, emp.id)}
                       >
-                        <div className="flex flex-col gap-1 min-h-[72px] min-w-0">
+                        <div className="flex h-full min-h-10 min-w-0 flex-col gap-0.5">
                           {shiftsInTimeOrder(list).map(({ shift: sh, idx }) => {
                             const att = state.attendance[attKey(emp.id, dk, idx)];
                             const attStatus = att ? normalizeAttStatus(att.status) : null;
@@ -3304,7 +3305,7 @@ export function RotaCalendarClient() {
                                 onDragStart={mark || !canEditRota ? undefined : (e) => onShiftDragStart(e, emp.id, dk, idx)}
                                 onDragEnd={mark || !canEditRota ? undefined : onDragEnd}
                                 className={cn(
-                                  'w-full max-w-full min-w-0 overflow-hidden rounded border border-border bg-card px-1 py-1 text-left text-[10px] leading-tight shadow-sm relative',
+                                  'w-full max-w-full min-w-0 overflow-hidden rounded border border-border bg-card p-1 pt-0.5 text-left text-[10px] leading-tight shadow-sm relative',
                                   mark ? 'pointer-events-none' : 'hover:bg-muted',
                                   !mark && canEditRota && 'cursor-grab active:cursor-grabbing',
                                   !mark && !canEditRota && 'cursor-default',
@@ -3336,7 +3337,7 @@ export function RotaCalendarClient() {
                                     Otherwise the site colour stands, falling back to the
                                     period hue when the shift has none. */}
                                 <div
-                                  className="h-1 rounded-full mb-1"
+                                  className="mb-0.5 h-1 rounded-full"
                                   style={{
                                     backgroundColor:
                                       conflicts.length > 0
@@ -3371,30 +3372,34 @@ export function RotaCalendarClient() {
                           ) : mark === 'adding' ? (
                             <span className="text-[9px] text-center text-emerald-700 dark:text-emerald-300 py-2">New day</span>
                           ) : canCreateShift ? (
-                          <Button
+                          // An empty day is one big target; under a shift it is a slim strip
+                          // (taller for fingers) so it does not stretch the row.
+                          <button
                             type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 w-full shrink-0 font-normal text-muted-foreground/80 hover:text-foreground"
+                            className={cn(
+                              'flex w-full items-center justify-center rounded text-muted-foreground/80 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                              list.length ? 'h-3 shrink-0 pointer-coarse:h-7' : 'min-h-10 flex-1'
+                            )}
                             onClick={() => openAddShift(dk, emp.id)}
-                            aria-label="Add shift"
+                            aria-label={`Add shift for ${emp.name} on ${fmtShortDate(dk)}`}
+                            title="Add shift"
                           >
                             <Plus className="size-3 stroke-[1.5]" />
-                          </Button>
+                          </button>
                           ) : null}
                         </div>
                       </td>
                     );
                   })}
                   <td
-                    className="rota-sticky-hours sticky z-50 text-center align-top p-1.5 border-l border-b text-[11px] tabular-nums font-medium shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
+                    className="rota-sticky-hours sticky z-50 text-center align-middle p-1 leading-tight border-l border-b text-[11px] tabular-nums font-medium shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
                     style={{ right: `calc(${COL_VAR.publish}${showPayable ? ` + ${COL_VAR.pay} + ${COL_VAR.charge}` : ''})`, ...ROTA_STICKY_HOURS_BG }}
                   >
                     {formatHoursDecimal(empTotalHours(emp.id))}
                     <div>
                       <button
                         type="button"
-                        className="mt-1 max-w-full rounded border border-border bg-background px-1 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted"
+                        className="mt-0.5 rounded px-0.5 py-0.5 text-[10px] leading-none font-medium tracking-tight text-primary hover:underline"
                         onClick={() => setBreakdown({ empId: emp.id, focus: null })}
                         title="See how this was calculated"
                       >
@@ -3404,7 +3409,7 @@ export function RotaCalendarClient() {
                   </td>
                   {showPayable ? (
                     <td
-                      className="rota-sticky-pay sticky z-50 text-center align-top p-1.5 border-l border-b text-[11px] tabular-nums font-medium whitespace-nowrap shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
+                      className="rota-sticky-pay sticky z-50 text-center align-middle p-1 border-l border-b text-[11px] tabular-nums font-medium whitespace-nowrap shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
                       style={{ right: `calc(${COL_VAR.publish} + ${COL_VAR.charge})`, ...ROTA_STICKY_PAY_BG }}
                     >
                       {formatMoney(empTotalPayable(emp.id))}
@@ -3425,7 +3430,7 @@ export function RotaCalendarClient() {
                   ) : null}
                   {showPayable ? (
                     <td
-                      className="rota-sticky-pay sticky z-50 text-center align-top p-1.5 border-l border-b text-[11px] tabular-nums font-medium whitespace-nowrap shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
+                      className="rota-sticky-pay sticky z-50 text-center align-middle p-1 border-l border-b text-[11px] tabular-nums font-medium whitespace-nowrap shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
                       style={{ right: `${COL_VAR.publish}`, ...ROTA_STICKY_PAY_BG }}
                     >
                       {formatMoney(empTotalChargeable(emp.id))}
@@ -3466,9 +3471,9 @@ export function RotaCalendarClient() {
               ) : null}
             </tbody>
             <tfoot>
-              <tr className="font-extrabold text-xs">
+              <tr className="text-xs leading-tight font-extrabold">
                 <td
-                  className="rota-sticky-emp rota-corner-total sticky left-0 bottom-0 z-[55] p-2 border-r border-t text-center shadow-[2px_0_8px_-2px_rgba(0,0,0,0.18),0_-2px_4px_-2px_rgba(0,0,0,0.12)] overflow-hidden isolate"
+                  className="rota-sticky-emp rota-corner-total sticky left-0 bottom-0 z-[55] px-2 py-1.5 border-r border-t text-center shadow-[2px_0_8px_-2px_rgba(0,0,0,0.18),0_-2px_4px_-2px_rgba(0,0,0,0.12)] overflow-hidden isolate"
                   style={{ ...ROTA_STICKY_EMP_BG }}
                 >
                   Daily total
@@ -3479,7 +3484,7 @@ export function RotaCalendarClient() {
                   <td
                     key={dk}
                     className={cn(
-                      'sticky bottom-0 z-30 text-center p-2 border-l border-t tabular-nums shadow-[0_-2px_4px_-2px_rgba(0,0,0,0.1)]',
+                      'sticky bottom-0 z-30 text-center px-1 py-1.5 border-l border-t tabular-nums shadow-[0_-2px_4px_-2px_rgba(0,0,0,0.1)]',
                       mark === 'adding' && 'bg-emerald-100 dark:bg-emerald-950',
                       mark === 'removing' && 'bg-red-100 opacity-60 dark:bg-red-950',
                       !mark && 'rota-day-total'

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
@@ -16,6 +17,8 @@ import { storageGet, storageSet } from '@/lib/safe-storage';
 import { cn } from '@/lib/utils';
 
 const RAIL_KEY = 'controlops-sidebar-rail';
+/** The rota planner needs the width, so it starts as icons and remembers its own choice. */
+const ROTA_RAIL_KEY = 'controlops-sidebar-rail-rota';
 const railListeners = new Set<() => void>();
 const subscribeRail = (cb: () => void) => {
   railListeners.add(cb);
@@ -25,11 +28,17 @@ const subscribeRail = (cb: () => void) => {
 };
 
 function useRail() {
-  const rail = useSyncExternalStore(subscribeRail, () => storageGet(RAIL_KEY) === '1', () => false);
+  const onRota = usePathname() === '/rota/calendar';
+  const key = onRota ? ROTA_RAIL_KEY : RAIL_KEY;
+  const rail = useSyncExternalStore(
+    subscribeRail,
+    () => (storageGet(key) ?? (onRota ? '1' : '0')) === '1',
+    () => onRota
+  );
   const toggle = useCallback(() => {
-    storageSet(RAIL_KEY, rail ? '0' : '1');
+    storageSet(key, rail ? '0' : '1');
     railListeners.forEach((l) => l());
-  }, [rail]);
+  }, [key, rail]);
   return { rail, toggle };
 }
 

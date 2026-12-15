@@ -94,7 +94,8 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const response = await apiFetch(`${API_URL}${endpoint}`, {
     ...options,
     headers: {
-      'Content-Type': 'application/json',
+      // The browser sets its own multipart header for a form with files.
+      ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       // Tags the caller in the shift history audit trail; the mobile app sends 'mobile'.
       'X-Client-App': 'web',
       ...(token && { Authorization: `Bearer ${token}` }),
@@ -1585,11 +1586,30 @@ export const api = {
       request<Invoice>(`/invoices/${id}/status?status=${encodeURIComponent(status)}${notify ? '' : '&notify=false'}`, {
         method: 'PATCH',
       }),
-    /** Emails the invoice PDF to `to` and marks a draft as sent. */
-    send: (id: number, to: string, cc: string[] = [], message?: string): Promise<{ message: string; recipient: string }> =>
-      request<{ message: string; recipient: string }>(`/invoices/${id}/send`, {
+    /** Emails the invoice PDF (plus any extra files) to `to` and marks a draft as sent. */
+    send: (
+      id: number,
+      to: string,
+      cc: string[] = [],
+      message?: string,
+      files: File[] = []
+    ): Promise<{ message: string; recipient: string }> => {
+      const data = JSON.stringify({ to: to || null, cc, message: message?.trim() || null });
+      if (!files.length) return request(`/invoices/${id}/send`, { method: 'POST', body: data });
+      const form = new FormData();
+      form.append('data', data);
+      files.forEach((f) => form.append('files', f));
+      return request(`/invoices/${id}/send-with-files`, { method: 'POST', body: form });
+    },
+    /** The invoice email as it would be sent; sends nothing. */
+    emailPreview: (
+      id: number,
+      message: string,
+      attachmentNames: string[]
+    ): Promise<{ subject: string; body: string }> =>
+      request(`/invoices/${id}/email-preview`, {
         method: 'POST',
-        body: JSON.stringify({ to: to || null, cc, message: message?.trim() || null }),
+        body: JSON.stringify({ message: message.trim() || null, attachment_names: attachmentNames }),
       }),
     receiptPdf: (id: number): Promise<Blob> => requestBlob(`/invoices/${id}/receipt/pdf`),
     sendReceipt: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>

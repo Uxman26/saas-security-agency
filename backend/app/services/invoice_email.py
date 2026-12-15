@@ -168,6 +168,7 @@ def render(
     logo_src: Optional[str] = None,
     today: Optional[date] = None,
     custom_message: Optional[str] = None,
+    extra_names: Optional[list[str]] = None,
 ) -> dict:
     """Build the email. kind is "invoice" or "reminder".
 
@@ -256,6 +257,8 @@ def render(
     address = escape(company_full_address(company)).replace("\n", "<br>")
     contact = " · ".join(escape(x) for x in [(company.email or "").strip(), (company.phone or "").strip()] if x)
 
+    attached = ", ".join(escape(n) for n in [invoice_filename(inv), *(extra_names or [])])
+
     html = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(subject)}</title></head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:{INK}">
@@ -281,7 +284,7 @@ def render(
   </table>
 </td></tr>
 {payee_html}
-<tr><td align="center" style="padding:0 32px 26px;font-size:13px;color:{MUTED}">Attached: <strong style="color:{INK}">{escape(invoice_filename(inv))}</strong></td></tr>
+<tr><td align="center" style="padding:0 32px 26px;font-size:13px;color:{MUTED}">Attached: <strong style="color:{INK}">{attached}</strong></td></tr>
 <tr><td align="center" style="padding:18px 32px;background:{PANEL};border-top:1px solid {LINE};font-size:12px;line-height:1.6;color:{MUTED}">
   <strong style="color:{INK}">{company_name}</strong><br>{address}{'<br>' + contact if contact else ''}
 </td></tr>
@@ -299,6 +302,7 @@ def build(
     balance: Optional[float] = None,
     preview: bool = False,
     custom_message: Optional[str] = None,
+    extra_names: Optional[list[str]] = None,
 ) -> dict:
     """The email ready to send (or to preview): subject, html, inline logo and the PDF.
 
@@ -312,7 +316,7 @@ def build(
         src = f"data:image/png;base64,{base64.b64encode(logo).decode()}" if logo else None
     else:
         src = f"cid:{LOGO_CID}" if logo else None
-    out = render(db, inv, kind=kind, balance=balance, logo_src=src, custom_message=custom_message)
+    out = render(db, inv, kind=kind, balance=balance, logo_src=src, custom_message=custom_message, extra_names=extra_names)
     out["inline_images"] = [(LOGO_CID, logo)] if logo and not preview else []
     if not preview:
         admin = db.query(User).filter(User.id == company.admin_id).first() if company else None

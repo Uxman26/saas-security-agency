@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from app.services.invoice_pdf import company_full_address
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi import status as http_status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
 from datetime import date
 from app.database import get_db
@@ -22,6 +23,7 @@ from app.schemas import (
     PaymentResponse,
     CreditNoteResponse,
     SendPaymentDocumentRequest,
+    InvoiceEmailPreviewRequest,
 )
 from app.rbac import require_module, require_internal_module, user_has_permission_db
 from app.services import invoice_service, payment_documents
@@ -807,6 +809,42 @@ def send_invoice(
     )
     cc_note = f" (cc {len(cc)})" if cc else ""
     return {"message": f"Invoice sent to {recipient}{cc_note}", "recipient": recipient}
+
+
+@router.post("/{invoice_id}/send-with-files")
+def send_invoice_with_files(
+    invoice_id: int,
+    data: str = Form(...),
+    files: List[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "send")),
+):
+    """As /send, with extra files attached. data is the /send body as a JSON string."""
+    try:
+        body = SendPaymentDocumentRequest.model_validate_json(data)
+    except ValidationError as e:
+        raise RequestValidationError(e.errors(include_context=False))
+    extras = payment_documents.read_extra_attachments(files)
+    cc = [str(a) for a in body.cc]
+    recipient = payment_documents.send_invoice_email(
+        db, invoice_id, current_user.id, body.to, cc, message=body.message, extra_attachments=extras
+    )
+    cc_note = f" (cc {len(cc)})" if cc else ""
+    files_note = f" with {len(extras)} extra file{'s' if len(extras) != 1 else ''}"
+    return {"message": f"Invoice sent to {recipient}{cc_note}{files_note}", "recipient": recipient}
+
+
+@router.post("/{invoice_id}/email-preview")
+def preview_invoice_email(
+    invoice_id: int,
+    data: InvoiceEmailPreviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "send")),
+):
+    """The invoice email as it would be sent, for the Send dialog. Sends nothing."""
+    return payment_documents.preview_invoice_email(
+        db, invoice_id, current_user.id, data.message, data.attachment_names
+    )
 
 
 @router.post("/{invoice_id}/send-receipt")

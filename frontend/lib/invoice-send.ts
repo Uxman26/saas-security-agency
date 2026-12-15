@@ -22,8 +22,10 @@ export function invoiceSendRequest(inv: Invoice, onDone: () => void): SendDocume
     // CC addresses saved on the client / site, filled in ready to send.
     cc: inv.default_cc ?? [],
     allowMessage: true,
-    send: async (to, cc, message) => {
-      const res = await api.invoices.send(inv.id, to, cc, message);
+    allowFiles: true,
+    emailPreview: (message, names) => api.invoices.emailPreview(inv.id, message, names),
+    send: async (to, cc, message, files) => {
+      const res = await api.invoices.send(inv.id, to, cc, message, files);
       onDone();
       return res;
     },

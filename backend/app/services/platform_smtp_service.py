@@ -1,11 +1,13 @@
 import errno
 import json
 import logging
+import mimetypes
 import os
 import smtplib
 import socket
 import ssl
-from email.mime.application import MIMEApplication
+from email import encoders
+from email.mime.base import MIMEBase
 from email.mime.image import MIMEImage
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -23,6 +25,9 @@ logger = logging.getLogger(__name__)
 _DATA_DIR = os.environ.get("APP_DATA_DIR") or os.path.join(os.getcwd(), "data")
 _SMTP_FILE = os.path.join(_DATA_DIR, "platform_smtp.json")
 _SMTP_TIMEOUT = 15
+# Python counts this over the whole upload, so a message with large files needs longer.
+# Kept under the 60 s the web proxies wait, so a slow send reports its own error.
+_SMTP_SEND_TIMEOUT = 50
 
 
 def _read_raw() -> dict:
@@ -235,6 +240,45 @@ def open_smtp(cfg: dict[str, Any]) -> smtplib.SMTP:
     raise last_exc
 
 
+# Office types Python does not know on a slim server image.
+_OFFICE_TYPES = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+}
+
+
+def _attachment_part(filename: str, content: bytes) -> MIMEBase:
+    """An attachment labelled with its real type, so mail clients open it correctly."""
+    if content.startswith(b"%PDF"):
+        ctype = "application/pdf"
+    else:
+        guessed, encoding = mimetypes.guess_type(filename)
+        ctype = guessed if guessed and not encoding else None
+        ctype = ctype or _OFFICE_TYPES.get(filename.rsplit(".", 1)[-1].lower(), "application/octet-stream")
+        if ctype.startswith(("message/", "multipart/")):
+            ctype = "application/octet-stream"
+    part = MIMEBase(*ctype.split("/", 1))
+    part.set_payload(content)
+    encoders.encode_base64(part)
+    part.add_header("Content-Disposition", "attachment", filename=filename)
+    return part
+
+
+def _check_message_size(server: smtplib.SMTP, size: int) -> None:
+    """Say plainly when the mail server's advertised limit is below this message."""
+    advertised = str((getattr(server, "esmtp_features", None) or {}).get("size") or "").strip()
+    limit = int(advertised) if advertised.isdigit() else 0
+    if limit and size > limit:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"This email is {size / 1048576:.1f} MB once encoded, but your mail server accepts "
+                f"up to {limit / 1048576:.1f} MB. Remove or shrink an attachment."
+            ),
+        )
+
+
 def send_with_config(
     cfg: dict[str, Any],
     to_email: str,
@@ -275,14 +319,16 @@ def send_with_config(
     else:
         msg.attach(MIMEText(body, "html"))
     for filename, content in attachments or []:
-        part = MIMEApplication(content, _subtype="pdf")
-        part.add_header("Content-Disposition", "attachment", filename=filename)
-        msg.attach(part)
+        msg.attach(_attachment_part(filename, content))
     server = None
     try:
         server = open_smtp(cfg)
         if username and password:
             server.login(username, password)
+        if attachments:
+            _check_message_size(server, len(msg.as_bytes()))
+            if getattr(server, "sock", None) is not None:
+                server.sock.settimeout(_SMTP_SEND_TIMEOUT)
         server.send_message(msg)
     finally:
         if server is not None:

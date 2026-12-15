@@ -2579,7 +2579,7 @@ class SendPaymentDocumentRequest(BaseModel):
     to: Optional[EmailStr] = None
     # Extra addresses copied in (invoice and receipt emails).
     cc: list[EmailStr] = Field(default_factory=list, max_length=10)
-    # Optional note typed when sending; shown above the standard invoice email text.
+    # Optional note typed when sending; shown in the invoice email under the invoice sentence.
     message: Optional[str] = Field(default=None, max_length=2000)
 
     @field_validator("to", mode="before")
@@ -2601,6 +2601,13 @@ class SendPaymentDocumentRequest(BaseModel):
                 seen.add(a.lower())
                 out.append(a)
         return out
+
+
+class InvoiceEmailPreviewRequest(BaseModel):
+    """What the Send dialog holds so far, to show the email before it goes."""
+
+    message: Optional[str] = Field(default=None, max_length=2000)
+    attachment_names: list[str] = Field(default_factory=list, max_length=10)
 
 
 class ExpenseResponse(BaseModel):

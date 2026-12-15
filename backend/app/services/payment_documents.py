@@ -490,6 +490,61 @@ def send_invoice_receipt(
     return recipient
 
 
+# Most mail providers refuse a message over 25 MB, and encoding adds about a third, so
+# this is the most that still arrives alongside the invoice PDF. The Send dialog shows
+# the same limits (send-document-dialog.tsx).
+MAX_EXTRA_FILES = 10
+MAX_EXTRA_BYTES = 17 * 1024 * 1024
+# Types Gmail and Outlook reject outright, which would lose the whole invoice email.
+BLOCKED_EXTENSIONS = frozenset(
+    "ade adp apk appx bat cab chm cmd com cpl dll dmg exe hta ins iso isp jar js jse lib lnk "
+    "mde msc msi msp mst nsh pif ps1 scr sct shb sys vb vbe vbs vxd wsc wsf wsh".split()
+)
+
+
+def clean_attachment_name(name: Optional[str]) -> str:
+    base = (name or "").replace("\\", "/").rsplit("/", 1)[-1]
+    base = "".join(ch for ch in base if ch.isprintable()).strip()
+    if len(base) > 150:
+        stem, dot, ext = base.rpartition(".")
+        base = f"{stem[:130]}.{ext[:15]}" if dot else base[:150]
+    return base or "attachment"
+
+
+def read_extra_attachments(uploads: list) -> list[tuple[str, bytes]]:
+    """The files added in the Send dialog, checked and ready to attach."""
+    if len(uploads) > MAX_EXTRA_FILES:
+        raise HTTPException(status_code=400, detail=f"Attach up to {MAX_EXTRA_FILES} files.")
+    out: list[tuple[str, bytes]] = []
+    total = 0
+    for up in uploads:
+        name = clean_attachment_name(up.filename)
+        if "." in name and name.rsplit(".", 1)[-1].lower() in BLOCKED_EXTENSIONS:
+            raise HTTPException(status_code=400, detail=f"{name} cannot be emailed: mail providers block this file type.")
+        content = up.file.read(MAX_EXTRA_BYTES - total + 1)
+        total += len(content)
+        if total > MAX_EXTRA_BYTES:
+            raise HTTPException(
+                status_code=413, detail=f"Attachments can be up to {MAX_EXTRA_BYTES // 1048576} MB in total."
+            )
+        if not content:
+            raise HTTPException(status_code=400, detail=f"{name} is empty.")
+        out.append((name, content))
+    return out
+
+
+def preview_invoice_email(
+    db: Session, invoice_id: int, user_id: int, message: Optional[str], attachment_names: list[str]
+) -> dict:
+    """The invoice email exactly as it would go out, built but not sent."""
+    from app.services import invoice_email, invoice_service
+
+    inv = invoice_service.get_invoice(db, invoice_id, user_id)
+    names = [clean_attachment_name(n) for n in attachment_names]
+    msg = invoice_email.build(db, inv, kind="invoice", preview=True, custom_message=message, extra_names=names)
+    return {"subject": msg["subject"], "body": msg["html"]}
+
+
 def send_invoice_email(
     db: Session,
     invoice_id: int,
@@ -497,6 +552,7 @@ def send_invoice_email(
     to: Optional[str],
     cc: Optional[list[str]] = None,
     message: Optional[str] = None,
+    extra_attachments: Optional[list[tuple[str, bytes]]] = None,
 ) -> str:
     """Email the invoice as a PDF to the address the user confirmed, then mark it sent.
 
@@ -513,15 +569,19 @@ def send_invoice_email(
     from app.services import invoice_email
 
     custom_message = (message or "").strip() or None
-    msg = invoice_email.build(db, inv, kind="invoice", custom_message=custom_message)
+    extras = extra_attachments or []
+    extra_names = [name for name, _ in extras]
+    msg = invoice_email.build(db, inv, kind="invoice", custom_message=custom_message, extra_names=extra_names)
     email_config_service.send_tenant_email(
         db, user_id, recipient, msg["subject"], msg["html"], "invoice_sent",
-        msg["attachments"], msg["inline_images"], cc,
+        msg["attachments"] + extras, msg["inline_images"], cc,
         trigger="invoice_manual",
     )
     audit = {"recipient": recipient, "cc": cc or []}
     if custom_message:
         audit["message"] = custom_message
+    if extra_names:
+        audit["attachments"] = extra_names
     invoice_service.log_invoice_audit(db, inv.company_id, user_id, inv.id, "invoice_emailed", audit)
     db.commit()
     if inv.status == "draft":

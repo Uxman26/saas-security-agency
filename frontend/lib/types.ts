@@ -1020,6 +1020,7 @@ export interface Site {
 
 export interface Assignment {
   id: number;
+  rota_plan_id?: number | null;
   guard_id: number;
   site_id: number;
   date: string;

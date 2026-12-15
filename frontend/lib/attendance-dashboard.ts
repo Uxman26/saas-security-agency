@@ -1,6 +1,6 @@
 import type { Assignment, Attendance, Guard, Site } from '@/lib/types';
 import { parseApiInstant } from '@/lib/date-format';
-import { normalizeAttStatus } from '@/lib/rota-shifts-utils';
+import { isAttendanceMarked, normalizeAttStatus } from '@/lib/rota-shifts-utils';
 
 export type AttStatusFilter =
   | ''
@@ -422,6 +422,7 @@ export type LiveState =
 
 export type LiveRow = {
   assignment_id: number;
+  rota_plan_id?: number | null;
   guard_id: number;
   guard_name: string;
   site_id: number;
@@ -431,6 +432,8 @@ export type LiveRow = {
   shift_end?: string | null;
   state: LiveState;
   late: boolean;
+  /** Attendance has already been recorded, by a clock in or on the rota. */
+  marked: boolean;
   started: boolean;
   /** When the state last changed: a real clock time, or the shift start if nobody clocked in. */
   eventAt: number;
@@ -490,6 +493,7 @@ export function liveBoard(
     }
     rows.push({
       assignment_id: asg.id,
+      rota_plan_id: asg.rota_plan_id,
       guard_id: asg.guard_id,
       guard_name: att?.guard_name?.trim() || guardName.get(asg.guard_id) || `Staff #${asg.guard_id}`,
       site_id: asg.site_id,
@@ -499,6 +503,7 @@ export function liveBoard(
       shift_end: asg.shift_end,
       state,
       late: status === 'late',
+      marked: isAttendanceMarked(att?.status),
       started: start <= t,
       eventAt,
     });

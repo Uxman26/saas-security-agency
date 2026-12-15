@@ -187,7 +187,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { type: 'heading', text: 'Attendance' },
       {
         type: 'paragraph',
-        text: 'Book staff on and off shifts from Attendance, and review late or missing book-ons. Rota planners can also mark attendance against individual shifts.',
+        text: 'Book staff on and off shifts from Attendance, and review late or missing book-ons. Rota planners can also mark attendance against individual shifts: press Mark (or Edit) beside a shift on the Attendance page to open it on the rota in a new tab.',
       },
       {
         type: 'links',

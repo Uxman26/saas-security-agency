@@ -6,6 +6,7 @@ import { AlertTriangle, Clock } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { rotaFixHref } from '@/lib/rota-links';
 import { formatMoney } from '@/lib/rota-shifts-utils';
 import type { PayrollPreview, PayrollPreviewShift } from '@/lib/types';
 
@@ -24,18 +25,6 @@ export const ATT_LABELS: Record<string, string> = {
 /** Not due yet: a future shift, or one today nobody has marked. Never "missed". */
 const UPCOMING = new Set(['scheduled', 'pending']);
 export const isUpcoming = (s: PayrollPreviewShift) => !s.payable && UPCOMING.has(s.attendance_status);
-
-function rotaFixHref(sh: PayrollPreviewShift, fix: 'rate' | 'attendance') {
-  if (!sh.rota_plan_id) return '/rota';
-  const q = new URLSearchParams({
-    id: String(sh.rota_plan_id),
-    emp: String(sh.guard_id),
-    date: sh.date,
-    start: sh.shift_start ?? '',
-    fix,
-  });
-  return `/rota/calendar?${q}`;
-}
 
 function ProblemShifts({
   shifts,

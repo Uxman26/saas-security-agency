@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowRight,
   Building2,
@@ -9,6 +10,7 @@ import {
   CheckCircle2,
   ChevronsUpDown,
   Clock,
+  ExternalLink,
   LogIn,
   LogOut,
   Radio,
@@ -21,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { liveBySite, relativeTime, type DueUpcomingItem, type LiveRow, type LiveState } from '@/lib/attendance-dashboard';
 import { formatDateUK } from '@/lib/date-format';
+import { rotaFixHref } from '@/lib/rota-links';
 import { cn } from '@/lib/utils';
 
 type Icon = React.ComponentType<{ className?: string }>;
@@ -196,14 +199,15 @@ export function FigureCards({ cards }: { cards: FigureCard[] }) {
 
 type BookProps = {
   canBook: boolean;
+  /** Can edit rotas, so each shift links to its Mark attendance box on the rota. */
+  canMark: boolean;
   onBookOn: (assignmentId: number, guardId: number) => void;
   onBookOff: (assignmentId: number, guardId: number) => void;
 };
 
-function BookButton({ row, canBook, onBookOn, onBookOff }: { row: LiveRow } & BookProps) {
-  if (!canBook || row.state === 'clocked_out' || row.state === 'absent') {
-    return <span className="text-muted-foreground">—</span>;
-  }
+const canBookRow = (row: LiveRow) => row.state !== 'clocked_out' && row.state !== 'absent';
+
+function BookButton({ row, onBookOn, onBookOff }: { row: LiveRow } & Pick<BookProps, 'onBookOn' | 'onBookOff'>) {
   const off = row.state === 'clocked_in' || row.state === 'not_clocked_out';
   const Icon = off ? LogOut : LogIn;
   return (
@@ -216,6 +220,31 @@ function BookButton({ row, canBook, onBookOn, onBookOff }: { row: LiveRow } & Bo
       <Icon className="size-3.5" />
       {off ? 'Book off' : 'Book on'}
     </Button>
+  );
+}
+
+/** Opens the rota in a new tab with this shift's attendance box already up. */
+function MarkLink({ row }: { row: LiveRow }) {
+  const label = `${row.marked ? 'Edit' : 'Mark'} attendance for ${row.guard_name} on the rota (opens in a new tab)`;
+  return (
+    <Button size="sm" variant="outline" asChild>
+      <Link href={rotaFixHref(row, 'attendance')} target="_blank" rel="noopener" aria-label={label} title={label}>
+        {row.marked ? 'Edit' : 'Mark'}
+        <ExternalLink className="size-3.5" />
+      </Link>
+    </Button>
+  );
+}
+
+function RowActions({ row, canBook, canMark, onBookOn, onBookOff }: { row: LiveRow } & BookProps) {
+  const book = canBook && canBookRow(row);
+  const mark = canMark && !!row.rota_plan_id;
+  if (!book && !mark) return <span className="text-muted-foreground">—</span>;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      {book ? <BookButton row={row} onBookOn={onBookOn} onBookOff={onBookOff} /> : null}
+      {mark ? <MarkLink row={row} /> : null}
+    </span>
   );
 }
 
@@ -288,7 +317,7 @@ function LiveTable({ rows, now, columns, ...book }: { rows: LiveRow[]; now: numb
               ) : null}
               {columns.includes('action') ? (
                 <TableCell>
-                  <BookButton row={row} {...book} />
+                  <RowActions row={row} {...book} />
                 </TableCell>
               ) : null}
             </TableRow>
@@ -301,7 +330,7 @@ function LiveTable({ rows, now, columns, ...book }: { rows: LiveRow[]; now: numb
 
 const Loading = () => <p className="px-5 py-10 text-center text-sm text-muted-foreground">Loading today&apos;s shifts…</p>;
 
-const NO_BOOK: BookProps = { canBook: false, onBookOn: () => {}, onBookOff: () => {} };
+const NO_BOOK: BookProps = { canBook: false, canMark: false, onBookOn: () => {}, onBookOff: () => {} };
 const OVERVIEW_ROWS = 8;
 
 /** Most recent first; shifts still to start follow, soonest first. */

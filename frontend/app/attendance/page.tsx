@@ -158,6 +158,7 @@ export default function AttendancePage() {
   const canCreateMod = canModule(permUser, 'attendance', 'create');
   const canEditMod = canModule(permUser, 'attendance', 'edit');
   const canDeleteMod = canModule(permUser, 'attendance', 'delete');
+  const canMarkOnRota = canModule(permUser, 'rota', 'edit');
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -557,7 +558,7 @@ export default function AttendancePage() {
       onClick: () => setTab('breakdown'),
     },
   ];
-  const bookProps = { canBook: canCreateMod, onBookOn: openBookOn, onBookOff: openBookOff };
+  const bookProps = { canBook: canCreateMod, canMark: canMarkOnRota, onBookOn: openBookOn, onBookOff: openBookOff };
 
   const secondaryStats: StatCardSpec[] = [
     { key: 'last_min', label: 'Last-Minute Booking', value: metrics.lastMinute, icon: Clock, tone: 'info' },

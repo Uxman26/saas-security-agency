@@ -3246,6 +3246,8 @@ export interface InvoiceReceiptRow {
   balance: number;
   payments: number;
   status: 'paid' | 'part_paid';
+  /** When the receipt was last emailed; null once a newer payment makes that copy out of date. */
+  sent_at: string | null;
 }
 
 /** A custom receipt line, shaped like an invoice line. */

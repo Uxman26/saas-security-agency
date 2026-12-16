@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.html_safe import esc_map
-from app.models import Company, Expense, Invoice, Payment, User
+from app.models import AuditLog, Company, Expense, Invoice, Payment, User
 from app.services.invoice_currency import INVOICE_CURRENCIES
 from app.services.invoice_pdf import _company_contact, _long_date
 from app.services.invoice_payment_service import invoice_balance_due
@@ -904,6 +904,7 @@ def invoice_receipt_rows(db: Session, company_id: int) -> list[dict]:
             Payment.invoice_id,
             func.sum(Payment.amount).label("received"),
             func.max(Payment.paid_at).label("last_paid"),
+            func.max(Payment.created_at).label("last_recorded"),
             func.count(Payment.id).label("n"),
         )
         .filter(Payment.company_id == company_id, Payment.deleted_at.is_(None))
@@ -911,13 +912,28 @@ def invoice_receipt_rows(db: Session, company_id: int) -> list[dict]:
         .subquery()
     )
     rows = (
-        db.query(Invoice, sums.c.received, sums.c.last_paid, sums.c.n)
+        db.query(Invoice, sums.c.received, sums.c.last_paid, sums.c.last_recorded, sums.c.n)
         .join(sums, sums.c.invoice_id == Invoice.id)
         .filter(Invoice.company_id == company_id, Invoice.deleted_at.is_(None), Invoice.status != "cancelled")
         .all()
     )
+    # Every receipt email is logged (send_invoice_receipt), so the log says when it last went.
+    sent = dict(
+        db.query(AuditLog.entity_id, func.max(AuditLog.created_at))
+        .filter(
+            AuditLog.company_id == company_id,
+            AuditLog.entity_type == "invoice",
+            AuditLog.action == "receipt_sent",
+        )
+        .group_by(AuditLog.entity_id)
+        .all()
+    )
     out = []
-    for inv, received, last_paid, n in rows:
+    for inv, received, last_paid, last_recorded, n in rows:
+        # A payment recorded after the email is not on the receipt the customer has.
+        sent_at = sent.get(inv.id)
+        if sent_at and last_recorded and last_recorded > sent_at:
+            sent_at = None
         received = round(float(received or 0), 2)
         if received <= 0:
             continue
@@ -934,6 +950,7 @@ def invoice_receipt_rows(db: Session, company_id: int) -> list[dict]:
             "balance": balance,
             "payments": int(n or 0),
             "status": "paid" if balance <= 0 else "part_paid",
+            "sent_at": sent_at.isoformat() if sent_at else None,
         })
     out.sort(key=lambda x: x["paid_on"] or "", reverse=True)
     return out

@@ -21,6 +21,13 @@ const PALETTE: Record<string, InvoiceStatusColors> = {
     amount: 'text-[#14532D] dark:text-emerald-300',
     dot: 'bg-[#14532D] dark:bg-emerald-300',
   },
+  // A receipt that has been emailed: a fuller green than paid, so sent rows stand out.
+  receipt_sent: {
+    row: 'bg-[#D1FADF] dark:bg-emerald-900/45',
+    badge: 'bg-[#15803D] text-white dark:bg-emerald-600 dark:text-white',
+    amount: 'text-[#14532D] dark:text-emerald-300',
+    dot: 'bg-white',
+  },
   overdue: {
     row: 'bg-[#FFF5F5] dark:bg-red-950/25',
     badge: 'bg-[#FEE2E2] text-[#991B1B] dark:bg-red-900/50 dark:text-red-200',

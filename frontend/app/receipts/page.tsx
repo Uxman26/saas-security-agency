@@ -25,7 +25,7 @@ import { canModule } from '@/lib/permissions';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/lib/download-blob';
-import { formatDateUK, localDateKey } from '@/lib/date-format';
+import { formatDateTimeUK, formatDateUK, localDateKey } from '@/lib/date-format';
 import { CLIENT_BILLING_KEYS, EMPTY_ADDRESS, STD_ADDRESS_KEYS, readAddress, writeAddress, type AddressValue } from '@/lib/address';
 import { DEFAULT_COUNTRY } from '@/lib/countries';
 import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
@@ -60,6 +60,10 @@ type RowBase = {
   dueDate: string | null;
   currency: string;
   status: RowStatus;
+  /** When the receipt was last emailed to the customer. */
+  sentAt: string | null;
+  /** A custom receipt nobody has been sent yet: listed first. */
+  draft: boolean;
 };
 
 /** Both kinds of receipt in one list. */
@@ -147,6 +151,22 @@ const STATUS_META: Record<RowStatus, { label: string; palette: string }> = {
 };
 
 const STATUS_FILTERS: RowStatus[] = ['paid', 'part_paid', 'pending', 'overdue'];
+type StatusFilter = RowStatus | 'all' | 'sent' | 'draft';
+
+const matchesStatus = (r: Row, f: StatusFilter) =>
+  f === 'all' || (f === 'sent' ? Boolean(r.sentAt) : f === 'draft' ? r.draft : r.status === f);
+
+const rowPalette = (r: Row) => invoiceStatusColors(r.sentAt ? 'receipt_sent' : STATUS_META[r.status].palette);
+
+function StatusBadge({ label, palette }: { label: string; palette: string }) {
+  const c = invoiceStatusColors(palette);
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium', c.badge)}>
+      <span className={cn('size-1.5 rounded-full', c.dot)} />
+      {label}
+    </span>
+  );
+}
 
 export default function ReceiptsPage() {
   const { user } = useAuth();
@@ -164,7 +184,7 @@ export default function ReceiptsPage() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<'all' | 'invoice' | 'custom'>('all');
-  const [statusFilter, setStatusFilter] = useState<RowStatus | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -242,6 +262,8 @@ export default function ReceiptsPage() {
         dueDate: null,
         currency: r.currency,
         status: r.status,
+        sentAt: r.sent_at,
+        draft: false,
         data: r,
       })),
       ...customRows.map((r): Row => ({
@@ -257,6 +279,9 @@ export default function ReceiptsPage() {
         dueDate: r.due_date,
         currency: r.currency,
         status: r.status,
+        sentAt: r.sent_at,
+        // A reminder carries the receipt too, so the customer already has a copy.
+        draft: !r.sent_at && !r.reminder_sent_at,
         data: r,
       })),
     ],
@@ -267,13 +292,16 @@ export default function ReceiptsPage() {
     const q = query.trim().toLowerCase();
     return allRows
       .filter((r) => kind === 'all' || r.kind === kind)
-      .filter((r) => statusFilter === 'all' || r.status === statusFilter)
+      .filter((r) => matchesStatus(r, statusFilter))
       .filter(
         (r) =>
           !q ||
-          `${r.reference} ${r.customer} ${r.email ?? ''} ${STATUS_META[r.status].label}`.toLowerCase().includes(q)
+          `${r.reference} ${r.customer} ${r.email ?? ''} ${STATUS_META[r.status].label} ${r.sentAt ? 'receipt sent' : ''} ${r.draft ? 'draft' : ''}`
+            .toLowerCase()
+            .includes(q)
       )
-      .sort((a, b) => (b.paidOn ?? '').localeCompare(a.paidOn ?? ''));
+      // Drafts first, then newest.
+      .sort((a, b) => Number(b.draft) - Number(a.draft) || (b.paidOn ?? '').localeCompare(a.paidOn ?? ''));
   }, [allRows, query, kind, statusFilter]);
 
   /** Money in, and what is still owed by status: the cards along the top. */
@@ -405,7 +433,11 @@ export default function ReceiptsPage() {
     description: 'Check the receipt, then email it to the customer as a PDF, download it or print it.',
     email: r.customer_email,
     allowCc: true,
-    send: (to, cc) => api.invoices.sendReceipt(r.invoice_id, to, cc),
+    send: async (to, cc) => {
+      const res = await api.invoices.sendReceipt(r.invoice_id, to, cc);
+      void load();
+      return res;
+    },
     pdf: { load: () => api.invoices.receiptPdf(r.invoice_id), filename: `Receipt-${r.invoice_id}.pdf` },
   });
 
@@ -580,6 +612,8 @@ export default function ReceiptsPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All statuses</SelectItem>
+                  <SelectItem value="draft">Draft (not sent)</SelectItem>
+                  <SelectItem value="sent">Receipt Sent</SelectItem>
                   {STATUS_FILTERS.map((st) => (
                     <SelectItem key={st} value={st}>
                       {STATUS_META[st].label}
@@ -622,7 +656,7 @@ export default function ReceiptsPage() {
                     rows.map((row) => (
                       <TableRow
                         key={row.key}
-                        className={cn((canSend || canDownload) && 'cursor-pointer')}
+                        className={cn(rowPalette(row).row, (canSend || canDownload) && 'cursor-pointer')}
                         title={canSend || canDownload ? 'Click to open the receipt' : undefined}
                         onClick={() => openRow(row)}
                       >
@@ -652,19 +686,18 @@ export default function ReceiptsPage() {
                           )}
                         </TableCell>
                         <TableCell>
-                          <span
-                            className={cn(
-                              'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium',
-                              invoiceStatusColors(STATUS_META[row.status].palette).badge
-                            )}
-                          >
-                            <span className={cn('size-1.5 rounded-full', invoiceStatusColors(STATUS_META[row.status].palette).dot)} />
-                            {STATUS_META[row.status].label}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {row.draft ? <StatusBadge label="Draft" palette="draft" /> : null}
+                            {row.sentAt ? <StatusBadge label="Receipt Sent" palette="receipt_sent" /> : null}
+                            {/* Once sent, the payment status only matters while money is still owed. */}
+                            {!row.sentAt || row.status !== 'paid' ? (
+                              <StatusBadge label={STATUS_META[row.status].label} palette={STATUS_META[row.status].palette} />
+                            ) : null}
+                          </div>
                           {row.kind === 'custom' && row.data.reminder_sent_at ? (
                             <div className="mt-0.5 text-xs text-muted-foreground">Reminded {formatDateUK(row.data.reminder_sent_at.slice(0, 10))}</div>
-                          ) : row.kind === 'custom' && row.data.sent_at ? (
-                            <div className="mt-0.5 text-xs text-muted-foreground">Emailed</div>
+                          ) : row.sentAt ? (
+                            <div className="mt-0.5 text-xs text-muted-foreground">{formatDateTimeUK(row.sentAt)}</div>
                           ) : null}
                         </TableCell>
                         <TableCell>

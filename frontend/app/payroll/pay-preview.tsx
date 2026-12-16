@@ -300,7 +300,20 @@ export function PayPreviewDetail({
                           Not marked
                         </span>
                       )}
-                      {sh.late_minutes ? <span className="text-muted-foreground"> +{sh.late_minutes}m</span> : null}
+                      {sh.late_minutes ? (
+                        <span className="text-muted-foreground">
+                          {' '}
+                          +{(() => {
+                            const m = Math.max(0, Math.round(Number(sh.late_minutes) || 0));
+                            if (m <= 0) return '';
+                            const h = Math.floor(m / 60);
+                            const rem = m % 60;
+                            if (h === 0) return `${rem}m`;
+                            if (rem === 0) return `${h}h`;
+                            return `${h}h ${rem}m`;
+                          })()}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {sh.shift_rate ? `${formatMoney(sh.shift_rate)}${sh.pay_type === 'per_job' ? '/job' : '/hr'}` : '—'}

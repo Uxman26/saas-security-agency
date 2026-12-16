@@ -57,6 +57,7 @@ def assert_submission_complete(
 
 
 MSG_OCC_NO_ENTRIES = "Add at least one occurrence entry."
+MSG_OCC_ENTRY_TIMES = "Start time and Finish time are required for every occurrence entry."
 MSG_OCC_ENTRY_OCCURRENCE = "Occurrence is required for every occurrence entry."
 MSG_OCC_ENTRY_ACTION = "Action taken is required for every occurrence entry."
 MSG_OCC_INFORMED_TIME = "A time is required for every party marked as informed."
@@ -75,14 +76,20 @@ def missing_occurrence_submission_fields(*, entries, signature_data: Optional[st
     """Stage one — the reporting officer submits the Daily Occurrences Sheet.
 
     ``entries`` are the lines as they would be stored (objects or dicts). The sheet needs
-    at least one line; every line needs its Occurrence and Action taken, and a time for
-    each party ticked as informed; and the officer must have signed.
+    at least one line; every line needs Start/Finish times, Occurrence and Action taken,
+    and a time for each party ticked as informed; and the officer must have signed.
     """
     lines = list(entries or [])
     missing: list[str] = []
     if not lines:
         missing.append(MSG_OCC_NO_ENTRIES)
     else:
+        if any(
+            not (_get(e, "start_time") or "").strip()
+            or not (_get(e, "finish_time") or "").strip()
+            for e in lines
+        ):
+            missing.append(MSG_OCC_ENTRY_TIMES)
         if any(not (_get(e, "occurrence") or "").strip() for e in lines):
             missing.append(MSG_OCC_ENTRY_OCCURRENCE)
         if any(not (_get(e, "action_taken") or "").strip() for e in lines):

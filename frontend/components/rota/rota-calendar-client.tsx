@@ -3068,7 +3068,7 @@ export function RotaCalendarClient() {
                     }
                   >
                     <div className="flex flex-col items-center gap-0.5 leading-tight">
-                      <span className="block whitespace-nowrap">{dayParts.weekday.slice(0, 3)}</span>
+                      <span className="block whitespace-nowrap">{dayParts.weekday}</span>
                       <span className="block whitespace-nowrap text-[11px] font-bold tabular-nums tracking-tight">
                         {dayParts.date}
                       </span>

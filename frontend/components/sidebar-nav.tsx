@@ -19,6 +19,7 @@ import {
   FolderOpen,
   CalendarOff,
   Gift,
+  Landmark,
   LayoutDashboard,
   type LucideIcon,
   Plane,
@@ -39,6 +40,7 @@ import {
   UserCircle,
   UserCog,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useModuleLabel } from '@/lib/module-i18n';
@@ -80,6 +82,13 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Store,
   Repeat,
   BookOpen,
+};
+
+/** Sections whose heading carries an icon. */
+const SECTION_ICONS: Record<string, LucideIcon> = {
+  sectionPayroll: Wallet,
+  sectionInvoicing: FileText,
+  sectionAccounts: Landmark,
 };
 
 const COLLAPSE_KEY = 'controlops-sidebar-collapsed-sections';
@@ -280,6 +289,7 @@ export function TenantSidebarNav({
       {sections.map((section) => {
         const open = isOpen(section.titleKey);
         const hasActive = section.titleKey === activeSectionKey;
+        const SectionIcon = SECTION_ICONS[section.titleKey];
         return (
           <div key={section.titleKey} className="min-w-0">
             <SectionHeading
@@ -290,6 +300,8 @@ export function TenantSidebarNav({
               leading={
                 section.titleKey === 'sectionSettings' ? (
                   <Settings className="size-3.5 shrink-0 opacity-80" aria-hidden />
+                ) : SectionIcon ? (
+                  <SectionIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
                 ) : undefined
               }
             />

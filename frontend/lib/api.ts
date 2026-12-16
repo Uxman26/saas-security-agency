@@ -1,4 +1,4 @@
-import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSummary, RotaPlanListItem, RotaPlanDetail, RotaPlanPublishResult, UpcomingBooking, UpcomingBookingImportResult, UpcomingBookingInput, LoginResponse, Client, MainContractor, SubContractor, DashboardOverview, ComplianceAlert, ContractExpiryAlert, ClientContractRenewal, PortalLogin, Payroll, PayrollPreview, Invoice, Allowance, GuardDocument, Attendance, Payment, GuardRate, SiteRate, Role, CompanyUser, PermissionMatrix, SpecialDay, DirectoryContractor, DirectoryContractorList, DirectoryContractorAssignment, SignupResponse, VerifyEmailResult, SubscriptionReceipt, ReceiptPublic, AdminUserDetail, AdminUserListItem, AdminPayment, PlanTier, Expense, ExpenseMeta, ExpenseDashboard, ExpenseReport, VatReport, WorkFilterParams, MfaStatus, MfaSetupResponse, MfaConfirmResponse, ApiUsageSummary, PaymentRefund, RefundPolicy, RefundPreview, NotificationTemplate, NotificationLogItem, RetentionPolicy, PasswordPolicy, MaintenanceConfig, SuspiciousEvent, PlatformRoleAssignment, AdminReportsTimeseries, AbsenceKind, AbsenceRecord, AbsenceSummary, DeleteImpact, DocumentDetail, DocumentReceipt, EmergencyContact, EmployeeHub, RecordView, Team, SubscriptionInvoice, BillingReceipt } from './types';
+import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSummary, RotaPlanListItem, RotaPlanDetail, RotaPlanPublishResult, UpcomingBooking, UpcomingBookingImportResult, UpcomingBookingInput, OpenShift, LoginResponse, Client, MainContractor, SubContractor, DashboardOverview, ComplianceAlert, ContractExpiryAlert, ClientContractRenewal, PortalLogin, Payroll, PayrollPreview, Invoice, Allowance, GuardDocument, Attendance, Payment, GuardRate, SiteRate, Role, CompanyUser, PermissionMatrix, SpecialDay, DirectoryContractor, DirectoryContractorList, DirectoryContractorAssignment, SignupResponse, VerifyEmailResult, SubscriptionReceipt, ReceiptPublic, AdminUserDetail, AdminUserListItem, AdminPayment, PlanTier, Expense, ExpenseMeta, ExpenseDashboard, ExpenseReport, VatReport, WorkFilterParams, MfaStatus, MfaSetupResponse, MfaConfirmResponse, ApiUsageSummary, PaymentRefund, RefundPolicy, RefundPreview, NotificationTemplate, NotificationLogItem, RetentionPolicy, PasswordPolicy, MaintenanceConfig, SuspiciousEvent, PlatformRoleAssignment, AdminReportsTimeseries, AbsenceKind, AbsenceRecord, AbsenceSummary, DeleteImpact, DocumentDetail, DocumentReceipt, EmergencyContact, EmployeeHub, RecordView, Team, SubscriptionInvoice, BillingReceipt } from './types';
 import { storageGet, storageRemove } from '@/lib/safe-storage';
 import { loginPathForSession } from '@/lib/auth-routes';
 import { consumeTurnstileHeader } from '@/lib/turnstile';
@@ -641,6 +641,8 @@ export const api = {
       if (params?.end_date) query.append('end_date', params.end_date);
       return request<Assignment[]>(`/assignments?${query.toString()}`);
     },
+    openShifts: (startDate: string): Promise<OpenShift[]> =>
+      request<OpenShift[]>(`/assignments/open-shifts?start_date=${startDate}`),
     rota: (params?: { start_date?: string; end_date?: string } & WorkFilterParams): Promise<Rota[]> => {
       const query = appendWorkFilters(new URLSearchParams(), params);
       if (params?.start_date) query.append('start_date', params.start_date);
@@ -1376,7 +1378,7 @@ export const api = {
     shiftHistory: (
       start_date: string,
       end_date: string,
-      opts: { guard_id?: number; site_id?: number; action?: string; user_id?: number; source?: string } = {}
+      opts: { guard_id?: number; site_id?: number; action?: string; user_id?: number; source?: string; limit?: number } = {}
     ) => {
       const q = new URLSearchParams({ start_date, end_date });
       if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
@@ -1384,6 +1386,7 @@ export const api = {
       if (opts.action) q.append('action', opts.action);
       if (opts.user_id) q.append('user_id', String(opts.user_id));
       if (opts.source) q.append('source', opts.source);
+      if (opts.limit) q.append('limit', String(opts.limit));
       return request<import('./types').ShiftHistoryRow[]>(`/reports/shift-history?${q}`);
     },
     shiftHistoryActions: () =>

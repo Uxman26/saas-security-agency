@@ -1037,6 +1037,21 @@ export interface Assignment {
   created_at: string;
 }
 
+/** A shift on a rota's Open shifts row: work with nobody on it yet. */
+export interface OpenShift {
+  key: string;
+  rota_plan_id: number;
+  rota_name: string;
+  site_id?: number | null;
+  site_name: string;
+  date: string;
+  shift_start: string;
+  shift_end: string;
+  break_minutes: number;
+  shift_type?: string | null;
+  notes: string;
+}
+
 /** Work booked ahead of its rota, one row per date. */
 export interface UpcomingBooking {
   id: number;

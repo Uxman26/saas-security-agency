@@ -1036,6 +1036,22 @@ class AssignmentResponse(AssignmentBase):
     class Config:
         from_attributes = True
 
+class OpenShiftResponse(BaseModel):
+    """A shift on a rota's Open shifts row: work with nobody on it yet."""
+
+    key: str
+    rota_plan_id: int
+    rota_name: str
+    site_id: Optional[int] = None
+    site_name: str
+    date: date
+    shift_start: str
+    shift_end: str
+    break_minutes: int = 0
+    shift_type: Optional[str] = None
+    notes: str = ""
+
+
 class RotaPlanCreate(BaseModel):
     name: RequiredShortTextStr
     start_date: date

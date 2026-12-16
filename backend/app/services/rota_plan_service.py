@@ -7,7 +7,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from app.models import Assignment, Attendance, Client, Guard, RotaPlan, ShiftLateLog, Site
-from app.schemas import RotaPlanCopy, RotaPlanCreate, RotaPlanDetail, RotaPlanListItem, RotaPlanPublishResult, RotaPlanUpdate
+from app.schemas import OpenShiftResponse, RotaPlanCopy, RotaPlanCreate, RotaPlanDetail, RotaPlanListItem, RotaPlanPublishResult, RotaPlanUpdate
 from app.services import shift_audit_service
 from app.services.recycle_bin import archive as _bin_archive
 from app.services.company_service import get_company_by_user_id
@@ -1499,6 +1499,66 @@ def _strip_attendance_and_notes(payload: dict) -> dict:
             cleaned_shifts[str(emp_id)] = emp_map
     out["shifts"] = cleaned_shifts
     return out
+
+
+def list_open_shifts(
+    db: Session, user_id: int, start: Optional[date] = None, end: Optional[date] = None
+) -> List[OpenShiftResponse]:
+    """Every shift on a rota's Open shifts row between two dates, soonest first."""
+    from app.models import User
+    from app.services.portal_access import pinned_site_ids
+    from app.services.staff_request_service import OPEN_EMP_ID
+
+    if _portal_user(db, user_id):
+        return []
+    company = get_company_by_user_id(db, user_id)
+    user = db.query(User).filter(User.id == user_id).first()
+    allowed_sites = pinned_site_ids(db, user) if user else None
+    q = db.query(RotaPlan).filter(
+        RotaPlan.company_id == company.id,
+        RotaPlan.deleted_at.is_(None),
+        RotaPlan.planner_data.contains(f'"{OPEN_EMP_ID}"'),
+    )
+    if start:
+        q = q.filter(RotaPlan.end_date >= start)
+    if end:
+        q = q.filter(RotaPlan.start_date <= end)
+    sites = {
+        " ".join(s.name.lower().split()): s for s in db.query(Site).filter(Site.company_id == company.id).all()
+    }
+    out: List[OpenShiftResponse] = []
+    for plan in q.all():
+        by_day = ((_parse_planner(plan.planner_data) or {}).get("shifts") or {}).get(OPEN_EMP_ID) or {}
+        for dk, blocks in by_day.items():
+            try:
+                day = date.fromisoformat(str(dk)[:10])
+            except ValueError:
+                continue
+            if (start and day < start) or (end and day > end):
+                continue
+            for idx, sh in enumerate(blocks or []):
+                if not isinstance(sh, dict):
+                    continue
+                name = (sh.get("site") or "").strip()
+                site = sites.get(" ".join(name.lower().split()))
+                if allowed_sites is not None and (site is None or site.id not in allowed_sites):
+                    continue
+                out.append(
+                    OpenShiftResponse(
+                        key=f"{plan.id}:{day.isoformat()}:{idx}",
+                        rota_plan_id=plan.id,
+                        rota_name=plan.name,
+                        site_id=site.id if site else None,
+                        site_name=site.name if site else name,
+                        date=day,
+                        shift_start=sh.get("start") or "",
+                        shift_end=sh.get("end") or "",
+                        break_minutes=int(sh.get("breakH") or 0) * 60 + int(sh.get("breakM") or 0),
+                        shift_type=normalize_shift_type(sh.get("shiftType"), sh.get("start")),
+                        notes=sh.get("notes") or "",
+                    )
+                )
+    return sorted(out, key=lambda o: (o.date, o.shift_start, o.key))
 
 
 def copy_rota_plan(db: Session, user_id: int, source_id: int, data: RotaPlanCopy) -> RotaPlanDetail:

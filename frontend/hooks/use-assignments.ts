@@ -11,6 +11,15 @@ export function useAssignments(params?: { start_date?: string; end_date?: string
   });
 }
 
+/** Vacant shifts on rotas from a date on. Keyed with assignments so shift edits refresh both. */
+export function useOpenShifts(startDate: string) {
+  return useQuery({
+    queryKey: ['assignments', 'open-shifts', startDate],
+    queryFn: () => api.assignments.openShifts(startDate),
+    refetchOnMount: 'always',
+  });
+}
+
 export function useRota(params?: { start_date?: string; end_date?: string } & WorkFilterParams) {
   return useQuery({
     queryKey: ['rota', params],

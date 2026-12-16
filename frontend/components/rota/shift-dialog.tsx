@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AddressFields } from '@/components/address-fields';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { TimeHmField, DurationHmField } from '@/components/ui/time-hm-field';
+import type { Site } from '@/lib/types';
 import type { EmployeeRec, PayType, ShiftRec, ShiftType } from '@/lib/rota-shifts-types';
 import {
   PAY_TYPE_OPTS,
@@ -32,6 +34,10 @@ import { useCreateSite, useSites } from '@/hooks/use-sites';
 import { useDirectoryContractorsList } from '@/hooks/use-directory-contractors';
 import { DEFAULT_SITE_COLOR, SiteColorPicker } from '@/components/site-color-picker';
 import { AlertTriangle, Plus } from 'lucide-react';
+import { useAuth } from '@/contexts/auth-context';
+import { EMPTY_ADDRESS, STD_ADDRESS_KEYS, writeAddress, type AddressValue } from '@/lib/address';
+import { DEFAULT_COUNTRY } from '@/lib/countries';
+import { canModule } from '@/lib/permissions';
 import { toast } from '@/lib/toast';
 import { TEXT_LIMITS, charsRemaining, clampText, tooLongMessage } from '@/lib/text-limits';
 import { cn } from '@/lib/utils';
@@ -107,6 +113,8 @@ export function ShiftDialog({
 }: Props) {
   const { data: sites = [] } = useSites();
   const createSite = useCreateSite();
+  const { user } = useAuth();
+  const canCreateSite = canModule(user, 'sites', 'create');
   const { data: contractors = [] } = useDirectoryContractorsList({ is_active: true });
   const siteByName = useMemo(() => buildSiteIndex(sites), [sites]);
   const siteNames = sites.map((s) => s.name);
@@ -127,6 +135,8 @@ export function ShiftDialog({
   const [addSiteOpen, setAddSiteOpen] = useState(false);
   const [newSiteName, setNewSiteName] = useState('');
   const [newSiteContractor, setNewSiteContractor] = useState('');
+  const [newSiteAddress, setNewSiteAddress] = useState<AddressValue>(EMPTY_ADDRESS);
+  const [newSiteErrors, setNewSiteErrors] = useState<{ name?: string; contractor?: string; postcode?: string }>({});
   const [newSiteColor, setNewSiteColor] = useState<string>(DEFAULT_SITE_COLOR);
 
   const applySite = (siteName: string) => {
@@ -196,7 +206,7 @@ export function ShiftDialog({
     }));
   };
 
-  const submit = async () => {
+  const submit = () => {
     if (assignees.length === 0 || !dk) return;
     const siteName = (shift.site || '').trim();
     if (siteNameTooLong) {
@@ -215,26 +225,21 @@ export function ShiftDialog({
       );
       return;
     }
-    let resolvedName = siteName;
-    const known = sites.some((s) => s.name.trim().toLowerCase() === siteName.toLowerCase());
-    if (!known) {
-      try {
-        const created = await createSite.mutateAsync({
-          name: siteName,
-          color: shift.color || DEFAULT_SITE_COLOR,
-          site_type: 1,
-        });
-        resolvedName = created.name;
-      } catch {
-        // toast already shown by mutation; still allow saving the shift name —
-        // publish will also try to create the site.
-      }
+    // A name typed in here is a new site, and a new site needs its address. A name the
+    // shift already had is left alone, so an older shift can still be edited. Sites need a
+    // contractor too, so with none set up the name is kept and publishing creates the site.
+    const known =
+      siteByName.has(normalizeSiteKey(siteName)) ||
+      (!!edit && normalizeSiteKey(edit.shift.site) === normalizeSiteKey(siteName));
+    if (!known && canCreateSite && contractors.length) {
+      openAddSite(siteName);
+      return;
     }
     onApply(
       assignees,
       dk,
       // Several staff with no job type picked: each keeps their own profile type and rate.
-      normalizeShiftForm({ ...shift, site: resolvedName, shiftRate: rateValue, payType: perStaffRates && !payTypeTouched ? null : payType }),
+      normalizeShiftForm({ ...shift, site: siteName, shiftRate: rateValue, payType: perStaffRates && !payTypeTouched ? null : payType }),
       // Whatever the rate box shows is what gets saved, profile rate or not.
       perStaffRates
         ? Object.fromEntries(assigneeStaffRates.map((r) => [r.id, r.rate]))
@@ -245,8 +250,10 @@ export function ShiftDialog({
     onOpenChange(false);
   };
 
-  const openAddSite = () => {
-    setNewSiteName('');
+  const openAddSite = (name = '') => {
+    setNewSiteName(name);
+    setNewSiteAddress({ ...EMPTY_ADDRESS, country: DEFAULT_COUNTRY });
+    setNewSiteErrors({});
     setNewSiteContractor(contractors[0]?.id ?? '');
     setNewSiteColor(shift.color || DEFAULT_SITE_COLOR);
     setAddSiteOpen(true);
@@ -254,13 +261,29 @@ export function ShiftDialog({
 
   const saveNewSite = async () => {
     const name = clampText(newSiteName.trim(), TEXT_LIMITS.siteName);
-    if (name.length < 2 || !newSiteContractor) return;
-    const site = await createSite.mutateAsync({
-      name,
-      contractor_id: newSiteContractor,
-      color: newSiteColor,
-      site_type: 1,
-    });
+    const errors = {
+      name: name.length < 2 ? 'Enter the site name' : undefined,
+      contractor: newSiteContractor
+        ? undefined
+        : contractors.length
+          ? 'Choose a contractor'
+          : 'Every site needs a contractor. Add one under Contractors first.',
+      postcode: newSiteAddress.postcode.trim() ? undefined : 'Postcode is required',
+    };
+    setNewSiteErrors(errors);
+    if (errors.name || errors.contractor || errors.postcode) return;
+    let site: Site;
+    try {
+      site = await createSite.mutateAsync({
+        name,
+        contractor_id: newSiteContractor,
+        color: newSiteColor,
+        site_type: 1,
+        ...writeAddress(newSiteAddress, STD_ADDRESS_KEYS),
+      });
+    } catch {
+      return; // The reason is already on screen; what was typed stays in the form.
+    }
     setShift((s) => ({ ...s, site: site.name, color: site.color || newSiteColor }));
     setAddSiteOpen(false);
   };
@@ -419,10 +442,12 @@ export function ShiftDialog({
                 <Label>
                   Site / location <span className="text-destructive">*</span>
                 </Label>
-                <Button type="button" variant="link" size="sm" className="h-auto p-0 text-sky-600" onClick={openAddSite}>
-                  <Plus className="size-3.5 mr-1" />
-                  Add site
-                </Button>
+                {canCreateSite ? (
+                  <Button type="button" variant="link" size="sm" className="h-auto p-0 text-sky-600" onClick={() => openAddSite()}>
+                    <Plus className="size-3.5 mr-1" />
+                    Add site
+                  </Button>
+                ) : null}
               </div>
               <SearchableSelect
                 value={siteValue || ''}
@@ -620,36 +645,54 @@ export function ShiftDialog({
             </Button>
             <Button
               type="button"
-              onClick={() => void submit()}
-              disabled={!canSubmit || createSite.isPending}
+              onClick={submit}
+              disabled={!canSubmit}
               title={canSubmit ? undefined : `Site name and ${payType === 'per_job' ? 'job' : 'shift'} rate are required`}
             >
-              {createSite.isPending ? 'Saving…' : edit ? 'Update shift' : 'Add shift'}
+              {edit ? 'Update shift' : 'Add shift'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       <Dialog open={addSiteOpen} onOpenChange={setAddSiteOpen}>
-        <DialogContent className="rota-density sm:max-w-sm" showCloseButton>
+        <DialogContent className="rota-density max-h-[90vh] overflow-y-auto sm:max-w-lg" showCloseButton>
           <DialogHeader>
             <DialogTitle>Add site</DialogTitle>
+            <DialogDescription>The new site is saved and selected on this shift.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
             <div className="space-y-1">
-              <Label>Site name</Label>
+              <Label htmlFor="new-site-name">
+                Site name <span className="text-destructive">*</span>
+              </Label>
               <Input
+                id="new-site-name"
                 maxLength={TEXT_LIMITS.siteName}
                 value={newSiteName}
+                aria-invalid={!!newSiteErrors.name}
                 onChange={(e) => setNewSiteName(clampText(e.target.value, TEXT_LIMITS.siteName))}
                 placeholder="e.g. Chiswick Hotel"
               />
               <p className="text-[11px] text-muted-foreground">
                 {charsRemaining(newSiteName, TEXT_LIMITS.siteName)} of {TEXT_LIMITS.siteName} characters left.
               </p>
+              {newSiteErrors.name ? <p className="text-xs text-destructive">{newSiteErrors.name}</p> : null}
             </div>
+            <AddressFields
+              idPrefix="new-site"
+              required="postcode"
+              value={newSiteAddress}
+              onChange={(next) => {
+                setNewSiteAddress(next);
+                setNewSiteErrors((e) => ({ ...e, postcode: undefined }));
+              }}
+              errors={{ postcode: newSiteErrors.postcode }}
+            />
             <div className="space-y-1">
-              <Label>Contractor</Label>
+              <Label>
+                Contractor <span className="text-destructive">*</span>
+              </Label>
               <Select value={newSiteContractor || undefined} onValueChange={setNewSiteContractor}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder={contractors.length ? 'Select contractor' : 'No contractors'} />
@@ -662,6 +705,7 @@ export function ShiftDialog({
                   ))}
                 </SelectContent>
               </Select>
+              {newSiteErrors.contractor ? <p className="text-xs text-destructive">{newSiteErrors.contractor}</p> : null}
             </div>
             <div className="space-y-1">
               <Label>Site colour</Label>
@@ -671,7 +715,7 @@ export function ShiftDialog({
           <DialogFooter>
             <Button
               type="button"
-              disabled={newSiteName.trim().length < 2 || !newSiteContractor || createSite.isPending}
+              disabled={createSite.isPending}
               onClick={() => void saveNewSite()}
             >
               {createSite.isPending ? 'Creating…' : 'Create site'}

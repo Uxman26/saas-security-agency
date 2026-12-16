@@ -76,6 +76,7 @@ _PAGE_HINTS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("staff_requests", "/requests", "Staff requests", ("requests", "staff request")),
     ("documents", "/documents", "Documents", ("documents", "files", "paperwork")),
     ("rota", "/rota", "Rotas & Shifts", ("rota", "rotas", "shifts", "schedule")),
+    ("upcoming_bookings", "/upcoming-bookings", "Upcoming Bookings", ("upcoming bookings", "bookings", "booking")),
     ("assignments", "/assignments", "Assignments", ("assignments", "assignment")),
     ("sites", "/sites", "Sites", ("sites", "site", "locations")),
     ("patrol", "/patrol", "Patrol", ("patrol", "checkpoints")),

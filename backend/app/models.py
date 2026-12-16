@@ -1319,6 +1319,39 @@ class RotaPlan(Base):
     staff_requests = relationship("StaffRequest", back_populates="rota_plan")
 
 
+class UpcomingBooking(Base):
+    """Work a client has booked ahead of the rota: one row per date.
+
+    Each officer asked for is a slot, named ``"<booking id>:<n>"``. Adding a booking to a
+    rota stamps that slot on the planner shift, and that stamp is the only record of the
+    transfer: how much of a booking is on a rota is read back from the rotas themselves,
+    so deleting the shift (or the whole rota) puts the officer back on the booking.
+    """
+
+    __tablename__ = "upcoming_bookings"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
+    site_id = Column(Integer, ForeignKey("sites.id"), nullable=False, index=True)
+    title = Column(String, nullable=False)
+    date = Column(Date, nullable=False, index=True)
+    shift_start = Column(String, nullable=False)
+    shift_end = Column(String, nullable=False)
+    officers_required = Column(Integer, nullable=False, default=1)
+    role = Column(String)
+    break_minutes = Column(Integer, nullable=False, default=0)
+    notes = Column(Text)
+    client_reference = Column(String)
+    # JSON list of guard ids; entry n is the officer for slot n, the rest are vacant.
+    guard_ids = Column(Text)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    created_by_user_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    client = relationship("Client")
+    site = relationship("Site")
+
+
 class StaffRequest(Base):
     __tablename__ = "staff_requests"
     id = Column(Integer, primary_key=True, index=True)

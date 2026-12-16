@@ -69,6 +69,9 @@ def fingerprint_from_planner_shifts(
             for sh in day_shifts or []:
                 if not isinstance(sh, dict):
                     continue
+                # Added from a booking since the last publish: not part of what is published.
+                if sh.get("awaitingPublish"):
+                    continue
                 break_m = int(sh.get("breakM") or 0) + int(sh.get("breakH") or 0) * 60
                 out.add(
                     (

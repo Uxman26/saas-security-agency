@@ -1,6 +1,6 @@
 import { addDays, format, parseISO } from 'date-fns';
 import type { AttStatus, PayType, ShiftRec } from './rota-shifts-types';
-import { hasAgreedHours } from './rota-shifts-types';
+import { OPEN_EMP_ID, hasAgreedHours } from './rota-shifts-types';
 
 export function dateKey(d: Date) {
   return format(d, 'yyyy-MM-dd');
@@ -551,6 +551,8 @@ export function buildShiftConflictMap(
 ): Map<string, ShiftConflictHit[]> {
   const map = new Map<string, ShiftConflictHit[]>();
   for (const empId of Object.keys(shifts || {})) {
+    // Vacant shifts side by side are several people's work, not one person's clash.
+    if (empId === OPEN_EMP_ID) continue;
     const entries: {
       key: string;
       empId: string;

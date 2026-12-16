@@ -1,4 +1,4 @@
-import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSummary, RotaPlanListItem, RotaPlanDetail, RotaPlanPublishResult, LoginResponse, Client, MainContractor, SubContractor, DashboardOverview, ComplianceAlert, ContractExpiryAlert, ClientContractRenewal, PortalLogin, Payroll, PayrollPreview, Invoice, Allowance, GuardDocument, Attendance, Payment, GuardRate, SiteRate, Role, CompanyUser, PermissionMatrix, SpecialDay, DirectoryContractor, DirectoryContractorList, DirectoryContractorAssignment, SignupResponse, VerifyEmailResult, SubscriptionReceipt, ReceiptPublic, AdminUserDetail, AdminUserListItem, AdminPayment, PlanTier, Expense, ExpenseMeta, ExpenseDashboard, ExpenseReport, VatReport, WorkFilterParams, MfaStatus, MfaSetupResponse, MfaConfirmResponse, ApiUsageSummary, PaymentRefund, RefundPolicy, RefundPreview, NotificationTemplate, NotificationLogItem, RetentionPolicy, PasswordPolicy, MaintenanceConfig, SuspiciousEvent, PlatformRoleAssignment, AdminReportsTimeseries, AbsenceKind, AbsenceRecord, AbsenceSummary, DeleteImpact, DocumentDetail, DocumentReceipt, EmergencyContact, EmployeeHub, RecordView, Team, SubscriptionInvoice, BillingReceipt } from './types';
+import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSummary, RotaPlanListItem, RotaPlanDetail, RotaPlanPublishResult, UpcomingBooking, UpcomingBookingImportResult, UpcomingBookingInput, LoginResponse, Client, MainContractor, SubContractor, DashboardOverview, ComplianceAlert, ContractExpiryAlert, ClientContractRenewal, PortalLogin, Payroll, PayrollPreview, Invoice, Allowance, GuardDocument, Attendance, Payment, GuardRate, SiteRate, Role, CompanyUser, PermissionMatrix, SpecialDay, DirectoryContractor, DirectoryContractorList, DirectoryContractorAssignment, SignupResponse, VerifyEmailResult, SubscriptionReceipt, ReceiptPublic, AdminUserDetail, AdminUserListItem, AdminPayment, PlanTier, Expense, ExpenseMeta, ExpenseDashboard, ExpenseReport, VatReport, WorkFilterParams, MfaStatus, MfaSetupResponse, MfaConfirmResponse, ApiUsageSummary, PaymentRefund, RefundPolicy, RefundPreview, NotificationTemplate, NotificationLogItem, RetentionPolicy, PasswordPolicy, MaintenanceConfig, SuspiciousEvent, PlatformRoleAssignment, AdminReportsTimeseries, AbsenceKind, AbsenceRecord, AbsenceSummary, DeleteImpact, DocumentDetail, DocumentReceipt, EmergencyContact, EmployeeHub, RecordView, Team, SubscriptionInvoice, BillingReceipt } from './types';
 import { storageGet, storageRemove } from '@/lib/safe-storage';
 import { loginPathForSession } from '@/lib/auth-routes';
 import { consumeTurnstileHeader } from '@/lib/turnstile';
@@ -696,6 +696,33 @@ export const api = {
       request<import('./types').ShiftLateLog>(`/assignments/${id}/lateness`, { method: 'POST', body: JSON.stringify(data) }),
     latenessByShift: (data: { guard_id: number; date: string; shift_start: string; site_name: string; late_minutes: number; note?: string }) =>
       request<import('./types').ShiftLateLog>('/assignments/by-shift/lateness', { method: 'POST', body: JSON.stringify(data) }),
+  },
+  upcomingBookings: {
+    list: (params?: { start_date?: string; end_date?: string }): Promise<UpcomingBooking[]> => {
+      const q = new URLSearchParams();
+      if (params?.start_date) q.set('start_date', params.start_date);
+      if (params?.end_date) q.set('end_date', params.end_date);
+      const qs = q.toString();
+      return request<UpcomingBooking[]>(`/upcoming-bookings${qs ? `?${qs}` : ''}`);
+    },
+    create: (data: UpcomingBookingInput & { dates: string[] }): Promise<UpcomingBooking[]> =>
+      request<UpcomingBooking[]>('/upcoming-bookings', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: UpcomingBookingInput & { date: string }): Promise<UpcomingBooking> =>
+      request<UpcomingBooking>(`/upcoming-bookings/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    cancel: (id: number): Promise<UpcomingBooking> =>
+      request<UpcomingBooking>(`/upcoming-bookings/${id}/cancel`, { method: 'POST' }),
+    reopen: (id: number): Promise<UpcomingBooking> =>
+      request<UpcomingBooking>(`/upcoming-bookings/${id}/reopen`, { method: 'POST' }),
+    delete: (id: number): Promise<void> => request<void>(`/upcoming-bookings/${id}`, { method: 'DELETE' }),
+    addToRota: (data: {
+      rota_plan_id: number;
+      booking_ids: number[];
+      on_conflict?: 'vacant' | 'skip';
+    }): Promise<UpcomingBookingImportResult> =>
+      request<UpcomingBookingImportResult>('/upcoming-bookings/add-to-rota', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
   },
   rotaPlans: {
     list: (params?: WorkFilterParams & { compact?: boolean }): Promise<RotaPlanListItem[]> => {

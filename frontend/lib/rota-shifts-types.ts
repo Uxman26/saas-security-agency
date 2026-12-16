@@ -55,7 +55,23 @@ export type ShiftRec = {
   scheduledEnd?: string;
   scheduledStart?: string;
   adjustments?: ShiftAdjustment[];
+  /** Which officer of which upcoming booking this shift came from, as "bookingId:n". */
+  bookingSlot?: string;
+  /** Added from a booking since the last publish, so saving the rota leaves it unpublished. */
+  awaitingPublish?: boolean;
 };
+
+/** A second copy of a shift is a shift of its own, not the booked officer again. */
+export function detachFromBooking(sh: ShiftRec): ShiftRec {
+  if (!sh.bookingSlot && !sh.awaitingPublish) return sh;
+  const copy = { ...sh };
+  delete copy.bookingSlot;
+  delete copy.awaitingPublish;
+  return copy;
+}
+
+/** Planner row that holds shifts nobody is on yet. */
+export const OPEN_EMP_ID = '__open__';
 
 export type EmployeeRec = {
   id: string;

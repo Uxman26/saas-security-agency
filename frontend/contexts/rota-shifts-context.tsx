@@ -17,8 +17,8 @@ import { guardsToEmployees } from '@/lib/rota-guards-pool';
 import { applyPlannerPayload, serializePlannerState } from '@/lib/rota-planner-persist';
 import { buildDayRange, attKey, chargeableHoursForRota, countedHoursForAttendance, dateKey, normalizeSiteKey, parseDateKey, payableHoursForAttendance, shiftPayAmount } from '@/lib/rota-shifts-utils';
 import type { AttendanceRec, EmployeeRec, PayType, RotaJsState, RotaViewMode, ShiftRec } from '@/lib/rota-shifts-types';
-import { SHIFT_COLOR_OPTS, classifyShiftType } from '@/lib/rota-shifts-types';
-import type { RotaPlanDetail } from '@/lib/types';
+import { OPEN_EMP_ID, SHIFT_COLOR_OPTS, classifyShiftType, detachFromBooking } from '@/lib/rota-shifts-types';
+import type { RotaPlanDetail, UpcomingBookingImportResult } from '@/lib/types';
 import { addDays } from 'date-fns';
 
 type InitPayload = {
@@ -154,6 +154,7 @@ type Ctx = {
   setSelectedColor: (c: string) => void;
   setInclBreaks: (v: boolean) => void;
   publishRota: (guardId?: number) => Promise<PublishRotaResult>;
+  addBookingsToRota: (bookingIds: number[], onConflict?: 'vacant' | 'skip') => Promise<UpcomingBookingImportResult>;
   unpublishGuard: (guardId: number) => Promise<PublishRotaResult>;
   unpublishRota: () => Promise<PublishRotaResult>;
   publishedGuardIds: Set<string>;
@@ -186,6 +187,29 @@ export type RateExplanation = {
   /** shift / staff / site = pay rate source; site_bill / pay_fallback = charge rate source. */
   source: 'shift' | 'staff' | 'site' | 'site_bill' | 'pay_fallback' | 'none';
 };
+
+/** Booking shifts of the staff just published (everyone when no id) stop being held back. */
+function markPublished(shifts: RotaJsState['shifts'], guardId?: string): RotaJsState['shifts'] {
+  let changed = false;
+  const out: RotaJsState['shifts'] = {};
+  for (const [empId, byDay] of Object.entries(shifts)) {
+    if (empId === OPEN_EMP_ID || (guardId && empId !== guardId)) {
+      out[empId] = byDay;
+      continue;
+    }
+    out[empId] = Object.fromEntries(
+      Object.entries(byDay || {}).map(([dk, list]) => [
+        dk,
+        (list || []).map((sh) => {
+          if (!sh.awaitingPublish) return sh;
+          changed = true;
+          return { ...sh, awaitingPublish: undefined };
+        }),
+      ])
+    );
+  }
+  return changed ? out : shifts;
+}
 
 const RotaCtx = createContext<Ctx | null>(null);
 
@@ -954,7 +978,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
                 ? Number(sh.shiftRate)
                 : null;
           }
-          addAt(id, dk, { ...sh, shiftRate, payType }, i === 0 ? preserved : undefined);
+          addAt(id, dk, { ...(i === 0 ? sh : detachFromBooking(sh)), shiftRate, payType }, i === 0 ? preserved : undefined);
         });
 
         return { ...s, shifts, attendance };
@@ -1008,7 +1032,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       for (const t of targets) {
         if (!s.days.includes(t)) continue;
         // Same person, so the shift keeps the rate it already has.
-        emp[t] = [...(emp[t] || []), { ...src }];
+        emp[t] = [...(emp[t] || []), { ...detachFromBooking(src) }];
       }
       return { ...s, shifts: { ...s.shifts, [empId]: emp } };
     });
@@ -1018,8 +1042,9 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
     (fromId: string, dk: string, idx: number, empIds: string[], dates: string[]) => {
       pushUndoSnapshot('Copy shift');
       setState((s) => {
-        const src = s.shifts[fromId]?.[dk]?.[idx];
-        if (!src) return s;
+        const booked = s.shifts[fromId]?.[dk]?.[idx];
+        if (!booked) return s;
+        const src = detachFromBooking(booked);
         const targetEmps = empIds.length ? empIds : [fromId];
         const targetDays = (dates.length ? dates : [dk]).filter((d) => s.days.includes(d));
         if (!targetDays.length) return s;
@@ -1046,7 +1071,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       const src = s.shifts[fromId]?.[dk]?.[idx];
       if (!src) return s;
       const toEmp = { ...(s.shifts[toId] || {}) } as Record<string, ShiftRec[]>;
-      toEmp[dk] = [...(toEmp[dk] || []), withStaffRate(s, src, toId)];
+      toEmp[dk] = [...(toEmp[dk] || []), withStaffRate(s, detachFromBooking(src), toId)];
       return { ...s, shifts: { ...s.shifts, [toId]: toEmp } };
     });
   }, [withStaffRate, pushUndoSnapshot]);
@@ -1060,7 +1085,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       const toEmp = { ...(s.shifts[toId] || {}) } as Record<string, ShiftRec[]>;
       for (const dk of Object.keys(from)) {
         const blocks = from[dk] || [];
-        toEmp[dk] = [...(toEmp[dk] || []), ...blocks.map((b) => withStaffRate(s, b, toId))];
+        toEmp[dk] = [...(toEmp[dk] || []), ...blocks.map((b) => withStaffRate(s, detachFromBooking(b), toId))];
       }
       return { ...s, shifts: { ...s.shifts, [toId]: toEmp } };
     });
@@ -1227,6 +1252,19 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       if (rotaPlanId) {
         await saveRotaPlan();
         const result = await api.rotaPlans.publish(rotaPlanId, guardId);
+        // The server has published these now. Keeping the mark here would have the next
+        // save ask for them to be held back again.
+        const only = guardId != null ? String(guardId) : undefined;
+        undoStackRef.current = undoStackRef.current.map((u) => ({ ...u, shifts: markPublished(u.shifts, only) }));
+        setState((s) => {
+          const shifts = markPublished(s.shifts, only);
+          if (shifts === s.shifts) return s;
+          const next = { ...s, shifts };
+          if (serializePlannerState(s) === lastSavedPayloadRef.current) {
+            lastSavedPayloadRef.current = serializePlannerState(next);
+          }
+          return next;
+        });
         if (result.published_guard_ids) {
           setPublishedGuardIds(result.published_guard_ids);
         } else if (guardId != null) {
@@ -1289,6 +1327,30 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       return { created, skipped, errors };
     },
     [rotaPlanId, saveRotaPlan, state.shifts, setPublishedGuardIds, resolveShiftPayType]
+  );
+
+  /** Save, put the chosen bookings on this rota, then show it with their shifts. */
+  const addBookingsToRota = useCallback(
+    async (bookingIds: number[], onConflict?: 'vacant' | 'skip'): Promise<UpcomingBookingImportResult> => {
+      if (!rotaPlanId) throw new Error('Save the rota before adding bookings.');
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      await saveRotaPlan();
+      const result = await api.upcomingBookings.addToRota({
+        rota_plan_id: rotaPlanId,
+        booking_ids: bookingIds,
+        ...(onConflict ? { on_conflict: onConflict } : {}),
+      });
+      if (result.added > 0) {
+        const plan = await api.rotaPlans.get(rotaPlanId);
+        pushUndoSnapshot('Add bookings');
+        loadRotaPlan(plan);
+      }
+      return result;
+    },
+    [rotaPlanId, saveRotaPlan, loadRotaPlan, pushUndoSnapshot]
   );
 
   const unpublishGuard = useCallback(
@@ -1497,6 +1559,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       setSelectedColor,
       setInclBreaks,
       publishRota,
+      addBookingsToRota,
       unpublishGuard,
       unpublishRota,
       publishedGuardIds,
@@ -1564,6 +1627,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       setSelectedColor,
       setInclBreaks,
       publishRota,
+      addBookingsToRota,
       unpublishGuard,
       unpublishRota,
       publishedGuardIds,

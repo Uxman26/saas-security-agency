@@ -60,6 +60,7 @@ export const PRIVATE_ROOTS = [
   'vendors',
   'assignments',
   'rota',
+  'upcoming-bookings',
   'payroll',
   'allowances',
   'invoices',

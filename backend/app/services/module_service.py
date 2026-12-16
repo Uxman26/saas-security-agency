@@ -53,6 +53,7 @@ MODULE_SEED: tuple[tuple[str, str, str, str, int, str], ...] = (
     ("documents", "Documents & Forms", "FolderOpen", "/documents", 17, "sectionHr"),
     # Scheduling — planning who works when.
     ("rota", "Rotas & Shifts", "Calendar", "/rota", 20, "sectionScheduling"),
+    ("upcoming_bookings", "Upcoming Bookings", "CalendarPlus", "/upcoming-bookings", 21, "sectionScheduling"),
     ("rota_payable", "Rota — Payable amounts", "PoundSterling", "", 21, "sectionScheduling"),
     ("assignments", "Assignments", "ClipboardList", "/assignments", 22, "sectionScheduling"),
     ("special_days", "Special days", "Calendar", "/settings/special-days", 23, "sectionScheduling"),
@@ -711,5 +712,10 @@ def backfill_role_module_permissions(db: Session) -> None:
                     merged = dict(full[key])
                     merged.update(cell)
                     full[key] = merged
+            # Upcoming Bookings shipped after Rotas and feeds them: a role starts with its
+            # rota access, then keeps whatever is saved for it.
+            if "upcoming_bookings" in full and "upcoming_bookings" not in preserved:
+                rota_cell = full.get("rota") or {}
+                full["upcoming_bookings"] = {a: bool(rota_cell.get(a)) for a in ("view", "create", "edit", "delete")}
         sync_role_permissions_from_matrix(db, role, full)
     db.commit()

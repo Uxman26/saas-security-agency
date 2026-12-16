@@ -2480,6 +2480,94 @@ class PortalLoginOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+_HM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class _UpcomingBookingFields(BaseModel):
+    client_id: int
+    site_id: int
+    title: str = Field(min_length=1, max_length=120)
+    shift_start: str = Field(pattern=_HM)
+    shift_end: str = Field(pattern=_HM)
+    officers_required: int = Field(default=1, ge=1, le=100)
+    role: Optional[str] = Field(default=None, max_length=80)
+    break_minutes: int = Field(default=0, ge=0, le=720)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    client_reference: Optional[str] = Field(default=None, max_length=80)
+    guard_ids: list[int] = Field(default_factory=list, max_length=100)
+    # Save even though an officer already has work at that time.
+    allow_conflicts: bool = False
+
+    @field_validator("title", "role", "notes", "client_reference", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class UpcomingBookingCreate(_UpcomingBookingFields):
+    dates: list[date] = Field(min_length=1, max_length=90)
+
+
+class UpcomingBookingUpdate(_UpcomingBookingFields):
+    date: _Date
+
+
+class UpcomingBookingGuard(BaseModel):
+    id: int
+    name: str
+
+
+class UpcomingBookingRota(BaseModel):
+    id: int
+    name: str
+
+
+class UpcomingBookingResponse(BaseModel):
+    id: int
+    client_id: int
+    client_name: str
+    site_id: int
+    site_name: str
+    title: str
+    date: _Date
+    shift_start: str
+    shift_end: str
+    officers_required: int
+    role: Optional[str] = None
+    break_minutes: int = 0
+    notes: Optional[str] = None
+    client_reference: Optional[str] = None
+    guard_ids: list[int] = []
+    # Who is on it now: from the rota once a place is on one, from the booking until then.
+    guards: list[UpcomingBookingGuard] = []
+    officers_on_rota: int = 0
+    status: Literal["pending", "partial", "added", "cancelled"]
+    allocation: Literal["unallocated", "partial", "allocated"]
+    rotas: list[UpcomingBookingRota] = []
+    created_at: Optional[datetime] = None
+
+
+class UpcomingBookingConflict(BaseModel):
+    booking_id: Optional[int] = None
+    title: str
+    date: _Date
+    guard_id: int
+    guard_name: str
+    clashes_with: str
+
+
+class UpcomingBookingImport(BaseModel):
+    rota_plan_id: int
+    booking_ids: list[int] = Field(min_length=1, max_length=200)
+    on_conflict: Optional[Literal["vacant", "skip"]] = None
+
+
+class UpcomingBookingImportResult(BaseModel):
+    added: int
+    vacant: int
+    left_on_booking: int = 0
+
+
 class StaffRequestCreate(BaseModel):
     client_id: Optional[int] = None
     site_id: int

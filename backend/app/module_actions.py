@@ -157,6 +157,8 @@ MODULE_ACTIONS: dict[str, tuple[ActionDef, ...]] = {
         ActionDef("log_early_finish", "Log early finish", "edit"),
         ActionDef("log_lateness", "Log lateness", "edit"),
     ),
+    # Adding a booking to a rota is an edit of that rota, so it is guarded by rota.edit.
+    "upcoming_bookings": CRUD,
     "rota_payable": (VIEW,),
     "patrol": CRUD
     + ARCHIVING

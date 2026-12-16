@@ -18,8 +18,10 @@ import { downloadPlannerRotaCsv, downloadPlannerRotaPdf } from '@/lib/rota-plann
 import { renderShiftPreviewPdf } from '@/lib/shift-preview-image';
 import { downloadBlob } from '@/lib/download-blob';
 import type { AttStatus, AttendanceRec, EmployeeRec, RotaViewMode, ShiftAdjustment, ShiftRec, ShiftType } from '@/lib/rota-shifts-types';
-import { SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, hasAgreedHours, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
+import { OPEN_EMP_ID, SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, hasAgreedHours, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
 import type { RotaPlanListItem } from '@/lib/types';
+import { AddBookingsDialog } from '@/components/rota/add-bookings-dialog';
+import { isWaitingForRota, useRefreshUpcomingBookings, useUpcomingBookings } from '@/hooks/use-upcoming-bookings';
 import { ShiftDialog } from '@/components/rota/shift-dialog';
 import { DeleteShiftsDialog } from '@/components/rota/delete-shifts-dialog';
 import { ShiftPreviewDialog, buildShiftImageData } from '@/components/rota/shift-preview-dialog';
@@ -43,6 +45,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   CalendarPlus,
+  CalendarClock,
   ClipboardList,
   ListChecks,
   Check,
@@ -358,6 +361,7 @@ export function RotaCalendarClient() {
   const canCreateShift = !portal && canModule(user, 'rota', 'create');
   const canDeleteShift = !portal && canModule(user, 'rota', 'delete');
   const canPublishRota = !portal && canModule(user, 'rota', 'publish');
+  const canAddBookings = canEditRota && canModule(user, 'upcoming_bookings', 'view');
   const canUnpublishRota = !portal && canModule(user, 'rota', 'unpublish');
   const canUnpublishGuard = !portal && canModule(user, 'rota', 'unpublish_guard');
   const canExportRota = canModule(user, 'rota', 'export');
@@ -446,6 +450,7 @@ export function RotaCalendarClient() {
     isEmployeePublished,
     setPublishedGuardIds,
     saveRotaPlan,
+    addBookingsToRota,
   } = useRotaShifts();
 
   const [publishing, setPublishing] = useState(false);
@@ -584,6 +589,34 @@ export function RotaCalendarClient() {
     router.push(`/rota/calendar?id=${plan.id}`);
     setSwitchingPlan(null);
   };
+
+  /** Upcoming bookings that fall in this rota's days and are not wholly on a rota yet. */
+  const [bookingsOpen, setBookingsOpen] = useState(false);
+  const { data: periodBookings = [], isFetching: bookingsLoading, refetch: refetchBookings } = useUpcomingBookings(
+    { start_date: state.days[0], end_date: state.days[state.days.length - 1] },
+    canAddBookings && state.days.length > 0
+  );
+  const refreshBookings = useRefreshUpcomingBookings();
+  const waitingBookings = useMemo(
+    () => periodBookings.filter((b) => isWaitingForRota(b) && state.days.includes(b.date)),
+    [periodBookings, state.days]
+  );
+  // Deleting a booked shift (or undoing that) changes what is waiting, once it has saved.
+  const bookedShiftCount = useMemo(
+    () =>
+      Object.values(state.shifts).reduce(
+        (n, byDay) => n + Object.values(byDay || {}).reduce((m, l) => m + (l || []).filter((s) => s.bookingSlot).length, 0),
+        0
+      ),
+    [state.shifts]
+  );
+  const seenBookedRef = useRef(bookedShiftCount);
+  useEffect(() => {
+    if (!canAddBookings || seenBookedRef.current === bookedShiftCount) return;
+    seenBookedRef.current = bookedShiftCount;
+    const t = setTimeout(() => void refetchBookings(), 3000);
+    return () => clearTimeout(t);
+  }, [bookedShiftCount, canAddBookings, refetchBookings]);
 
   const shiftCount = useMemo(() => {
     let n = 0;
@@ -2734,6 +2767,27 @@ export function RotaCalendarClient() {
               </Button>
             </>
           )}
+          {canAddBookings ? (
+            <Button
+              variant={waitingBookings.length ? 'secondary' : 'outline'}
+              size="sm"
+              type="button"
+              className="shrink-0"
+              onClick={() => {
+                void refetchBookings();
+                setBookingsOpen(true);
+              }}
+              title={
+                waitingBookings.length
+                  ? `${waitingBookings.length} upcoming booking${waitingBookings.length === 1 ? '' : 's'} waiting for these dates`
+                  : 'Upcoming bookings: none waiting for these dates'
+              }
+            >
+              <CalendarClock className="size-3.5" />
+              <span className={toolLabel}>Upcoming Bookings</span>
+              <span className="tabular-nums">({waitingBookings.length})</span>
+            </Button>
+          ) : null}
           {canExportRota ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -3275,7 +3329,7 @@ export function RotaCalendarClient() {
                           {shiftsInTimeOrder(list).map(({ shift: sh, idx }) => {
                             const att = state.attendance[attKey(emp.id, dk, idx)];
                             const attStatus = att ? normalizeAttStatus(att.status) : null;
-                            const attMissing = isAttendanceMissing(dk, sh, att);
+                            const attMissing = emp.id !== OPEN_EMP_ID && isAttendanceMissing(dk, sh, att);
                             if (!shiftMatchesFilters(emp.id, dk, idx, sh)) return null;
                             const menuOpen = shiftMenu?.empId === emp.id && shiftMenu?.dk === dk && shiftMenu.idx === idx;
                             const conflicts = shiftConflicts.get(shiftConflictKey(emp.id, dk, idx)) || [];
@@ -3351,6 +3405,11 @@ export function RotaCalendarClient() {
                                   <Clock className="absolute top-1 right-1 size-3 text-rose-600 dark:text-rose-400" />
                                 ) : null}
                                 <ShiftRotaSections shift={sh} attendance={att} compact />
+                                {sh.awaitingPublish && publishedGuardIds.size > 0 ? (
+                                  <div className="mt-0.5 text-[8px] font-semibold text-sky-700 dark:text-sky-300">
+                                    Not published
+                                  </div>
+                                ) : null}
                                 {conflicts.length === 0 && attMissing ? (
                                   <div className="mt-0.5 text-[8px] font-semibold text-rose-700 dark:text-rose-300">
                                     Attendance not marked
@@ -3445,7 +3504,7 @@ export function RotaCalendarClient() {
                       busy={publishingEmpId === emp.id}
                       disabled={publishingEmpId === emp.id || publishing || unpublishing}
                       name={emp.name}
-                      canPublish={canPublishRota}
+                      canPublish={canPublishRota && emp.id !== OPEN_EMP_ID}
                       canUnpublish={canUnpublishGuard}
                       onPublish={() => toggleEmployeePublished(emp, true)}
                       onUnpublish={() => toggleEmployeePublished(emp, false)}
@@ -3705,6 +3764,19 @@ export function RotaCalendarClient() {
           </div>
         </div>
       )}
+
+      {bookingsOpen ? (
+        <AddBookingsDialog
+          bookings={waitingBookings}
+          loading={bookingsLoading}
+          onAdd={async (ids, onConflict) => {
+            const result = await addBookingsToRota(ids, onConflict);
+            void refreshBookings();
+            return result;
+          }}
+          onClose={() => setBookingsOpen(false)}
+        />
+      ) : null}
 
       <ShiftDialog
         open={shiftOpen}

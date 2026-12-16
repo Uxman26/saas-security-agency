@@ -1397,7 +1397,7 @@ def _slot_map_for_plan(db: Session, plan: RotaPlan, payload: dict) -> dict[int, 
             if not isinstance(block, dict):
                 continue
             key = f"{eid}:{dk}:{slot}"
-            if key in used:
+            if key in used or block.get("awaitingPublish"):
                 continue
             start = (block.get("scheduledStart") or block.get("start") or "").strip()
             if start and (a.shift_start or "").strip() and start != (a.shift_start or "").strip():
@@ -1615,6 +1615,7 @@ def update_rota_plan(db: Session, user_id: int, plan_id: int, data: RotaPlanUpda
         incoming = payload["planner_data"]
         if not is_undo:
             incoming = _enforce_rates_on_reassign(db, company.id, prev_planner, incoming)
+        incoming = _drop_stale_awaiting_publish(prev_planner, incoming)
         plan.planner_data = incoming
         span = _span_from_planner_days(plan.planner_data)
         if span:
@@ -1664,7 +1665,7 @@ def update_rota_plan(db: Session, user_id: int, plan_id: int, data: RotaPlanUpda
             }
             structural = bool(changed_guards)
             if structural:
-                _publish_guards(db, user_id, plan.id, changed_guards)
+                _publish_guards(db, user_id, plan.id, changed_guards, include_awaiting=False)
             # Rate and job type are not part of a shift's identity, so editing them on a
             # published shift never triggered a republish and the assignment kept the old
             # figures. Carry them across in place.
@@ -1767,10 +1768,63 @@ def publish_rota_plan(
     return _publish_guards(db, user_id, plan_id, {guard_id} if guard_id is not None else None)
 
 
+def _clear_awaiting_publish(data: dict, guard_ids: Optional[set[int]] = None) -> bool:
+    """Drop the "not published yet" mark from the shifts being published now."""
+    changed = False
+    for emp_id, by_d in (data.get("shifts") or {}).items():
+        try:
+            gid = int(emp_id)
+        except (TypeError, ValueError):
+            continue
+        if guard_ids is not None and gid not in guard_ids:
+            continue
+        for blocks in (by_d or {}).values():
+            for sh in blocks or []:
+                if isinstance(sh, dict) and sh.pop("awaitingPublish", None) is not None:
+                    changed = True
+    return changed
+
+
+def _drop_stale_awaiting_publish(old_json: Optional[str], new_json: Optional[str]) -> Optional[str]:
+    """A booking shift published already cannot go back to "not published" by a late save.
+
+    A rota screen still holding the copy it loaded before the publish would otherwise send
+    the mark back, and the save would quietly withdraw the published shift.
+    """
+    if not new_json or '"awaitingPublish"' not in new_json or not old_json:
+        return new_json
+    try:
+        old, new = json.loads(old_json), json.loads(new_json)
+    except (json.JSONDecodeError, TypeError):
+        return new_json
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return new_json
+
+    def _blocks(data: dict):
+        for by_d in (data.get("shifts") or {}).values():
+            for blocks in (by_d or {}).values():
+                yield from (sh for sh in blocks or [] if isinstance(sh, dict))
+
+    settled = {sh["bookingSlot"] for sh in _blocks(old) if sh.get("bookingSlot") and not sh.get("awaitingPublish")}
+    changed = False
+    for sh in _blocks(new):
+        if sh.get("awaitingPublish") and sh.get("bookingSlot") in settled:
+            sh.pop("awaitingPublish")
+            changed = True
+    return json.dumps(new) if changed else new_json
+
+
 def _publish_guards(
-    db: Session, user_id: int, plan_id: int, guard_ids: Optional[set[int]] = None
+    db: Session,
+    user_id: int,
+    plan_id: int,
+    guard_ids: Optional[set[int]] = None,
+    include_awaiting: bool = True,
 ) -> RotaPlanPublishResult:
     """Rebuild the assignment rows for ``guard_ids`` (every guard when None) in one pass.
+
+    ``include_awaiting`` is False when a plain save is refreshing shifts that are already
+    out: shifts added from a booking then stay off until someone presses Publish.
 
     Saving a published rota used to republish each changed employee with its own call,
     and every call reloaded the company's sites, guards and rate history from scratch.
@@ -1795,6 +1849,8 @@ def _publish_guards(
         raise HTTPException(status_code=404, detail="Staff not found")
     # The rota-notify and attendance helpers take one guard or all of them.
     only_guard = next(iter(guard_ids)) if guard_ids is not None and len(guard_ids) == 1 else None
+    if include_awaiting and _clear_awaiting_publish(data, guard_ids):
+        plan.planner_data = json.dumps(data)
 
     def _before_fp():
         if guard_ids is None or only_guard is not None:
@@ -1865,7 +1921,7 @@ def _publish_guards(
         try:
             emp_guard_id = int(emp_id)
         except (TypeError, ValueError):
-            skipped += 1
+            # The Open shifts row: nobody is on those yet, so there is nothing to publish.
             continue
         if guard_ids is not None and emp_guard_id not in guard_ids:
             continue
@@ -1875,6 +1931,8 @@ def _publish_guards(
             continue
         for dk, day_shifts in (by_d or {}).items():
             for idx, sh in enumerate(day_shifts or []):
+                if sh.get("awaitingPublish"):
+                    continue
                 site_name = (sh.get("site") or "").strip()
                 site_id = _resolve_site_id(site_name, sh.get("color"))
                 if not site_id:

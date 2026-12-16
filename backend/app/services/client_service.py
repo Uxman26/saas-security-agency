@@ -195,7 +195,7 @@ def restore_client(db: Session, client_id: int, user_id: int) -> Client:
 
 def client_delete_impact(db: Session, client_id: int, user_id: int) -> dict:
     """What a permanent delete would destroy, so the confirmation can say it out loud."""
-    from app.models import ClientContractRenewal, Invoice, StaffRequest, User
+    from app.models import ClientContractRenewal, Invoice, StaffRequest, UpcomingBooking, User
 
     client, company = _client_for_write(db, client_id, user_id)
     sites = db.query(Site).filter(Site.client_id == client.id, Site.company_id == company.id).count()
@@ -205,6 +205,7 @@ def client_delete_impact(db: Session, client_id: int, user_id: int) -> dict:
         .filter(ClientContractRenewal.client_id == client.id)
         .count(),
         "staff requests": db.query(StaffRequest).filter(StaffRequest.client_id == client.id).count(),
+        "upcoming bookings": db.query(UpcomingBooking).filter(UpcomingBooking.client_id == client.id).count(),
         "portal logins": db.query(User).filter(User.client_id == client.id).count(),
     }
     records = [{"label": k, "count": v} for k, v in counts.items() if v]
@@ -227,13 +228,14 @@ def delete_client(db: Session, client_id: int, user_id: int) -> None:
     Its sites are kept and unlinked — a site is a place that still exists whoever is
     paying for it, and deleting it here would take its rota history with it.
     """
-    from app.models import User
+    from app.models import UpcomingBooking, User
 
     client, company = _client_for_write(db, client_id, user_id)
     impact = client_delete_impact(db, client_id, user_id)
     db.query(Site).filter(Site.client_id == client_id, Site.company_id == company.id).update(
         {Site.client_id: None}, synchronize_session=False
     )
+    db.query(UpcomingBooking).filter(UpcomingBooking.client_id == client.id).delete(synchronize_session=False)
     db.query(User).filter(User.client_id == client.id).update(
         {User.client_id: None, User.is_active: False}, synchronize_session=False
     )

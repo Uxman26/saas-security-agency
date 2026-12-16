@@ -1037,6 +1037,58 @@ export interface Assignment {
   created_at: string;
 }
 
+/** Work booked ahead of its rota, one row per date. */
+export interface UpcomingBooking {
+  id: number;
+  client_id: number;
+  client_name: string;
+  site_id: number;
+  site_name: string;
+  title: string;
+  date: string;
+  shift_start: string;
+  shift_end: string;
+  officers_required: number;
+  role?: string | null;
+  break_minutes: number;
+  notes?: string | null;
+  client_reference?: string | null;
+  guard_ids: number[];
+  /** From the rota once a place is on one, from the booking until then. */
+  guards: { id: number; name: string }[];
+  officers_on_rota: number;
+  status: 'pending' | 'partial' | 'added' | 'cancelled';
+  allocation: 'unallocated' | 'partial' | 'allocated';
+  rotas: { id: number; name: string }[];
+  created_at?: string | null;
+}
+
+export type UpcomingBookingInput = {
+  client_id: number;
+  site_id: number;
+  title: string;
+  shift_start: string;
+  shift_end: string;
+  officers_required: number;
+  role?: string | null;
+  break_minutes: number;
+  notes?: string | null;
+  client_reference?: string | null;
+  guard_ids: number[];
+  allow_conflicts?: boolean;
+};
+
+export type UpcomingBookingConflict = {
+  booking_id?: number | null;
+  title: string;
+  date: string;
+  guard_id: number;
+  guard_name: string;
+  clashes_with: string;
+};
+
+export type UpcomingBookingImportResult = { added: number; vacant: number; left_on_booking: number };
+
 export interface ShiftOvertimeLog {
   id: number;
   assignment_id?: number | null;

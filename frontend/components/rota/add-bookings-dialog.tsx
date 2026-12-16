@@ -1,0 +1,161 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { CalendarCheck } from 'lucide-react';
+import { BookingConflictList } from '@/components/bookings/booking-conflicts';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { bookingConflicts } from '@/hooks/use-upcoming-bookings';
+import { fmtShortDate } from '@/lib/rota-shifts-utils';
+import { toast, toastMutationError } from '@/lib/toast';
+import { cn } from '@/lib/utils';
+import type { UpcomingBooking, UpcomingBookingConflict, UpcomingBookingImportResult } from '@/lib/types';
+
+type Props = {
+  /** Bookings inside this rota's dates that are not wholly on a rota yet. */
+  bookings: UpcomingBooking[];
+  loading: boolean;
+  onAdd: (ids: number[], onConflict?: 'vacant' | 'skip') => Promise<UpcomingBookingImportResult>;
+  onClose: () => void;
+};
+
+const shifts = (n: number) => `${n} shift${n === 1 ? '' : 's'}`;
+
+export function AddBookingsDialog({ bookings, loading, onAdd, onClose }: Props) {
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [conflicts, setConflicts] = useState<UpcomingBookingConflict[] | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // One that was added elsewhere while this was open is no longer on offer.
+  const selected = useMemo(() => bookings.filter((b) => picked.has(b.id)).map((b) => b.id), [bookings, picked]);
+  const allPicked = bookings.length > 0 && selected.length === bookings.length;
+
+  const change = (next: Set<number>) => {
+    setConflicts(null);
+    setPicked(next);
+  };
+
+  const add = async (onConflict?: 'vacant' | 'skip') => {
+    setBusy(true);
+    try {
+      const r = await onAdd(selected, onConflict);
+      if (r.added === 0) {
+        toast.info('Nothing was added. The officers with clashes stay on their booking.');
+      } else {
+        toast.success(
+          [
+            `${shifts(r.added)} added, not published yet`,
+            r.vacant ? `${r.vacant} vacant` : '',
+            r.left_on_booking ? `${r.left_on_booking} left on the booking` : '',
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          { duration: 4000 }
+        );
+      }
+      onClose();
+    } catch (err) {
+      const found = bookingConflicts(err);
+      if (found) setConflicts(found);
+      else toastMutationError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Available bookings for selected rota period</DialogTitle>
+          <DialogDescription>
+            Allocated officers get their shift. Places with nobody on them go to the Open shifts row. Nothing is
+            published until you publish the rota.
+          </DialogDescription>
+        </DialogHeader>
+        {bookings.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 py-8 text-center text-sm text-muted-foreground">
+            <CalendarCheck className="size-8 opacity-60" />
+            {loading ? 'Loading bookings…' : 'No bookings are waiting for these dates.'}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <label className="flex cursor-pointer items-center gap-2.5 px-3 text-sm font-medium">
+              <input
+                type="checkbox"
+                checked={allPicked}
+                onChange={() => change(allPicked ? new Set() : new Set(bookings.map((b) => b.id)))}
+              />
+              Select all
+            </label>
+            <ul className={cn('space-y-2 overflow-y-auto', conflicts ? 'max-h-[24vh]' : 'max-h-[45vh]')}>
+              {bookings.map((b) => {
+                const left = b.officers_required - b.officers_on_rota;
+                return (
+                  <li key={b.id}>
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 hover:bg-muted/50 has-checked:border-primary has-checked:bg-primary/5">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={picked.has(b.id)}
+                        onChange={() => {
+                          const next = new Set(picked);
+                          if (!next.delete(b.id)) next.add(b.id);
+                          change(next);
+                        }}
+                      />
+                      <span className="min-w-0 flex-1 text-sm">
+                        <span className="block font-semibold">
+                          {b.title} <span className="font-normal text-muted-foreground">· {b.client_name}, {b.site_name}</span>
+                        </span>
+                        <span className="block text-xs text-muted-foreground tabular-nums">
+                          {fmtShortDate(b.date)} | {b.shift_start}–{b.shift_end} | {left} officer{left === 1 ? '' : 's'}
+                          {b.officers_on_rota ? ` still to add of ${b.officers_required}` : ''}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {b.guards.length ? b.guards.map((g) => g.name).join(', ') : 'No guards allocated yet'}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
+        {conflicts ? (
+          <>
+            <BookingConflictList conflicts={conflicts} />
+            <p className="text-sm text-muted-foreground">
+              Nothing has been added. Add those shifts with nobody on them, or leave them on the booking for now?
+            </p>
+          </>
+        ) : null}
+        <DialogFooter className="sm:items-center">
+          <Link href="/upcoming-bookings" className="text-sm font-medium text-primary hover:underline sm:mr-auto">
+            Manage bookings
+          </Link>
+          {conflicts ? (
+            <>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => void add('skip')}>
+                Leave on booking
+              </Button>
+              <Button type="button" disabled={busy} onClick={() => void add('vacant')}>
+                Add as vacant
+              </Button>
+            </>
+          ) : (
+            <Button type="button" disabled={busy || selected.length === 0} onClick={() => void add()}>
+              {busy
+                ? 'Adding…'
+                : selected.length === 0
+                  ? 'Add to rota'
+                  : `Add ${selected.length} selected booking${selected.length === 1 ? '' : 's'} to rota`}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

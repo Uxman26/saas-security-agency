@@ -513,6 +513,7 @@ def _purge_site_dependents(db: Session, site_id: int) -> None:
         SiteRate,
         StaffRequest,
         Task,
+        UpcomingBooking,
         UserSite,
     )
     from app.services import shift_audit_service
@@ -599,6 +600,7 @@ def _purge_site_dependents(db: Session, site_id: int) -> None:
     _delete(UserSite, UserSite.site_id == site_id)
     _delete(SiteRate, SiteRate.site_id == site_id)
     _delete(StaffRequest, StaffRequest.site_id == site_id)
+    _delete(UpcomingBooking, UpcomingBooking.site_id == site_id)
     _delete(ContractorAssignment, ContractorAssignment.site_id == site_id)
 
     # A recurring invoice for a site that no longer exists must stop raising invoices.
@@ -681,6 +683,7 @@ def _site_impact_counts(db: Session, site: Site) -> dict:
         PatrolRoute,
         SiteRate,
         StaffRequest,
+        UpcomingBooking,
         UserSite,
     )
 
@@ -694,6 +697,7 @@ def _site_impact_counts(db: Session, site: Site) -> dict:
         "patrol checkpoints": _n(PatrolCheckpoint.id, PatrolCheckpoint.site_id == site.id),
         "site rates": _n(SiteRate.id, SiteRate.site_id == site.id),
         "staff requests": _n(StaffRequest.id, StaffRequest.site_id == site.id),
+        "upcoming bookings": _n(UpcomingBooking.id, UpcomingBooking.site_id == site.id),
         "lone-worker policies": _n(LoneWorkerPolicy.id, LoneWorkerPolicy.site_id == site.id),
         "login site pins": _n(UserSite.id, UserSite.site_id == site.id),
     }

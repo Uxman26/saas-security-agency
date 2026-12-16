@@ -12,6 +12,7 @@ export const MODULE_MESSAGE_KEYS: Record<string, string> = {
   staff_requests: 'staffRequests',
   documents: 'documents',
   rota: 'rota',
+  upcoming_bookings: 'upcomingBookings',
   rota_payable: 'rotaPayable',
   assignments: 'assignments',
   special_days: 'specialDays',

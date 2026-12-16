@@ -560,18 +560,29 @@ export default function AttendancePage() {
   ];
   const bookProps = { canBook: canCreateMod, canMark: canMarkOnRota, onBookOn: openBookOn, onBookOff: openBookOff };
 
+  // Every summary card opens the shifts behind its figure.
+  const viewRecords = (status: AttStatusFilter) => ({ label: 'View', onClick: () => openRecords(status) });
+  const viewExceptions = (section: string) => ({
+    label: 'View',
+    onClick: () => {
+      setTab('exceptions');
+      // The section only exists once the Exceptions tab has rendered.
+      window.setTimeout(() => document.getElementById(section)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    },
+  });
   const secondaryStats: StatCardSpec[] = [
-    { key: 'last_min', label: 'Last-Minute Booking', value: metrics.lastMinute, icon: Clock, tone: 'info' },
-    { key: 'no_show', label: 'No Show', value: metrics.noShow, icon: AlertTriangle, tone: metrics.noShow ? 'danger' : 'muted' },
-    { key: 'early', label: 'Finished Early', value: metrics.finishedEarly, icon: Clock, tone: 'warning' },
-    { key: 'ot', label: 'Overtime', value: metrics.overtime, icon: Clock, tone: 'info' },
-    { key: 'c_paid', label: 'Cancelled - Paid', value: metrics.cancelledPaid, icon: PoundSterling, tone: 'info' },
+    { key: 'last_min', label: 'Last-Minute Booking', value: metrics.lastMinute, icon: Clock, tone: 'info', action: viewRecords('last_min_cover') },
+    { key: 'no_show', label: 'No Show', value: metrics.noShow, icon: AlertTriangle, tone: metrics.noShow ? 'danger' : 'muted', action: viewRecords('no_show') },
+    { key: 'early', label: 'Finished Early', value: metrics.finishedEarly, icon: Clock, tone: 'warning', action: viewRecords('finished_early') },
+    { key: 'ot', label: 'Overtime', value: metrics.overtime, icon: Clock, tone: 'info', action: viewRecords('overtime') },
+    { key: 'c_paid', label: 'Cancelled - Paid', value: metrics.cancelledPaid, icon: PoundSterling, tone: 'info', action: viewRecords('cancelled_paid') },
     {
       key: 'c_unpaid',
       label: 'Cancelled - Not Paid',
       value: metrics.cancelledNotPaid,
       icon: AlertTriangle,
       tone: metrics.cancelledNotPaid ? 'warning' : 'muted',
+      action: viewRecords('cancelled'),
     },
     {
       key: 'not_on',
@@ -579,7 +590,7 @@ export default function AttendancePage() {
       value: metrics.notBookedOn,
       icon: AlertTriangle,
       tone: metrics.notBookedOn ? 'danger' : 'muted',
-      action: metrics.notBookedOn ? { label: 'View', onClick: () => setTab('exceptions') } : undefined,
+      action: viewExceptions('not-booked-on'),
     },
     {
       key: 'not_off',
@@ -587,7 +598,7 @@ export default function AttendancePage() {
       value: metrics.notBookedOff,
       icon: AlertTriangle,
       tone: metrics.notBookedOff ? 'warning' : 'muted',
-      action: metrics.notBookedOff ? { label: 'View', onClick: () => setTab('exceptions') } : undefined,
+      action: viewExceptions('not-booked-off'),
     },
   ];
 
@@ -864,6 +875,7 @@ export default function AttendancePage() {
 
           {tab === 'exceptions' && (
             <div className="space-y-6">
+              <div id="not-booked-on" className="scroll-mt-20">
               <ResultsCard title="Not Booked On" count={exceptions.notBookedOn.length}>
                 <div className="overflow-x-auto p-4">
                   {exceptions.notBookedOn.length === 0 ? (
@@ -904,7 +916,9 @@ export default function AttendancePage() {
                   )}
                 </div>
               </ResultsCard>
+              </div>
 
+              <div id="not-booked-off" className="scroll-mt-20">
               <ResultsCard title="Not Booked Off" count={exceptions.notBookedOff.length}>
                 <div className="overflow-x-auto p-4">
                   {exceptions.notBookedOff.length === 0 ? (
@@ -945,6 +959,7 @@ export default function AttendancePage() {
                   )}
                 </div>
               </ResultsCard>
+              </div>
 
               <ResultsCard
                 title="Late / No Show"

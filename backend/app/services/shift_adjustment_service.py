@@ -672,8 +672,21 @@ def overtime_report_rows(
     )
     if guard_id:
         q = q.filter(ShiftOvertimeLog.guard_id == guard_id)
+    # Imported here: attendance_service imports this module.
+    from app.services.attendance_service import recorded_overtime
+
+    logs = q.all()
+    marks = {
+        (m.assignment_id, m.guard_id): m
+        for m in db.query(Attendance)
+        .filter(Attendance.assignment_id.in_({log.assignment_id for log in logs if log.assignment_id}))
+        .all()
+    }
     rows = []
-    for log in q.all():
+    for log in logs:
+        # Only overtime somebody recorded, not entries a late clock-out used to create.
+        if recorded_overtime(log, marks.get((log.assignment_id, log.guard_id))) is None:
+            continue
         extra = max(0, _parse_mins(log.new_end) - _parse_mins(log.scheduled_end))
         rows.append(
             {

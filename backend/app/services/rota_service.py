@@ -17,6 +17,7 @@ from app.services.attendance_service import (
     CANCELLED_STATUSES,
     _company_zone,
     compute_worked_hours,
+    recorded_overtime,
     gps_verified_for,
     parse_gps_accuracy_m,
 )
@@ -308,7 +309,7 @@ def list_rota_details(
     for a in rows:
         att = att_map.get(a.id)
         late_log = late_map.get(a.id)
-        ot_log = ot_map.get(a.id)
+        ot_log = recorded_overtime(ot_map.get(a.id), att)
         ef_log = ef_map.get(a.id)
         # Same rules as rota_plan_service._unmarked_counts.
         marked = bool(late_log) or bool(att and (att.booked_at or (att.status or "").strip()))

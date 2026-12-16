@@ -1685,6 +1685,9 @@ class AttendanceResponse(AttendanceBase):
     overtime_end: Optional[str] = None
     early_finish_end: Optional[str] = None
     late_minutes: Optional[int] = None
+    # Booked off after the end, or never booked off once the shift was over (minutes None).
+    late_book_off: bool = False
+    late_off_minutes: Optional[int] = None
     scheduled_hours: Optional[float] = None
     actual_hours: Optional[float] = None
     location_name: Optional[str] = None

@@ -34,7 +34,7 @@ def notify_oversight_clock_event(
     actor_user_id: Optional[int] = None,
     late: bool = False,
     early_finish: bool = False,
-    overtime: bool = False,
+    late_off: bool = False,
 ) -> int:
     """Create inbox + FCM rows for oversight users. Returns number of recipients notified."""
     from app.models import User
@@ -76,8 +76,8 @@ def notify_oversight_clock_event(
         qualifier = " (late)"
     elif book_off and early_finish:
         qualifier = " (early finish)"
-    elif book_off and overtime:
-        qualifier = " (overtime)"
+    elif book_off and late_off:
+        qualifier = " (late book off)"
 
     recipients: list[int] = []
     seen: set[int] = set()

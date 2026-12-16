@@ -151,6 +151,9 @@ function isFutureLocalInput(v: string) {
   return !!iso && new Date(iso).getTime() > Date.now();
 }
 
+/** "7m", "1h 5m": how far past the end of the shift somebody booked off. */
+const lateSpan = (mins: number) => (mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}`);
+
 const LIVE_REFRESH_MS = 30_000;
 
 export default function AttendancePage() {
@@ -575,6 +578,7 @@ export default function AttendancePage() {
     { key: 'no_show', label: 'No Show', value: metrics.noShow, icon: AlertTriangle, tone: metrics.noShow ? 'danger' : 'muted', action: viewRecords('no_show') },
     { key: 'early', label: 'Finished Early', value: metrics.finishedEarly, icon: Clock, tone: 'warning', action: viewRecords('finished_early') },
     { key: 'ot', label: 'Overtime', value: metrics.overtime, icon: Clock, tone: 'info', action: viewRecords('overtime') },
+    { key: 'late_off', label: 'Late Booked Off', value: metrics.lateBookOff, icon: Clock, tone: 'warning', action: viewRecords('late_book_off') },
     { key: 'c_paid', label: 'Cancelled - Paid', value: metrics.cancelledPaid, icon: PoundSterling, tone: 'info', action: viewRecords('cancelled_paid') },
     {
       key: 'c_unpaid',
@@ -1029,6 +1033,7 @@ export default function AttendancePage() {
                           <TableHead>No Show</TableHead>
                           <TableHead>Early</TableHead>
                           <TableHead>OT</TableHead>
+                          <TableHead>Late Off</TableHead>
                           <TableHead>Cancel Paid</TableHead>
                           <TableHead>Cancel Not Paid</TableHead>
                         </TableRow>
@@ -1044,6 +1049,7 @@ export default function AttendancePage() {
                             <TableCell className={g.noShow ? 'text-destructive font-semibold' : ''}>{g.noShow}</TableCell>
                             <TableCell>{g.finishedEarly}</TableCell>
                             <TableCell>{g.overtime}</TableCell>
+                            <TableCell>{g.lateBookOff}</TableCell>
                             <TableCell>{g.cancelledPaid}</TableCell>
                             <TableCell>{g.cancelledNotPaid}</TableCell>
                           </TableRow>
@@ -1069,6 +1075,7 @@ export default function AttendancePage() {
                           <TableHead>No Show</TableHead>
                           <TableHead>Early</TableHead>
                           <TableHead>OT</TableHead>
+                          <TableHead>Late Off</TableHead>
                           <TableHead>Cancel Paid</TableHead>
                           <TableHead>Cancel Not Paid</TableHead>
                           <TableHead>Booked On</TableHead>
@@ -1099,6 +1106,7 @@ export default function AttendancePage() {
                               <TableCell className={g.noShow ? 'text-destructive font-semibold' : ''}>{g.noShow}</TableCell>
                               <TableCell>{g.finishedEarly}</TableCell>
                               <TableCell>{g.overtime}</TableCell>
+                              <TableCell>{g.lateBookOff}</TableCell>
                               <TableCell>{g.cancelledPaid}</TableCell>
                               <TableCell>{g.cancelledNotPaid}</TableCell>
                               <TableCell>{g.bookedOn}</TableCell>
@@ -1254,6 +1262,14 @@ export default function AttendancePage() {
                               <TableCell className="space-y-1 text-xs">
                                 {a.has_early_finish ? <div><Pill tone="warning">Finished early</Pill></div> : null}
                                 {a.has_overtime ? <div><Pill tone="info">Overtime</Pill></div> : null}
+                                {a.late_book_off ? (
+                                  <div>
+                                    <Pill tone="warning">
+                                      {a.late_off_minutes ? `Late booked off ${lateSpan(a.late_off_minutes)}` : 'Late booked off'}
+                                    </Pill>
+                                    {a.booked_off_at ? null : <div className="mt-0.5 text-muted-foreground">Did not book off</div>}
+                                  </div>
+                                ) : null}
                                 {a.late_minutes ? (
                                   <div>
                                     <Pill tone="danger">
@@ -1261,7 +1277,7 @@ export default function AttendancePage() {
                                     </Pill>
                                   </div>
                                 ) : null}
-                                {!a.has_early_finish && !a.has_overtime && !a.late_minutes ? '—' : null}
+                                {!a.has_early_finish && !a.has_overtime && !a.late_book_off && !a.late_minutes ? '—' : null}
                               </TableCell>
                               <TableCell className="max-w-[180px] truncate text-sm" title={a.note ?? undefined}>
                                 {a.note?.trim() ? a.note : '—'}

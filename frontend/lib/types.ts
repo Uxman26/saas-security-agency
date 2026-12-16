@@ -2310,6 +2310,10 @@ export interface Attendance {
   overtime_end?: string | null;
   early_finish_end?: string | null;
   late_minutes?: number | null;
+  /** Booked off after the end, or never booked off once the shift was over. */
+  late_book_off?: boolean;
+  /** Minutes past the end; null when nobody booked off. */
+  late_off_minutes?: number | null;
   scheduled_hours?: number | null;
   actual_hours?: number | null;
   location_name?: string | null;

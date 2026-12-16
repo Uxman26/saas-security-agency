@@ -48,6 +48,8 @@ NOTE_REQUIRED_DETAIL = "Note is required for Late, Absent, No show, and Cancelle
 EARLY_BOOK_ON_MINUTES = 5
 # Late only after the scheduled start minute has fully passed (11:15 → late from 11:16).
 LATE_GRACE = timedelta(minutes=1)
+# Booking off a few minutes after the end is normal; the early-finish check allows the same.
+LATE_BOOK_OFF_GRACE = timedelta(minutes=5)
 GPS_VERIFIED_ACCURACY_M = 25.0
 GPS_MAX_ACCEPTED_ACCURACY_M = 75.0
 _GPS_ACCURACY_RE = re.compile(r"±\s*([0-9]+(?:\.[0-9]+)?)\s*m", re.IGNORECASE)
@@ -157,32 +159,87 @@ def compute_worked_hours(
     early_finish_end=None,
     cap_early_start: bool = False,
 ):
-    """Actual (or payable) hours from clock-in to clock-out / scheduled end.
+    """Actual (or payable) hours from clock-in to the end of the shift.
 
-    Scheduled assignment times are never rewritten. Late arrival shortens the
-    span from the real clock-in; overtime / early finish change only the end.
+    Scheduled assignment times are never rewritten. Late arrival shortens the span from
+    the real clock-in. Staying on past the scheduled end adds nothing by itself: only
+    overtime somebody recorded (``overtime_end``) moves the end later. A missed clock-out
+    counts to the scheduled end.
     """
     if booked_at is None:
         return None
-    start = booked_at.replace(tzinfo=None) if getattr(booked_at, "tzinfo", None) else booked_at
+    start = booked_at.replace(tzinfo=None)
     sched_start = _combine_hhmm(shift_date, shift_start)
+    sched_end = _combine_hhmm(shift_date, shift_end, after=sched_start or start)
     if cap_early_start and sched_start is not None and start < sched_start:
         start = sched_start
-    if booked_off_at is not None:
-        end = booked_off_at.replace(tzinfo=None) if getattr(booked_off_at, "tzinfo", None) else booked_off_at
+    if overtime_end:
+        end = _combine_hhmm(shift_date, overtime_end, after=sched_start or start)
+    elif booked_off_at is not None:
+        end = booked_off_at.replace(tzinfo=None)
+        if sched_end is not None and end > sched_end:
+            end = sched_end
+    elif early_finish_end:
+        end = _combine_hhmm(shift_date, early_finish_end, after=sched_start or start)
     else:
-        extra = overtime_end or early_finish_end
-        if extra:
-            end = _combine_hhmm(shift_date, extra, after=start)
-        else:
-            end = _combine_hhmm(shift_date, shift_end, after=start)
+        end = sched_end
     if end is None:
         return None
-    if end <= start:
-        end = end + timedelta(days=1)
+    if start >= end and sched_start is not None and sched_start < end:
+        # Booked on after the shift had finished: it was marked afterwards, so the clock
+        # time is when that was typed in, not an arrival. Use the shift's own start.
+        start = sched_start
     brk = max(0, int(break_minutes or 0))
     mins = (end - start).total_seconds() / 60.0 - brk
     return round(max(0.0, mins / 60.0), 2)
+
+
+def _wall_clock(dt: datetime, zone: ZoneInfo) -> datetime:
+    """A stored UTC clock time as naive local time, comparable with shift HH:MM strings."""
+    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return aware.astimezone(zone).replace(tzinfo=None)
+
+
+def recorded_overtime(log: Optional[ShiftOvertimeLog], att: Optional[Attendance]) -> Optional[ShiftOvertimeLog]:
+    """The overtime entry if somebody recorded it, None if a late clock-out made it.
+
+    Until 2026-12-16 clocking out after the end wrote an overtime entry by itself. Those
+    rows are still there; they are the ones saved in the same moment as the clock-out, or
+    with no reason (recording overtime by hand always requires one).
+    """
+    if log is None:
+        return None
+    if not (log.reason or "").strip():
+        return None
+    if att is not None and att.booked_off_at is not None and log.created_at is not None:
+        gap = abs((_as_utc_naive(log.created_at) - _as_utc_naive(att.booked_off_at)).total_seconds())
+        if gap < 60:
+            return None
+    return log
+
+
+def late_book_off(assignment, att, *, overtime_end=None, now: datetime, zone: ZoneInfo) -> tuple[bool, Optional[int]]:
+    """Whether a shift was booked off late, and by how many minutes.
+
+    Never booking off counts as late once the shift is over; there are no minutes to give
+    for that, so they come back as None. ``now`` is wall-clock time in ``zone``.
+    """
+    if assignment is None or att is None or not att.booked_at:
+        return False, None
+    status = (att.status or "").strip().lower()
+    if status in CANCELLED_STATUSES or status in ("absent", "no_show"):
+        return False, None
+    end = _assignment_shift_end_dt(assignment)
+    if overtime_end:
+        end = _combine_hhmm(assignment.date, overtime_end, after=_assignment_shift_start_dt(assignment)) or end
+    if end is None:
+        return False, None
+    if att.booked_off_at is None:
+        return now > end + LATE_BOOK_OFF_GRACE, None
+    over = _wall_clock(att.booked_off_at, zone) - end
+    if over <= LATE_BOOK_OFF_GRACE:
+        return False, None
+    return True, int(over.total_seconds() // 60)
 
 
 def _append_note(existing: Optional[str], addition: str) -> Optional[str]:
@@ -331,9 +388,11 @@ def _att_out(att: Attendance, site=None, accuracy=None) -> Attendance:
     return att
 
 
-def _enrich_attendance_rows(db: Session, rows: List[Attendance]) -> List[AttendanceResponse]:
+def _enrich_attendance_rows(db: Session, rows: List[Attendance], company=None) -> List[AttendanceResponse]:
     if not rows:
         return []
+    zone = _company_zone(company)
+    now = _naive_company_now(company)
     assignment_ids = {a.assignment_id for a in rows if a.assignment_id}
     assignments = {
         a.id: a
@@ -376,9 +435,10 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance]) -> List[Attenda
     for att in rows:
         _att_out(att)
         a = assignments.get(att.assignment_id)
-        ot = ot_by_a.get(att.assignment_id)
+        ot = recorded_overtime(ot_by_a.get(att.assignment_id), att)
         ef = ef_by_a.get(att.assignment_id)
         late = late_by_a.get(att.assignment_id)
+        late_off, late_off_minutes = late_book_off(a, att, overtime_end=ot.new_end if ot else None, now=now, zone=zone)
         out.append(
             AttendanceResponse(
                 id=att.id,
@@ -405,6 +465,8 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance]) -> List[Attenda
                 overtime_end=ot.new_end if ot else None,
                 early_finish_end=ef.actual_end if ef else None,
                 late_minutes=late.late_minutes if late else None,
+                late_book_off=late_off,
+                late_off_minutes=late_off_minutes,
                 scheduled_hours=scheduled_shift_hours(a) if a else None,
                 actual_hours=compute_worked_hours(
                     shift_date=a.date if a else None,
@@ -485,7 +547,7 @@ def get_all_attendance(
         lim = max(1, min(int(limit), 1000))
         q = q.limit(lim)
     rows = q.all()
-    return _enrich_attendance_rows(db, rows)
+    return _enrich_attendance_rows(db, rows, company)
 
 
 def create_attendance(db: Session, data: AttendanceCreate, user_id: int) -> Attendance:
@@ -676,7 +738,7 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                     if is_late_arrival
                     else "A reason is required for finishing early."
                     if is_early_finish
-                    else "A reason is required for overtime / late finish."
+                    else "A reason is required for booking off late."
                 ),
             },
         )
@@ -760,32 +822,8 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                         recorded_by=user_id,
                     )
                 )
-        elif is_late_finish:
-            existing_ot = (
-                db.query(ShiftOvertimeLog)
-                .filter(ShiftOvertimeLog.assignment_id == a.id)
-                .first()
-            )
-            new_end = _hhmm(now)
-            if existing_ot:
-                existing_ot.new_end = new_end
-                existing_ot.reason = reason
-                existing_ot.recorded_by = user_id
-            else:
-                db.add(
-                    ShiftOvertimeLog(
-                        company_id=company.id,
-                        assignment_id=a.id,
-                        guard_id=a.guard_id,
-                        site_id=a.site_id,
-                        shift_date=a.date,
-                        shift_start=a.shift_start,
-                        scheduled_end=a.shift_end,
-                        new_end=new_end,
-                        reason=reason,
-                        recorded_by=user_id,
-                    )
-                )
+        # A late finish adds no overtime: the hours stop at the shift's end unless
+        # overtime is recorded by hand. The record shows as booked off late instead.
     else:
         recorded = (att.status or "").strip().lower()
         if recorded in CANCELLED_STATUSES:
@@ -905,7 +943,7 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                 actor_user_id=user_id,
                 late=bool(is_late_arrival and clock_event == "in"),
                 early_finish=bool(is_early_finish and clock_event == "out"),
-                overtime=bool(is_late_finish and clock_event == "out"),
+                late_off=bool(is_late_finish and clock_event == "out"),
             )
         except Exception:
             # Attendance must succeed even if oversight push fails.

@@ -9,6 +9,7 @@ export type AttStatusFilter =
   | 'no_show'
   | 'finished_early'
   | 'overtime'
+  | 'late_book_off'
   | 'cancelled_paid'
   | 'last_min_cover'
   | 'cancelled'
@@ -22,6 +23,7 @@ export const ATT_STATUS_FILTERS: { value: AttStatusFilter; label: string }[] = [
   { value: 'no_show', label: 'No Show' },
   { value: 'finished_early', label: 'Finished Early' },
   { value: 'overtime', label: 'Overtime' },
+  { value: 'late_book_off', label: 'Late Booked Off' },
   { value: 'cancelled_paid', label: 'Cancelled - Paid' },
   { value: 'last_min_cover', label: 'Last-Minute Booking' },
   { value: 'cancelled', label: 'Cancelled - Not Paid' },
@@ -54,6 +56,7 @@ export function matchesAttStatus(a: Attendance, status: AttStatusFilter): boolea
   const s = normalizeAttStatus(a.status);
   if (status === 'finished_early') return !!a.has_early_finish;
   if (status === 'overtime') return !!a.has_overtime;
+  if (status === 'late_book_off') return !!a.late_book_off;
   return s === status;
 }
 
@@ -95,7 +98,9 @@ export type AttMetrics = {
   lastMinute: number;
   noShow: number;
   finishedEarly: number;
+  /** Recorded by hand; staying on past the end is lateBookOff. */
   overtime: number;
+  lateBookOff: number;
   cancelledPaid: number;
   cancelledNotPaid: number;
   notBookedOn: number;
@@ -110,6 +115,7 @@ export function computeAttMetrics(rows: Attendance[], notOn: number, notOff: num
   let noShow = 0;
   let finishedEarly = 0;
   let overtime = 0;
+  let lateBookOff = 0;
   let cancelledPaid = 0;
   let cancelledNotPaid = 0;
   for (const a of rows) {
@@ -122,6 +128,7 @@ export function computeAttMetrics(rows: Attendance[], notOn: number, notOff: num
     else if (s === 'cancelled') cancelledNotPaid++;
     if (a.has_early_finish) finishedEarly++;
     if (a.has_overtime) overtime++;
+    if (a.late_book_off) lateBookOff++;
   }
   return {
     totalStaff: staff.size,
@@ -132,6 +139,7 @@ export function computeAttMetrics(rows: Attendance[], notOn: number, notOff: num
     noShow,
     finishedEarly,
     overtime,
+    lateBookOff,
     cancelledPaid,
     cancelledNotPaid,
     notBookedOn: notOn,
@@ -176,7 +184,9 @@ export type GroupRow = {
   lastMinute: number;
   noShow: number;
   finishedEarly: number;
+  /** Recorded by hand; staying on past the end is lateBookOff. */
   overtime: number;
+  lateBookOff: number;
   cancelledPaid: number;
   cancelledNotPaid: number;
   bookedOn: number;
@@ -195,6 +205,7 @@ function emptyGroup(key: string, label: string): GroupRow {
     noShow: 0,
     finishedEarly: 0,
     overtime: 0,
+    lateBookOff: 0,
     cancelledPaid: 0,
     cancelledNotPaid: 0,
     bookedOn: 0,
@@ -215,6 +226,7 @@ function bumpGroup(g: GroupRow, a: Attendance, staffSet: Set<number>) {
   else if (s === 'cancelled') g.cancelledNotPaid++;
   if (a.has_early_finish) g.finishedEarly++;
   if (a.has_overtime) g.overtime++;
+  if (a.late_book_off) g.lateBookOff++;
   if (a.booked_at) g.bookedOn++;
   if (a.booked_off_at) g.bookedOff++;
 }

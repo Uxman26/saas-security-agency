@@ -16,10 +16,18 @@ from app.schemas import (
     IncidentResponse,
     IncidentSummaryRow,
     IncidentUpdate,
+    ReportReviewRequest,
 )
 from app.services.company_service import get_company_by_user_id
 from app.services.signature_service import normalize_signature_data
-from app.services.report_validation import assert_submission_complete, touches_content
+from app.services.report_validation import (
+    MSG_ALREADY_REVIEWED,
+    MSG_NOT_SUBMITTED,
+    MSG_REPORT_LOCKED,
+    assert_report_reviewable,
+    assert_staff_submission_complete,
+    touches_content,
+)
 from app.incident_catalog import (
     CATEGORY_KEYS,
     INCIDENT_CATEGORIES,
@@ -39,7 +47,17 @@ from app.services.portal_access import (
 from app.services import audit_service
 from app.storage_paths import resolve_storage_path
 
-STATUSES = ("open", "reviewing", "reported", "closed")
+STATUSES = ("open", "reviewing", "reported", "reviewed", "closed")
+# open = Draft; reported / reviewing = Pending (submitted, awaiting the manager);
+# reviewed = signed off and locked.
+PENDING_STATUSES = ("reported", "reviewing")
+# Once reviewed the report is final: its content can no longer be rewritten. Until then
+# (draft or submitted-for-manager) the staff member who filed it can keep editing.
+FINAL_STATUSES = ("reviewed", "closed")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def _normalize_status(raw: Optional[str]) -> Optional[str]:
@@ -73,11 +91,15 @@ def _apply_staff_portal_scope(db: Session, user: User, q):
     if not is_staff_portal_user(user):
         return q
     linked = get_linked_guard(db, user)
+    # Reports submitted for the manager are visible company-wide to Staff accounts
+    # (the manager reviews through their own Staff login, as for occurrence sheets), and
+    # the one they signed off stays readable afterwards. Viewing never grants editing.
+    review_visible = Incident.status.in_(PENDING_STATUSES) | (Incident.reviewed_by_user_id == user.id)
     if linked:
         return q.filter(
-            (Incident.reported_by_user_id == user.id) | (Incident.guard_id == linked.id)
+            (Incident.reported_by_user_id == user.id) | (Incident.guard_id == linked.id) | review_visible
         )
-    return q.filter(Incident.reported_by_user_id == user.id)
+    return q.filter((Incident.reported_by_user_id == user.id) | review_visible)
 
 
 def _assert_portal_can_access_incident(db: Session, user: User, inc: Incident) -> None:
@@ -97,6 +119,8 @@ def _assert_portal_can_access_incident(db: Session, user: User, inc: Incident) -
         linked = get_linked_guard(db, user)
         linked_id = linked.id if linked else None
         if inc.reported_by_user_id != user.id and (not linked_id or inc.guard_id != linked_id):
+            if _normalize_status(inc.status) in PENDING_STATUSES or inc.reviewed_by_user_id == user.id:
+                return  # readable so the manager can review it; writes re-check ownership
             raise HTTPException(status_code=404, detail="Incident not found")
 
 
@@ -154,6 +178,9 @@ def _out(inc: Incident) -> IncidentResponse:
         police_called=bool(inc.police_called),
         ambulance_called=bool(inc.ambulance_called),
         fire_brigade_called=bool(inc.fire_brigade_called),
+        police_time_informed=getattr(inc, "police_time_informed", None),
+        ambulance_time_informed=getattr(inc, "ambulance_time_informed", None),
+        fire_brigade_time_informed=getattr(inc, "fire_brigade_time_informed", None),
         action_taken=getattr(inc, "action_taken", None),
         checked_by=getattr(inc, "checked_by", None),
         signature_name=getattr(inc, "signature_name", None),
@@ -164,6 +191,10 @@ def _out(inc: Incident) -> IncidentResponse:
         accuracy=inc.accuracy,
         occurred_at=inc.occurred_at,
         status=_normalize_status(inc.status) or (inc.status or "open"),
+        submitted_at=getattr(inc, "submitted_at", None),
+        reviewed_at=getattr(inc, "reviewed_at", None),
+        reviewed_by_user_id=getattr(inc, "reviewed_by_user_id", None),
+        reviewed_by_name=inc.reviewed_by.full_name if getattr(inc, "reviewed_by", None) else None,
         created_at=inc.created_at,
         attachments=[_att_out(a) for a in (inc.attachments or [])],
     )
@@ -196,13 +227,23 @@ def _create_incident(
     attachment_paths: Optional[list[tuple[str, Optional[str]]]] = None,
 ) -> IncidentResponse:
     staff_sig = normalize_signature_data(getattr(data, "signature_data", None))
-    reviewer_sig = normalize_signature_data(getattr(data, "reviewer_signature_data", None))
-    assert_submission_complete(
-        action_taken=data.action_taken,
-        checked_by=data.checked_by,
-        signature_data=staff_sig,
-        reviewer_signature_data=reviewer_sig,
-    )
+    police_time = (getattr(data, "police_time_informed", None) or "").strip() or None
+    ambulance_time = (getattr(data, "ambulance_time_informed", None) or "").strip() or None
+    fire_time = (getattr(data, "fire_brigade_time_informed", None) or "").strip() or None
+    submit = bool(getattr(data, "submit", False))
+    if submit:
+        # Stage one: site, action taken, informed times and the staff signature. Checked
+        # By and the reviewer's signature belong to the manager's review (stage two).
+        assert_staff_submission_complete(
+            site_id=data.site_id,
+            action_taken=data.action_taken,
+            signature_data=staff_sig,
+            emergency_services=[
+                (bool(data.police_called), police_time),
+                (bool(data.ambulance_called), ambulance_time),
+                (bool(data.fire_brigade_called), fire_time),
+            ],
+        )
     company = get_company_by_user_id(db, user.id)
     client_id = data.client_id
     if is_client_portal_user(user):
@@ -248,27 +289,36 @@ def _create_incident(
         police_called=bool(data.police_called),
         ambulance_called=bool(data.ambulance_called),
         fire_brigade_called=bool(data.fire_brigade_called),
+        police_time_informed=police_time if data.police_called else None,
+        ambulance_time_informed=ambulance_time if data.ambulance_called else None,
+        fire_brigade_time_informed=fire_time if data.fire_brigade_called else None,
         action_taken=(data.action_taken or "").strip() or None,
-        checked_by=(data.checked_by or "").strip() or None,
+        # checked_by / reviewer_signature_data are stage two: only review_incident writes them.
         signature_name=(data.signature_name or "").strip() or None,
         signature_data=staff_sig,
-        reviewer_signature_data=reviewer_sig,
         latitude=data.latitude,
         longitude=data.longitude,
         accuracy=data.accuracy,
         occurred_at=occurred,
-        status="open",
+        status="reported" if submit else "open",
+        submitted_at=_now() if submit else None,
     )
     db.add(inc)
     db.flush()
     for path, mime in attachment_paths or []:
         db.add(IncidentAttachment(incident_id=inc.id, file_path=path, mime_type=mime))
     db.commit()
-    # After the commit so a notification problem can never undo or fail the report.
+    if submit:
+        _announce_submission(db, company, inc, user)
+    return get_incident(db, user, inc.id)
+
+
+def _announce_submission(db: Session, company, inc: Incident, user: User) -> None:
+    """Tell the reviewers a report is ready. After the commit so a notification problem
+    can never undo or fail the report; report_notify_service dedupes per report."""
     from app.services import report_notify_service
 
     report_notify_service.notify_incident_submitted(db, company=company, incident=inc, submitter=user)
-    return get_incident(db, user, inc.id)
 
 
 def list_incidents(
@@ -287,6 +337,7 @@ def list_incidents(
             joinedload(Incident.client),
             joinedload(Incident.site),
             joinedload(Incident.reported_by),
+            joinedload(Incident.reviewed_by),
             joinedload(Incident.attachments),
         )
         .filter(Incident.company_id == company.id)
@@ -295,7 +346,11 @@ def list_incidents(
         wanted = _normalize_status(status)
         if not wanted:
             raise HTTPException(status_code=422, detail=f"status must be one of {', '.join(STATUSES)}")
-        q = q.filter(Incident.status == wanted)
+        if wanted in PENDING_STATUSES:
+            # "Pending Awaiting" covers both spellings of submitted-for-the-manager.
+            q = q.filter(Incident.status.in_(PENDING_STATUSES))
+        else:
+            q = q.filter(Incident.status == wanted)
     if site_id:
         q = q.filter(Incident.site_id == site_id)
     q = _apply_client_portal_scope(db, user, q)
@@ -316,6 +371,7 @@ def get_incident(db: Session, user: User, incident_id: int) -> IncidentResponse:
             joinedload(Incident.client),
             joinedload(Incident.site),
             joinedload(Incident.reported_by),
+            joinedload(Incident.reviewed_by),
             joinedload(Incident.attachments),
         )
         .filter(Incident.id == incident_id, Incident.company_id == company.id)
@@ -333,41 +389,102 @@ def update_incident(db: Session, user: User, incident_id: int, data: IncidentUpd
     if not inc:
         raise HTTPException(status_code=404, detail="Incident not found")
     _assert_portal_can_access_incident(db, user, inc)
-    if is_client_portal_user(user) or is_staff_portal_user(user):
-        if is_staff_portal_user(user) and inc.reported_by_user_id != user.id:
+    prev_status = _normalize_status(inc.status) or "open"
+    staff = is_staff_portal_user(user)
+    if is_client_portal_user(user) or staff:
+        if staff and inc.reported_by_user_id != user.id:
+            # Visible for review, but only the staff member who filed it can edit it.
             raise HTTPException(status_code=404, detail="Incident not found")
-        if data.status is not None:
+        # A staff member may submit their own draft (status "reported"); every other
+        # status is management's.
+        submitting_own_draft = (
+            staff
+            and prev_status == "open"
+            and _normalize_status(data.status) == "reported"
+        )
+        if data.status is not None and not submitting_own_draft:
             raise HTTPException(status_code=403, detail="Insufficient permissions to change status")
     payload = data.model_dump(exclude_unset=True)
-    for sig_key in ("signature_data", "reviewer_signature_data"):
-        if sig_key in payload:
-            payload[sig_key] = normalize_signature_data(payload.get(sig_key))
+    submit = bool(payload.pop("submit", None))
+    # Stage two (Checked By + reviewer signature) is only ever written by review_incident.
+    payload.pop("checked_by", None)
+    payload.pop("reviewer_signature_data", None)
+    if "signature_data" in payload:
+        payload["signature_data"] = normalize_signature_data(payload.get("signature_data"))
     if "notes" in payload and not (payload.get("notes") or "").strip():
         raise HTTPException(status_code=422, detail="Details of Incident are required.")
-    if touches_content(payload):
-        # An edit is a re-submission: the record as it would be saved must still carry
-        # the action, the reviewer and both signatures. Fields absent from the PATCH
-        # keep their stored value, so a partial edit of a complete report passes.
-        def _merged(key: str):
-            return payload[key] if key in payload else getattr(inc, key, None)
-
-        assert_submission_complete(
-            action_taken=_merged("action_taken"),
-            checked_by=_merged("checked_by"),
-            signature_data=_merged("signature_data"),
-            reviewer_signature_data=_merged("reviewer_signature_data"),
-        )
-    prev_status = (inc.status or "open").strip().lower()
+    content_edit = touches_content(payload)
+    if (content_edit or submit) and prev_status in FINAL_STATUSES:
+        raise HTTPException(status_code=409, detail=MSG_REPORT_LOCKED)
     if "category" in payload:
         payload["category"] = normalize_category(payload["category"])
+    new_status = prev_status
     if "status" in payload:
         wanted = _normalize_status(payload.get("status"))
         if not wanted:
             raise HTTPException(status_code=422, detail=f"status must be one of {', '.join(STATUSES)}")
-        payload["status"] = wanted
+        new_status = wanted
+        if wanted == "reviewed" and prev_status != "reviewed":
+            if not ((inc.checked_by or "").strip() and (inc.reviewer_signature_data or "").strip()):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Use the review step: Checked By and the reviewer's signature are required.",
+                )
+    submitting = prev_status == "open" and (submit or new_status == "reported")
+    if submitting:
+        new_status = "reported"
+    if "site_id" in payload and payload["site_id"] is not None:
+        site = db.query(Site).filter(Site.id == payload["site_id"], Site.company_id == company.id).first()
+        if not site:
+            raise HTTPException(status_code=404, detail="Site not found")
+        if is_portal_role(user):
+            assert_site_visible(db, user, site.id)
+        if site.client_id and not is_client_portal_user(user):
+            inc.client_id = site.client_id
+    if submitting or (content_edit and prev_status != "open"):
+        # A submission, or an edit to one already submitted, must leave a complete
+        # stage-one report. Fields absent from the PATCH keep their stored value. A draft
+        # (open) can be saved incomplete.
+        def _merged(key: str):
+            return payload[key] if key in payload else getattr(inc, key, None)
+
+        assert_staff_submission_complete(
+            site_id=_merged("site_id"),
+            action_taken=_merged("action_taken"),
+            signature_data=_merged("signature_data"),
+            emergency_services=[
+                (bool(_merged("police_called")), _merged("police_time_informed")),
+                (bool(_merged("ambulance_called")), _merged("ambulance_time_informed")),
+                (bool(_merged("fire_brigade_called")), _merged("fire_brigade_time_informed")),
+            ],
+        )
+    payload.pop("status", None)
+    for time_key, flag_key in (
+        ("police_time_informed", "police_called"),
+        ("ambulance_time_informed", "ambulance_called"),
+        ("fire_brigade_time_informed", "fire_brigade_called"),
+    ):
+        if time_key in payload and isinstance(payload[time_key], str):
+            payload[time_key] = payload[time_key].strip() or None
+        flag = payload[flag_key] if flag_key in payload else getattr(inc, flag_key, False)
+        if not flag:
+            payload[time_key] = None
     for k, v in payload.items():
         setattr(inc, k, v.strip() if isinstance(v, str) else v)
-    if "status" in payload and payload["status"] != prev_status:
+    if new_status != prev_status:
+        inc.status = new_status
+        if submitting:
+            inc.submitted_at = _now()
+        elif new_status == "open":
+            # Sent back for amendment: the report must be signed off afresh.
+            inc.submitted_at = None
+            inc.reviewed_at = None
+            inc.reviewed_by_user_id = None
+            inc.checked_by = None
+            inc.reviewer_signature_data = None
+        elif new_status == "reviewed" and inc.reviewed_at is None:
+            inc.reviewed_at = _now()
+            inc.reviewed_by_user_id = user.id
         audit_service.log_action(
             db,
             company_id=company.id,
@@ -375,8 +492,55 @@ def update_incident(db: Session, user: User, incident_id: int, data: IncidentUpd
             action="status_change",
             entity_type="incident",
             entity_id=inc.id,
-            meta={"from": prev_status, "to": payload["status"]},
+            meta={"from": prev_status, "to": new_status},
         )
+    db.commit()
+    if submitting:
+        _announce_submission(db, company, inc, user)
+    return get_incident(db, user, incident_id)
+
+
+def review_incident(
+    db: Session, user: User, incident_id: int, data: ReportReviewRequest
+) -> IncidentResponse:
+    """Stage two: record Checked By and the reviewer's signature on a submitted report.
+
+    Only those fields (and the review audit trail) are written — the staff member's
+    content and signature are left exactly as submitted. A report is reviewed once; a
+    repeat attempt is refused rather than overwriting the first reviewer, and afterwards
+    the content is locked.
+    """
+    if is_client_portal_user(user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions to review reports")
+    company = get_company_by_user_id(db, user.id)
+    inc = db.query(Incident).filter(Incident.id == incident_id, Incident.company_id == company.id).first()
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    # Staff accounts can open a report submitted for the manager (that is how the manager
+    # reviews it); anything they could not see is a 404, and tenants never mix.
+    _assert_portal_can_access_incident(db, user, inc)
+    status = _normalize_status(inc.status) or "open"
+    if status == "reviewed" or (status == "closed" and inc.reviewed_at is not None):
+        raise HTTPException(status_code=409, detail=MSG_ALREADY_REVIEWED)
+    if status not in PENDING_STATUSES:
+        raise HTTPException(status_code=409, detail=MSG_NOT_SUBMITTED)
+    signature = normalize_signature_data(data.reviewer_signature_data)
+    checked_by = (data.checked_by or "").strip()
+    assert_report_reviewable(checked_by=checked_by, reviewer_signature_data=signature)
+    inc.checked_by = checked_by
+    inc.reviewer_signature_data = signature
+    inc.reviewed_at = _now()
+    inc.reviewed_by_user_id = user.id
+    inc.status = "reviewed"
+    audit_service.log_action(
+        db,
+        company_id=company.id,
+        user_id=user.id,
+        action="review",
+        entity_type="incident",
+        entity_id=inc.id,
+        meta={"from": status, "to": "reviewed", "checked_by": checked_by},
+    )
     db.commit()
     return get_incident(db, user, incident_id)
 

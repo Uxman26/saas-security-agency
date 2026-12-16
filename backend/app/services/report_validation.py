@@ -16,6 +16,58 @@ MSG_ACTION = "Action taken is required."
 MSG_CHECKED_BY = "Checked By (reviewer name) is required."
 MSG_REVIEWER_SIG = "Reviewer's digital signature is required."
 MSG_STAFF_SIG = "Staff digital signature is required."
+MSG_SITE = "Select a site to continue."
+MSG_EMERGENCY_INFORMED_TIME = (
+    "A time is required for every emergency service marked as informed."
+)
+MSG_NOT_SUBMITTED = "Only a submitted report can be reviewed."
+MSG_ALREADY_REVIEWED = "This report has already been reviewed."
+MSG_REPORT_LOCKED = "This report has been reviewed and can no longer be edited."
+
+
+def missing_emergency_informed_times(
+    *,
+    services: list[tuple[bool, Optional[str]]],
+) -> list[str]:
+    """Same rule as Daily Occurrence informed parties: a tick needs a time."""
+    if any(flag and not (time or "").strip() for flag, time in services):
+        return [MSG_EMERGENCY_INFORMED_TIME]
+    return []
+
+
+def missing_report_staff_submission_fields(
+    *,
+    action_taken: Optional[str],
+    signature_data: Optional[str],
+    site_id: Optional[int] = None,
+    require_site: bool = True,
+    emergency_services: Optional[list[tuple[bool, Optional[str]]]] = None,
+) -> list[str]:
+    """Stage one — staff submit (mirrors Daily Occurrence officer submit)."""
+    missing: list[str] = []
+    if require_site and site_id is None:
+        missing.append(MSG_SITE)
+    if not (action_taken or "").strip():
+        missing.append(MSG_ACTION)
+    if emergency_services is not None:
+        missing.extend(missing_emergency_informed_times(services=emergency_services))
+    if not (signature_data or "").strip():
+        missing.append(MSG_STAFF_SIG)
+    return missing
+
+
+def missing_report_review_fields(
+    *,
+    checked_by: Optional[str],
+    reviewer_signature_data: Optional[str],
+) -> list[str]:
+    """Stage two — manager name & designation + signature."""
+    missing: list[str] = []
+    if not (checked_by or "").strip():
+        missing.append(MSG_CHECKED_BY)
+    if not (reviewer_signature_data or "").strip():
+        missing.append(MSG_REVIEWER_SIG)
+    return missing
 
 
 def missing_submission_fields(
@@ -24,17 +76,24 @@ def missing_submission_fields(
     checked_by: Optional[str],
     signature_data: Optional[str],
     reviewer_signature_data: Optional[str],
+    site_id: Optional[int] = None,
+    require_site: bool = False,
+    emergency_services: Optional[list[tuple[bool, Optional[str]]]] = None,
 ) -> list[str]:
-    """Human-readable message for every mandatory field that is empty."""
-    missing: list[str] = []
-    if not (action_taken or "").strip():
-        missing.append(MSG_ACTION)
-    if not (checked_by or "").strip():
-        missing.append(MSG_CHECKED_BY)
-    if not (reviewer_signature_data or "").strip():
-        missing.append(MSG_REVIEWER_SIG)
-    if not (signature_data or "").strip():
-        missing.append(MSG_STAFF_SIG)
+    """Full single-shot validation (both stages). Prefer the stage helpers for new flows."""
+    missing = missing_report_staff_submission_fields(
+        action_taken=action_taken,
+        signature_data=signature_data,
+        site_id=site_id,
+        require_site=require_site,
+        emergency_services=emergency_services,
+    )
+    missing.extend(
+        missing_report_review_fields(
+            checked_by=checked_by,
+            reviewer_signature_data=reviewer_signature_data,
+        )
+    )
     return missing
 
 
@@ -44,12 +103,49 @@ def assert_submission_complete(
     checked_by: Optional[str],
     signature_data: Optional[str],
     reviewer_signature_data: Optional[str],
+    site_id: Optional[int] = None,
+    require_site: bool = True,
+    emergency_services: Optional[list[tuple[bool, Optional[str]]]] = None,
 ) -> None:
     """Raise 422 listing everything still missing. Pass already-normalised signatures."""
     missing = missing_submission_fields(
         action_taken=action_taken,
         checked_by=checked_by,
         signature_data=signature_data,
+        reviewer_signature_data=reviewer_signature_data,
+        site_id=site_id,
+        require_site=require_site,
+        emergency_services=emergency_services,
+    )
+    if missing:
+        raise HTTPException(status_code=422, detail=" ".join(missing))
+
+
+def assert_staff_submission_complete(
+    *,
+    action_taken: Optional[str],
+    signature_data: Optional[str],
+    site_id: Optional[int] = None,
+    emergency_services: Optional[list[tuple[bool, Optional[str]]]] = None,
+) -> None:
+    missing = missing_report_staff_submission_fields(
+        action_taken=action_taken,
+        signature_data=signature_data,
+        site_id=site_id,
+        require_site=True,
+        emergency_services=emergency_services,
+    )
+    if missing:
+        raise HTTPException(status_code=422, detail=" ".join(missing))
+
+
+def assert_report_reviewable(
+    *,
+    checked_by: Optional[str],
+    reviewer_signature_data: Optional[str],
+) -> None:
+    missing = missing_report_review_fields(
+        checked_by=checked_by,
         reviewer_signature_data=reviewer_signature_data,
     )
     if missing:
@@ -140,6 +236,9 @@ CONTENT_KEYS = frozenset(
         "police_called",
         "ambulance_called",
         "fire_brigade_called",
+        "police_time_informed",
+        "ambulance_time_informed",
+        "fire_brigade_time_informed",
         "action_taken",
         "checked_by",
         "signature_name",

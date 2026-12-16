@@ -8,7 +8,12 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import AccidentReport, Company, User
 from app.rbac import require_module
-from app.schemas import AccidentReportCreate, AccidentReportResponse, AccidentReportUpdate
+from app.schemas import (
+    AccidentReportCreate,
+    AccidentReportResponse,
+    AccidentReportUpdate,
+    ReportReviewRequest,
+)
 from app.services import accident_pdf, accident_service
 from app.services.company_service import get_company_by_user_id
 
@@ -84,6 +89,20 @@ def report_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{name}.pdf"'},
     )
+
+
+@router.post("/{report_id}/review", response_model=AccidentReportResponse)
+def review_report(
+    report_id: int,
+    body: ReportReviewRequest,
+    db: Session = Depends(get_db),
+    # No separate manager role: the manager reviews through a Staff account, so this
+    # needs the same module access as editing (the guard also admits Admin/Controller).
+    # Tenant scope and the report's own state are enforced in the service.
+    current_user: User = Depends(require_module("accident_reports", "edit")),
+):
+    """Stage two of the workflow: Checked By plus the manager's signature."""
+    return accident_service.review_report(db, current_user, report_id, body)
 
 
 @router.patch("/{report_id}", response_model=AccidentReportResponse)

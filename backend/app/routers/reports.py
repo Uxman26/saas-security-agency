@@ -127,17 +127,38 @@ def attendance_report(start_date: date, end_date: date, guard_id: Optional[int] 
 
 
 @router.get("/shift-overtime")
-def shift_overtime_report(start_date: date, end_date: date, guard_id: Optional[int] = None, db: Session = Depends(get_db), current_user: User = Depends(require_internal_module("reports", "shift_variance_reports"))):
+def shift_overtime_report(
+    start_date: date,
+    end_date: date,
+    guard_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    # Match the mobile menu gate (rep.read / reports.view). Controllers who can open
+    # Shift adjustments must be able to load overtime; the finer shift_variance tick
+    # alone was rejecting roles that only hold reports.view.
+    current_user: User = Depends(require_internal_module("reports", "view")),
+):
     return shift_adjustment_service.overtime_report_rows(db, current_user.id, start_date, end_date, guard_id)
 
 
 @router.get("/shift-early-finish")
-def shift_early_finish_report(start_date: date, end_date: date, guard_id: Optional[int] = None, db: Session = Depends(get_db), current_user: User = Depends(require_internal_module("reports", "shift_variance_reports"))):
+def shift_early_finish_report(
+    start_date: date,
+    end_date: date,
+    guard_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("reports", "view")),
+):
     return shift_adjustment_service.early_finish_report_rows(db, current_user.id, start_date, end_date, guard_id)
 
 
 @router.get("/shift-lateness")
-def shift_lateness_report(start_date: date, end_date: date, guard_id: Optional[int] = None, db: Session = Depends(get_db), current_user: User = Depends(require_internal_module("reports", "shift_variance_reports"))):
+def shift_lateness_report(
+    start_date: date,
+    end_date: date,
+    guard_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("reports", "view")),
+):
     return shift_adjustment_service.lateness_report_rows(db, current_user.id, start_date, end_date, guard_id)
 
 
@@ -234,9 +255,9 @@ def export_report(
         "attendance": "reports.attendance_reports",
         "shift-hours": "reports.staff_reports",
         "staff-monthly": "reports.staff_reports",
-        "shift-overtime": "reports.shift_variance_reports",
-        "shift-early-finish": "reports.shift_variance_reports",
-        "shift-lateness": "reports.shift_variance_reports",
+        "shift-overtime": "reports.view",
+        "shift-early-finish": "reports.view",
+        "shift-lateness": "reports.view",
         "shift-history": "reports.shift_history_reports",
         "invoices": "reports.financial_reports",
         "subscription": "reports.subscription_reports",

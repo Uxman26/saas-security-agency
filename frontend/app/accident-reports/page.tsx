@@ -34,12 +34,22 @@ import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { localDateKey } from '@/lib/date-format';
 
+/** Draft → submitted for the manager (still editable) → reviewed by the manager (locked) → closed. */
 const STATUS_OPTIONS = [
-  { value: 'open', label: 'Open' },
-  { value: 'under_review', label: 'Under review' },
+  { value: 'open', label: 'Draft' },
+  { value: 'reported', label: 'Pending (Awaiting)' },
+  { value: 'reviewed', label: 'Reviewed' },
   { value: 'closed', label: 'Closed' },
 ] as const;
 const STATUS_LABELS: Record<string, string> = Object.fromEntries(STATUS_OPTIONS.map((s) => [s.value, s.label]));
+STATUS_LABELS.under_review = 'Pending (Awaiting)';
+STATUS_LABELS.submitted = 'Pending (Awaiting)';
+
+/** Legacy `under_review` / `submitted` rows are the same stage as `reported`. */
+const normStatus = (status: string) => {
+  const s = (status || 'open').toLowerCase();
+  return s === 'under_review' || s === 'submitted' ? 'reported' : s;
+};
 
 const SERVICES = [
   { key: 'police', label: 'Police' },
@@ -59,7 +69,6 @@ const EMPTY: FormState = {
   accident_location: '',
   persons_involved: '',
   comments: '',
-  status: 'open',
   police_informed: false,
   police_time_informed: '',
   police_time_attended: '',
@@ -70,17 +79,16 @@ const EMPTY: FormState = {
   fire_time_left: '',
   ambulance_informed: false,
   action_taken: '',
-  checked_by: '',
   signature_data: '',
-  reviewer_signature_data: '',
   ambulance_time_informed: '',
   ambulance_time_attended: '',
   ambulance_time_left: '',
 };
 
 function statusTone(status: string): 'muted' | 'warning' | 'positive' | 'info' {
-  if (status === 'closed') return 'positive';
-  if (status === 'under_review') return 'warning';
+  const s = normStatus(status);
+  if (s === 'closed' || s === 'reviewed') return 'positive';
+  if (s === 'reported') return 'warning';
   return 'muted';
 }
 
@@ -100,6 +108,11 @@ export default function AccidentReportsPage() {
   const canDelete = canModule(user, 'accident_reports', 'delete');
   const canPdf = canModule(user, 'accident_reports', 'pdf_download');
   const canBlank = canModule(user, 'accident_reports', 'blank_form');
+  /** The author — or someone with edit access — may change a report until it is reviewed. */
+  const canEditRow = (r: AccidentReport) =>
+    !['reviewed', 'closed'].includes(normStatus(r.status)) &&
+    (canEdit || (canCreate && r.created_by_user_id === user?.id));
+  const canReviewRow = (r: AccidentReport) => normStatus(r.status) === 'reported' && canEdit;
 
   const [rows, setRows] = useState<AccidentReport[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -114,6 +127,9 @@ export default function AccidentReportsPage() {
   const [form, setForm] = useState<FormState>(EMPTY);
   const [saving, setSaving] = useState(false);
   const [statusBusyId, setStatusBusyId] = useState<number | null>(null);
+  /** Stage two: the manager's Checked By + signature (the rest of the report is read-only). */
+  const [reviewing, setReviewing] = useState(false);
+  const [review, setReview] = useState({ checked_by: '', reviewer_signature_data: '' });
 
   const load = useCallback(() => {
     setLoading(true);
@@ -135,52 +151,86 @@ export default function AccidentReportsPage() {
 
   const openNew = () => {
     setEditing(null);
+    setReviewing(false);
     setForm({ ...EMPTY, report_date: localDateKey() });
     setOpen(true);
   };
 
-  const openEdit = (r: AccidentReport) => {
+  /** edit = author editing a draft / pending report; review = manager's stage; view = locked. */
+  const modeFor = (r: AccidentReport | null): 'edit' | 'review' | 'view' => {
+    if (!r) return 'edit';
+    if (reviewing && canReviewRow(r)) return 'review';
+    return canEditRow(r) ? 'edit' : 'view';
+  };
+
+  const openEdit = (r: AccidentReport, intent: 'edit' | 'review' = 'edit') => {
     setEditing(r);
+    setReviewing(intent === 'review' && canReviewRow(r));
+    setReview({ checked_by: '', reviewer_signature_data: '' });
     const next: FormState = { ...EMPTY };
     Object.keys(EMPTY).forEach((k) => {
       const v = (r as unknown as Record<string, unknown>)[k];
       next[k] = typeof v === 'boolean' ? v : v == null ? '' : String(v);
     });
     next.site_id = r.site_id ? String(r.site_id) : '';
-    next.status = r.status || 'open';
     setForm(next);
     setOpen(true);
   };
 
-  const save = async () => {
+  /**
+   * Stage one. Save as a draft (`submit` false: date, supervisor and site only) or submit it
+   * for the manager (`submit` true: also the action taken, informed times and the staff
+   * signature). Checked By and the reviewer's signature are never sent from here.
+   */
+  const save = async (submit: boolean) => {
+    if (saving) return;
     if (!form.report_date || !String(form.supervisor_name).trim()) {
       toast.error('Date and supervisor name are required');
       return;
     }
-    // Same rules (and wording) as the API: a report cannot be submitted until the
-    // action, the reviewer and both signatures are present.
-    const missing = [
-      !String(form.action_taken || '').trim() && 'Action taken is required.',
-      !String(form.checked_by || '').trim() && 'Checked By (reviewer name) is required.',
-      !form.reviewer_signature_data && "Reviewer's digital signature is required.",
-      !form.signature_data && 'Staff digital signature is required.',
-    ].filter(Boolean) as string[];
-    if (missing.length) {
-      toast.error(missing.join(' '));
+    if (!form.site_id) {
+      toast.error('Site is required.');
       return;
+    }
+    // A report already with the manager must stay complete when it is edited.
+    const strict = submit || (editing ? normStatus(editing.status) === 'reported' : false);
+    if (strict) {
+      const informedTimeMissing = SERVICES.some((svc) => {
+        const on = Boolean(form[`${svc.key}_informed`]);
+        const t = String(form[`${svc.key}_time_informed`] || '').trim();
+        return on && !t;
+      });
+      const missing = [
+        !String(form.action_taken || '').trim() && 'Action taken is required.',
+        informedTimeMissing &&
+          'A time is required for every emergency service marked as informed.',
+        !form.signature_data && 'Staff digital signature is required.',
+      ].filter(Boolean) as string[];
+      if (missing.length) {
+        toast.error(missing.join(' '));
+        return;
+      }
     }
     setSaving(true);
     const payload: Record<string, unknown> = {};
     Object.entries(form).forEach(([k, v]) => {
       if (typeof v === 'boolean') payload[k] = v;
       else if (k === 'site_id') payload[k] = v ? parseInt(v, 10) : null;
-      else if (k === 'status' && !editing) return;
       else payload[k] = v === '' ? null : v;
     });
     try {
-      if (editing) await api.accidentReports.update(editing.id, payload);
-      else await api.accidentReports.create(payload);
-      toast.success(editing ? 'Report updated' : 'Accident report logged');
+      if (editing) {
+        const submitting = submit && normStatus(editing.status) === 'open';
+        await api.accidentReports.update(editing.id, { ...payload, ...(submitting ? { submit: true } : {}) });
+        toast.success(submitting ? 'Submitted for the manager' : 'Report updated');
+      } else {
+        await api.accidentReports.create({ ...payload, submit });
+        toast.success(
+          submit
+            ? 'Submitted for the manager. You can still edit it until the manager signs it off.'
+            : 'Draft saved',
+        );
+      }
       setOpen(false);
       load();
     } catch (e) {
@@ -190,8 +240,45 @@ export default function AccidentReportsPage() {
     }
   };
 
+  /** Stage two: Checked By + reviewer signature, then lock the report. */
+  const submitReview = () => {
+    if (saving || !editing) return;
+    const problems = [
+      !review.checked_by.trim() && 'Checked By (name & designation) is required.',
+      !review.reviewer_signature_data && "Reviewer's digital signature is required.",
+    ].filter(Boolean) as string[];
+    if (problems.length) {
+      toast.warning(problems.join(' '));
+      return;
+    }
+    const id = editing.id;
+    toast.confirm(
+      'Submit the final report?',
+      async () => {
+        setSaving(true);
+        try {
+          await api.accidentReports.review(id, {
+            checked_by: review.checked_by.trim(),
+            reviewer_signature_data: review.reviewer_signature_data,
+          });
+          toast.success('Final report submitted');
+          setOpen(false);
+          load();
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : 'Could not submit the final report');
+        } finally {
+          setSaving(false);
+        }
+      },
+      {
+        label: 'Submit final report',
+        description: 'It will be signed off with your name and signature, locked, and can no longer be edited.',
+      },
+    );
+  };
+
   const changeStatus = async (r: AccidentReport, next: string) => {
-    if (!canEdit || next === r.status) return;
+    if (!canEdit || next === normStatus(r.status)) return;
     setStatusBusyId(r.id);
     try {
       await api.accidentReports.update(r.id, { status: next });
@@ -251,25 +338,33 @@ export default function AccidentReportsPage() {
     });
   }, [rows, q]);
 
-  const byStatus = (k: string) => rows.filter((r) => r.status === k).length;
+  const byStatus = (k: string) => rows.filter((r) => normStatus(r.status) === k).length;
 
   const statCards: StatCardSpec[] = [
     { key: 'total', label: 'Reports', value: rows.length, icon: ClipboardCheck, tone: 'neutral' },
     {
       key: 'open',
-      label: 'Open',
+      label: 'Drafts',
       value: byStatus('open'),
       icon: AlertTriangle,
       tone: 'muted',
       action: byStatus('open') ? { label: 'View', onClick: () => setStatusFilter('open') } : undefined,
     },
     {
-      key: 'under_review',
-      label: 'Under review',
-      value: byStatus('under_review'),
+      key: 'reported',
+      label: 'Pending (Awaiting)',
+      value: byStatus('reported'),
       icon: Search,
       tone: 'warning',
-      action: byStatus('under_review') ? { label: 'View', onClick: () => setStatusFilter('under_review') } : undefined,
+      action: byStatus('reported') ? { label: 'View', onClick: () => setStatusFilter('reported') } : undefined,
+    },
+    {
+      key: 'reviewed',
+      label: 'Reviewed',
+      value: byStatus('reviewed'),
+      icon: ClipboardCheck,
+      tone: 'positive',
+      action: byStatus('reviewed') ? { label: 'View', onClick: () => setStatusFilter('reviewed') } : undefined,
     },
     {
       key: 'closed',
@@ -288,6 +383,8 @@ export default function AccidentReportsPage() {
       caption: 'police, ambulance or fire',
     },
   ];
+
+  const mode = modeFor(open ? editing : null);
 
   const canBulk = canDelete;
   const bulkAllIds = useMemo(() => filtered.map((r) => r.id), [filtered]);
@@ -401,12 +498,24 @@ export default function AccidentReportsPage() {
                       ) : null}
                       {filtered.map((r) => {
                         const called = [
-                          r.police_informed ? 'Police' : null,
-                          r.fire_informed ? 'Fire' : null,
-                          r.ambulance_informed ? 'Ambulance' : null,
+                          r.police_informed
+                            ? r.police_time_informed
+                              ? `Police ${r.police_time_informed}`
+                              : 'Police'
+                            : null,
+                          r.fire_informed
+                            ? r.fire_time_informed
+                              ? `Fire ${r.fire_time_informed}`
+                              : 'Fire'
+                            : null,
+                          r.ambulance_informed
+                            ? r.ambulance_time_informed
+                              ? `Ambulance ${r.ambulance_time_informed}`
+                              : 'Ambulance'
+                            : null,
                         ].filter(Boolean);
                         return (
-                          <TableRow key={r.id} className="align-middle" onRowClick={canEdit ? () => openEdit(r) : undefined}>
+                          <TableRow key={r.id} className="align-middle" onRowClick={() => openEdit(r)}>
                             {canBulk ? (
                               <TableCell className="w-8">
                                 <RowCheckbox selection={selection} id={r.id} label={`Select ${r.reference ?? r.id}`} />
@@ -431,7 +540,7 @@ export default function AccidentReportsPage() {
                             <TableCell>
                               {canEdit ? (
                                 <Select
-                                  value={r.status}
+                                  value={normStatus(r.status)}
                                   onValueChange={(v) => void changeStatus(r, v)}
                                   disabled={statusBusyId === r.id}
                                 >
@@ -440,7 +549,14 @@ export default function AccidentReportsPage() {
                                   </SelectTrigger>
                                   <SelectContent>
                                     {STATUS_OPTIONS.map((opt) => (
-                                      <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                                      // "Reviewed" is only reachable through the manager's review step.
+                                      <SelectItem
+                                        key={opt.value}
+                                        value={opt.value}
+                                        disabled={opt.value === 'reviewed' && normStatus(r.status) !== 'reviewed'}
+                                      >
+                                        {opt.label}
+                                      </SelectItem>
                                     ))}
                                   </SelectContent>
                                 </Select>
@@ -457,7 +573,12 @@ export default function AccidentReportsPage() {
                                     <Download className="size-4" />
                                   </Button>
                                 ) : null}
-                                {canEdit ? (
+                                {canReviewRow(r) ? (
+                                  <Button variant="ghost" size="sm" onClick={() => openEdit(r, 'review')} title="Review and sign off">
+                                    Review
+                                  </Button>
+                                ) : null}
+                                {canEditRow(r) ? (
                                   <Button variant="ghost" size="sm" onClick={() => openEdit(r)} title="Edit report">
                                     <Pencil className="size-4" />
                                   </Button>
@@ -524,6 +645,7 @@ export default function AccidentReportsPage() {
                   <DialogTitle>{editing ? `Edit ${editing.reference ?? 'report'}` : 'Accident report log'}</DialogTitle>
                 </DialogHeader>
 
+                <fieldset disabled={mode !== 'edit'} className="min-w-0 border-0 p-0 m-0 space-y-5">
                 <div className="space-y-5 py-2">
                   <div className="grid gap-4 sm:grid-cols-3">
                     <div className="space-y-1">
@@ -543,12 +665,11 @@ export default function AccidentReportsPage() {
                       <Input type="time" value={String(form.accident_time)} onChange={(e) => set('accident_time', e.target.value)} />
                     </div>
                     <div className="space-y-1">
-                      <Label>Site</Label>
+                      <Label>Site <span className="text-destructive">*</span></Label>
                       <SearchableSelect
                         value={String(form.site_id || '')}
                         onChange={(v) => set('site_id', v)}
                         options={sites.map((s) => ({ value: String(s.id), label: s.name }))}
-                        noneOption={{ value: '', label: 'No site' }}
                         placeholder="Select site"
                         searchPlaceholder="Search sites…"
                       />
@@ -561,23 +682,6 @@ export default function AccidentReportsPage() {
                       <Label>Accident location</Label>
                       <Input value={String(form.accident_location)} onChange={(e) => set('accident_location', e.target.value)} maxLength={300} />
                     </div>
-                    {editing ? (
-                      <div className="space-y-1">
-                        <Label>Status</Label>
-                        <Select
-                          value={String(form.status || 'open')}
-                          onValueChange={(v) => set('status', v)}
-                          disabled={!canEdit}
-                        >
-                          <SelectTrigger><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            {STATUS_OPTIONS.map((opt) => (
-                              <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    ) : null}
                   </div>
 
                   <div className="space-y-1">
@@ -603,14 +707,36 @@ export default function AccidentReportsPage() {
                                 type="checkbox"
                                 className="rounded border"
                                 checked={on}
-                                onChange={(e) => set(`${svc.key}_informed`, e.target.checked)}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setForm((f) => {
+                                    const next: FormState = { ...f, [`${svc.key}_informed`]: checked };
+                                    if (checked) {
+                                      const current = String(f[`${svc.key}_time_informed`] || '');
+                                      if (!current) {
+                                        const d = new Date();
+                                        next[`${svc.key}_time_informed`] =
+                                          `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                                      }
+                                    } else {
+                                      next[`${svc.key}_time_informed`] = '';
+                                      next[`${svc.key}_time_attended`] = '';
+                                      next[`${svc.key}_time_left`] = '';
+                                    }
+                                    return next;
+                                  });
+                                }}
                               />
                               <span className="text-sm font-medium">{svc.label} informed</span>
                             </label>
                             {(['informed', 'attended', 'left'] as const).map((slot) => (
                               <div className="space-y-1" key={slot}>
                                 <Label className="text-xs capitalize">
-                                  {slot === 'informed' ? 'Time informed' : slot === 'attended' ? 'Time attended' : 'Time left'}
+                                  {slot === 'informed'
+                                    ? 'Time informed *'
+                                    : slot === 'attended'
+                                      ? 'Time attended'
+                                      : 'Time left'}
                                 </Label>
                                 <Input
                                   type="time"
@@ -638,31 +764,96 @@ export default function AccidentReportsPage() {
                     <Label>Action taken <span className="text-destructive">*</span></Label>
                     <Textarea rows={3} value={String(form.action_taken || '')} onChange={(e) => set('action_taken', e.target.value)} maxLength={5000} />
                   </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1 sm:col-span-2">
-                      <Label>Checked By <span className="text-destructive">*</span></Label>
-                      <Input value={String(form.checked_by || '')} onChange={(e) => set('checked_by', e.target.value)} maxLength={100} />
-                    </div>
-                    <div className="space-y-1">
-                      <SignaturePad
-                        label="Reviewer's digital signature *"
-                        value={String(form.reviewer_signature_data || '') || null}
-                        onChange={(v) => set('reviewer_signature_data', v || '')}
-                      />
-                    </div>
-                    <div className="space-y-1">
+                </fieldset>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    {mode === 'edit' ? (
                       <SignaturePad
                         label="Staff digital signature *"
                         value={String(form.signature_data || '') || null}
                         onChange={(v) => set('signature_data', v || '')}
                       />
-                    </div>
+                    ) : (
+                      <div className="space-y-1">
+                        <Label>Staff digital signature</Label>
+                        {String(form.signature_data || '').startsWith('data:image') ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={String(form.signature_data)} alt="Staff signature" className="max-h-32 rounded-md border bg-white object-contain" />
+                        ) : (
+                          <p className="text-sm text-muted-foreground">Not signed</p>
+                        )}
+                      </div>
+                    )}
                   </div>
-<DialogFooter>
-                  <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-                  <Button onClick={() => void save()} disabled={saving}>
-                    {saving ? 'Saving…' : editing ? 'Save changes' : 'Log accident report'}
+                  {editing ? (
+                    <div className="space-y-3 rounded-md border p-3 sm:col-span-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Manager review &amp; approval
+                      </p>
+                      {mode === 'review' ? (
+                        <>
+                          <div className="space-y-1">
+                            <Label>Checked By (name &amp; designation) <span className="text-destructive">*</span></Label>
+                            <Input
+                              value={review.checked_by}
+                              maxLength={100}
+                              onChange={(e) => setReview((r) => ({ ...r, checked_by: e.target.value }))}
+                            />
+                          </div>
+                          <SignaturePad
+                            label="Reviewer's digital signature *"
+                            value={review.reviewer_signature_data || null}
+                            onChange={(v) => setReview((r) => ({ ...r, reviewer_signature_data: v || '' }))}
+                          />
+                        </>
+                      ) : ['reviewed', 'closed'].includes(normStatus(editing.status)) ? (
+                        <div className="space-y-2 text-sm">
+                          <p><span className="text-muted-foreground">Checked By:</span> {editing.checked_by || '—'}</p>
+                          {editing.reviewer_signature_data?.startsWith('data:image') ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={editing.reviewer_signature_data} alt="Reviewer signature" className="max-h-32 rounded-md border bg-white object-contain" />
+                          ) : null}
+                          {editing.reviewed_at ? (
+                            <p className="text-xs text-muted-foreground">
+                              Reviewed {new Date(editing.reviewed_at).toLocaleString()}
+                              {editing.reviewed_by_name ? ` by ${editing.reviewed_by_name}` : ''}. This report is locked.
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          Added by the manager when they review the submitted report.
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground sm:col-span-2">
+                      Checked By and the reviewer&apos;s signature are added by the manager when they review the submitted report.
+                    </p>
+                  )}
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>
+                    {mode === 'view' ? 'Close' : 'Cancel'}
                   </Button>
+                  {mode === 'edit' && (!editing || normStatus(editing.status) === 'open') ? (
+                    <>
+                      <Button variant="outline" onClick={() => void save(false)} disabled={saving}>
+                        {saving ? 'Saving…' : 'Save draft'}
+                      </Button>
+                      <Button onClick={() => void save(true)} disabled={saving}>
+                        Submit for Manager
+                      </Button>
+                    </>
+                  ) : mode === 'edit' ? (
+                    <Button onClick={() => void save(false)} disabled={saving}>
+                      {saving ? 'Saving…' : 'Save changes'}
+                    </Button>
+                  ) : mode === 'review' ? (
+                    <Button onClick={submitReview} disabled={saving}>
+                      Submit final report
+                    </Button>
+                  ) : null}
                 </DialogFooter>
               </DialogContent>
             </Dialog>

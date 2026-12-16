@@ -986,6 +986,9 @@ export const api = {
       request<import('./types').Incident>('/incidents', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: number, data: Record<string, unknown>) =>
       request<import('./types').Incident>(`/incidents/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    /** Stage two: Checked By + reviewer signature. Locks the report. */
+    review: (id: number, data: { checked_by: string; reviewer_signature_data: string }) =>
+      request<import('./types').Incident>(`/incidents/${id}/review`, { method: 'POST', body: JSON.stringify(data) }),
     summary: (start_date?: string, end_date?: string) => {
       const q = new URLSearchParams();
       if (start_date) q.set('start_date', start_date);
@@ -1053,6 +1056,9 @@ export const api = {
       request<import('./types').AccidentReport>('/accident-reports', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: number, data: Record<string, unknown>) =>
       request<import('./types').AccidentReport>(`/accident-reports/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    /** Stage two: Checked By + reviewer signature. Locks the report. */
+    review: (id: number, data: { checked_by: string; reviewer_signature_data: string }) =>
+      request<import('./types').AccidentReport>(`/accident-reports/${id}/review`, { method: 'POST', body: JSON.stringify(data) }),
     remove: (id: number) => request<void>(`/accident-reports/${id}`, { method: 'DELETE' }),
     // requestBlob carries the auth header — a bare <a href> would 401.
     pdf: (id: number): Promise<Blob> => requestBlob(`/accident-reports/${id}/pdf`),

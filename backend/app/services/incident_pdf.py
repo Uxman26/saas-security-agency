@@ -208,14 +208,28 @@ def render_incident_pdf(
             ("Submitted", _fmt_dt(incident.created_at)),
         ]
     )
+    def _svc(flag: bool, label: str, time_val: Optional[str]) -> Optional[str]:
+        if not flag:
+            return None
+        t = (time_val or "").strip()
+        return f"{label} ({t})" if t else label
+
     services = [
-        label
-        for flag, label in (
-            (incident.police_called, "Police"),
-            (incident.fire_brigade_called, "Fire Service"),
-            (incident.ambulance_called, "Ambulance"),
+        part
+        for part in (
+            _svc(bool(incident.police_called), "Police", getattr(incident, "police_time_informed", None)),
+            _svc(
+                bool(incident.fire_brigade_called),
+                "Fire Service",
+                getattr(incident, "fire_brigade_time_informed", None),
+            ),
+            _svc(
+                bool(incident.ambulance_called),
+                "Ambulance",
+                getattr(incident, "ambulance_time_informed", None),
+            ),
         )
-        if flag
+        if part
     ]
     location = ""
     if incident.latitude is not None and incident.longitude is not None:

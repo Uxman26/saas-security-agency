@@ -2468,6 +2468,10 @@ class Incident(Base):
     police_called = Column(Boolean, default=False)
     ambulance_called = Column(Boolean, default=False)
     fire_brigade_called = Column(Boolean, default=False)
+    # HH:MM when each service was informed (required when the matching flag is set).
+    police_time_informed = Column(String)
+    ambulance_time_informed = Column(String)
+    fire_brigade_time_informed = Column(String)
     # Action taken (mandatory on submit), reviewer name, and two drawn signatures:
     # signature_data is the reporting staff member's, reviewer_signature_data the
     # reviewer's ("Checked By"). Both are PNG data-URLs.
@@ -2481,12 +2485,19 @@ class Incident(Base):
     accuracy = Column(Float)
     occurred_at = Column(DateTime(timezone=True), nullable=False)
     status = Column(String, default="open")
+    # Two-stage workflow (same as the Daily Occurrences sheet): the staff member submits
+    # (open -> reported, submitted_at), then a manager adds Checked By + their signature
+    # (reported -> reviewed, reviewed_at / reviewed_by_user_id). Reviewed reports are locked.
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     company = relationship("Company", back_populates="incidents")
     client = relationship("Client")
     site = relationship("Site", back_populates="incidents")
     reported_by = relationship("User", foreign_keys=[reported_by_user_id])
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_user_id])
     guard = relationship("Guard")
     attachments = relationship("IncidentAttachment", back_populates="incident", cascade="all, delete-orphan")
 
@@ -2540,6 +2551,10 @@ class AccidentReport(Base):
     signature_data = Column(Text)  # staff signature (PNG base64)
     reviewer_signature_data = Column(Text)  # reviewer signature (PNG base64)
     status = Column(String, default="open")
+    # Two-stage workflow, as on incidents / occurrence sheets (see Incident).
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -2548,6 +2563,7 @@ class AccidentReport(Base):
     client = relationship("Client")
     guard = relationship("Guard")
     created_by = relationship("User", foreign_keys=[created_by_user_id])
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_user_id])
 
 
 class IncidentAttachment(Base):

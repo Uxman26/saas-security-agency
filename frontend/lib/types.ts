@@ -2963,6 +2963,12 @@ export interface AccidentReport {
   signature_data?: string | null;
   /** Reviewer's ("Checked By") drawn signature (PNG data-URL). */
   reviewer_signature_data?: string | null;
+  /** Stage one: when the staff member submitted the report to the manager. */
+  submitted_at?: string | null;
+  /** Stage two: when the manager signed it off (content is locked from then on). */
+  reviewed_at?: string | null;
+  reviewed_by_user_id?: number | null;
+  reviewed_by_name?: string | null;
   status: string;
   created_at: string;
 }
@@ -2983,6 +2989,9 @@ export interface Incident {
   police_called?: boolean;
   ambulance_called?: boolean;
   fire_brigade_called?: boolean;
+  police_time_informed?: string | null;
+  ambulance_time_informed?: string | null;
+  fire_brigade_time_informed?: string | null;
   action_taken?: string | null;
   checked_by?: string | null;
   signature_name?: string | null;
@@ -2994,6 +3003,12 @@ export interface Incident {
   longitude?: number | null;
   accuracy?: number | null;
   occurred_at: string;
+  /** Stage one: when the staff member submitted the report to the manager. */
+  submitted_at?: string | null;
+  /** Stage two: when the manager signed it off (content is locked from then on). */
+  reviewed_at?: string | null;
+  reviewed_by_user_id?: number | null;
+  reviewed_by_name?: string | null;
   status: string;
   created_at: string;
   attachments?: IncidentAttachment[];

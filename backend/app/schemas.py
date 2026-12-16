@@ -300,6 +300,8 @@ class UserMeResponse(UserResponse):
     company_name: Optional[str] = None
     company_login_id: Optional[str] = None
     logo_url: Optional[str] = None
+    #: Authenticated path for this user's staff photo (portal or guards), when one exists.
+    photo_url: Optional[str] = None
     subscription_status: Optional[str] = None
     subscription_end: Optional[datetime] = None
     sidebar_modules: Optional[List[str]] = None
@@ -3475,8 +3477,13 @@ class IncidentCreate(BaseModel):
     police_called: bool = False
     ambulance_called: bool = False
     fire_brigade_called: bool = False
-    # Action taken, reviewer name and both signatures are mandatory on submit; the
-    # service reports every missing one at once (see report_validation).
+    police_time_informed: Optional[str] = Field(default=None, max_length=10)
+    ambulance_time_informed: Optional[str] = Field(default=None, max_length=10)
+    fire_brigade_time_informed: Optional[str] = Field(default=None, max_length=10)
+    # Stage one (staff): site, action taken, informed times and the staff signature are
+    # mandatory on submit; the service reports every missing one at once (see
+    # report_validation). Checked By / reviewer signature are stage two: they are only
+    # ever written through POST /incidents/{id}/review, so values sent here are ignored.
     action_taken: Optional[str] = Field(default=None, max_length=5000)
     checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = Field(default=None, max_length=100)
@@ -3490,6 +3497,9 @@ class IncidentCreate(BaseModel):
     client_id: Optional[int] = None
     assignment_id: Optional[int] = None
     guard_id: Optional[int] = None
+    # False saves a draft (status "open"). True submits it for the manager in one step
+    # (status "reported"), which enforces the stage-one rules and notifies the reviewers.
+    submit: bool = False
 
 
 class IncidentUpdate(BaseModel):
@@ -3500,11 +3510,17 @@ class IncidentUpdate(BaseModel):
     police_called: Optional[bool] = None
     ambulance_called: Optional[bool] = None
     fire_brigade_called: Optional[bool] = None
+    police_time_informed: Optional[str] = Field(default=None, max_length=10)
+    ambulance_time_informed: Optional[str] = Field(default=None, max_length=10)
+    fire_brigade_time_informed: Optional[str] = Field(default=None, max_length=10)
     action_taken: Optional[str] = Field(default=None, max_length=5000)
     checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = None
     signature_data: Optional[str] = Field(default=None, max_length=600000)
     reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
+    # Submit a draft for the manager (open -> reported) without needing the
+    # status-change permission. Same rules as submit on create.
+    submit: Optional[bool] = None
 
     @field_validator("status")
     @classmethod
@@ -3516,9 +3532,18 @@ class IncidentUpdate(BaseModel):
             s = "reviewing"
         if s in ("submit", "submitted"):
             s = "reported"
-        if s not in ("open", "reviewing", "reported", "closed"):
-            raise ValueError("status must be open, reviewing, reported, or closed")
+        if s not in ("open", "reviewing", "reported", "reviewed", "closed"):
+            raise ValueError("status must be open, reviewing, reported, reviewed, or closed")
         return s
+
+
+class ReportReviewRequest(BaseModel):
+    """Stage two for Incident and Accident reports: Checked By (name & designation) and
+    the reviewer's drawn signature. Left optional so the service can answer with the
+    same friendly messages as the rest of the workflow."""
+
+    checked_by: Optional[str] = Field(default=None, max_length=100)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
 
 
 class IncidentAttachmentResponse(BaseModel):
@@ -3549,6 +3574,9 @@ class IncidentResponse(BaseModel):
     police_called: bool = False
     ambulance_called: bool = False
     fire_brigade_called: bool = False
+    police_time_informed: Optional[str] = None
+    ambulance_time_informed: Optional[str] = None
+    fire_brigade_time_informed: Optional[str] = None
     action_taken: Optional[str] = None
     checked_by: Optional[str] = None
     signature_name: Optional[str] = None
@@ -3559,6 +3587,10 @@ class IncidentResponse(BaseModel):
     accuracy: Optional[float] = None
     occurred_at: datetime
     status: str
+    submitted_at: Optional[datetime] = None
+    reviewed_at: Optional[datetime] = None
+    reviewed_by_user_id: Optional[int] = None
+    reviewed_by_name: Optional[str] = None
     created_at: datetime
     attachments: list[IncidentAttachmentResponse] = []
 
@@ -3780,7 +3812,10 @@ class AccidentReportBase(BaseModel):
 
 
 class AccidentReportCreate(AccidentReportBase):
-    pass
+    # False saves a draft (status "open"); True submits it for the manager (status
+    # "reported") under the stage-one rules. checked_by / reviewer_signature_data are
+    # stage two (POST /accident-reports/{id}/review) and are ignored here.
+    submit: bool = False
 
 
 class AccidentReportUpdate(BaseModel):
@@ -3812,6 +3847,8 @@ class AccidentReportUpdate(BaseModel):
     signature_data: Optional[str] = Field(default=None, max_length=600000)
     reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
     status: Optional[str] = None
+    # Submit a draft for the manager (open -> reported); no status permission needed.
+    submit: Optional[bool] = None
 
 
 class AccidentReportResponse(AccidentReportBase):
@@ -3824,6 +3861,10 @@ class AccidentReportResponse(AccidentReportBase):
     guard_name: Optional[str] = None
     reference: Optional[str] = None
     status: str = "open"
+    submitted_at: Optional[datetime] = None
+    reviewed_at: Optional[datetime] = None
+    reviewed_by_user_id: Optional[int] = None
+    reviewed_by_name: Optional[str] = None
     created_at: datetime
 
     class Config:

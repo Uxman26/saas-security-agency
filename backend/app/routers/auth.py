@@ -499,6 +499,20 @@ def _me_response(db: Session, current_user: User) -> UserMeResponse:
     from app.services import membership_service
 
     companies = membership_service.list_company_options(db, current_user)
+    photo_url = None
+    try:
+        from app.services.portal_access import get_linked_guard, is_staff_portal_user
+
+        linked = get_linked_guard(db, current_user)
+        if linked is not None and getattr(linked, "photo_path", None):
+            # Staff fetch through the portal; management accounts use the guards route.
+            photo_url = (
+                "/portal/me/photo"
+                if is_staff_portal_user(current_user)
+                else f"/guards/{linked.id}/photo"
+            )
+    except Exception:
+        photo_url = None
     return UserMeResponse(
         **base.model_dump(),
         permissions=perms,
@@ -507,6 +521,7 @@ def _me_response(db: Session, current_user: User) -> UserMeResponse:
         company_name=company_name,
         company_login_id=(getattr(co, "login_id", None) if co else None),
         logo_url=logo_url,
+        photo_url=photo_url,
         subscription_status=sub_status,
         subscription_end=sub_end,
         sidebar_modules=sidebar_modules,

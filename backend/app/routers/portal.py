@@ -17,7 +17,9 @@ from app.schemas import (
     GuardResponse,
     IncidentCreate,
     IncidentResponse,
+    IncidentUpdate,
     MessageResponse,
+    ReportReviewRequest,
     PatrolComplianceRow,
     PatrolTodayResponse,
     PortalAnnouncementResponse,
@@ -222,11 +224,16 @@ async def portal_create_incident_with_images(
     police_called: bool = Form(False),
     ambulance_called: bool = Form(False),
     fire_brigade_called: bool = Form(False),
+    police_time_informed: Optional[str] = Form(None),
+    ambulance_time_informed: Optional[str] = Form(None),
+    fire_brigade_time_informed: Optional[str] = Form(None),
     action_taken: Optional[str] = Form(None),
     checked_by: Optional[str] = Form(None),
     signature_name: Optional[str] = Form(None),
     signature_data: Optional[str] = Form(None),
     reviewer_signature_data: Optional[str] = Form(None),
+    # False saves a draft; True submits for the manager (stage one rules apply).
+    submit: bool = Form(False),
     images: List[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_module("my_portal", "incidents_create")),
@@ -257,13 +264,46 @@ async def portal_create_incident_with_images(
         police_called=police_called,
         ambulance_called=ambulance_called,
         fire_brigade_called=fire_brigade_called,
+        police_time_informed=police_time_informed,
+        ambulance_time_informed=ambulance_time_informed,
+        fire_brigade_time_informed=fire_brigade_time_informed,
         action_taken=action_taken,
         checked_by=checked_by,
         signature_name=signature_name,
         signature_data=signature_data,
         reviewer_signature_data=reviewer_signature_data,
+        submit=submit,
     )
     return incident_service.create_incident(db, current_user, body, attachment_paths=attachments)
+
+
+@router.patch("/incidents/{incident_id}", response_model=IncidentResponse)
+def portal_update_incident(
+    incident_id: int,
+    body: IncidentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("my_portal", "incidents_create")),
+):
+    """Staff edit their own draft / awaiting report, or submit a draft (``submit``: true).
+
+    Locked once reviewed; the service enforces ownership and the stage-one rules.
+    """
+    from app.services.portal_access import is_client_portal_user
+
+    if is_client_portal_user(current_user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    return incident_service.update_incident(db, current_user, incident_id, body)
+
+
+@router.post("/incidents/{incident_id}/review", response_model=IncidentResponse)
+def portal_review_incident(
+    incident_id: int,
+    body: ReportReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("my_portal", "incidents_create")),
+):
+    """Stage two: Checked By plus the manager's signature on a submitted report."""
+    return incident_service.review_incident(db, current_user, incident_id, body)
 
 
 @router.get("/notifications", response_model=list[PortalNotificationResponse])

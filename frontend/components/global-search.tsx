@@ -73,7 +73,7 @@ const GROUPS: { key: keyof TenantSearchResults; label: string }[] = [
   { key: 'rota_plans', label: 'Rotas' },
   { key: 'incidents', label: 'Incidents' },
   { key: 'accident_reports', label: 'Accident reports' },
-  { key: 'occurrence_sheets', label: 'Occurrence sheets' },
+  { key: 'occurrence_sheets', label: 'Daily Occurrence' },
   { key: 'tasks', label: 'Tasks' },
   { key: 'contractors', label: 'Contractors' },
   { key: 'documents', label: 'Documents' },

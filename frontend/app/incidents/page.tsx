@@ -475,11 +475,11 @@ export default function IncidentsPage() {
               },
               {
                 key: 'occurrence',
-                title: 'Occurrence sheets',
+                title: 'Daily Occurrence',
                 description: 'The shift-by-shift log each site keeps.',
                 icon: BarChart3,
                 tone: 'neutral',
-                action: { label: 'View occurrence sheets', href: '/occurrence-sheets' },
+                action: { label: 'View daily occurrence', href: '/occurrence-sheets' },
               },
               {
                 key: 'summary',

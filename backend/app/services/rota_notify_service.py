@@ -113,16 +113,16 @@ def diff_shift_fingerprints(before: Set[ShiftKey], after: Set[ShiftKey]) -> List
             gid, dk = key
             if old[2] != new[2] or old[3] != new[3]:
                 kind = "time_changed"
-                detail = f"{dk}: {old[2]}–{old[3]} → {new[2]}–{new[3]}"
+                detail = f"{_display_date(dk)}: {old[2]}–{old[3]} → {new[2]}–{new[3]}"
                 if old[4] != new[4]:
                     detail += f" · site {old[4] or '—'} → {new[4] or '—'}"
                     kind = "changed"
             elif old[4] != new[4]:
                 kind = "site_changed"
-                detail = f"{dk} {new[2]}–{new[3]}: site {old[4] or '—'} → {new[4] or '—'}"
+                detail = f"{_display_date(dk)} {new[2]}–{new[3]}: site {old[4] or '—'} → {new[4] or '—'}"
             else:
                 kind = "changed"
-                detail = f"{dk}: {new[2]}–{new[3]} at {new[4] or 'site'}"
+                detail = f"{_display_date(dk)}: {new[2]}–{new[3]} at {new[4] or 'site'}"
             changes.append(ShiftChange(guard_id=gid, kind=kind, date=dk, detail=detail))
 
     for k in removed - paired_rem:
@@ -131,7 +131,7 @@ def diff_shift_fingerprints(before: Set[ShiftKey], after: Set[ShiftKey]) -> List
                 guard_id=k[0],
                 kind="removed",
                 date=k[1],
-                detail=f"{k[1]}: {k[2]}–{k[3]} at {k[4] or 'site'} cancelled",
+                detail=f"{_display_date(k[1])}: {k[2]}–{k[3]} at {k[4] or 'site'} cancelled",
             )
         )
     for k in added - paired_add:
@@ -140,10 +140,19 @@ def diff_shift_fingerprints(before: Set[ShiftKey], after: Set[ShiftKey]) -> List
                 guard_id=k[0],
                 kind="added",
                 date=k[1],
-                detail=f"{k[1]}: {k[2]}–{k[3]} at {k[4] or 'site'}",
+                detail=f"{_display_date(k[1])}: {k[2]}–{k[3]} at {k[4] or 'site'}",
             )
         )
     return changes
+
+
+
+def _display_date(iso_day: str) -> str:
+    """``2026-12-09`` → ``09-12-2026`` for human-readable notification bodies."""
+    s = (iso_day or "").strip()
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return f"{s[8:10]}-{s[5:7]}-{s[0:4]}"
+    return s
 
 
 _KIND_TITLES = {

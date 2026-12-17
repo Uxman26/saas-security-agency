@@ -21,6 +21,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.pdfgen import canvas as pdfcanvas
 
 from app.models import Company, OccurrenceSheet
+from app.services.ops_report_layout import company_logo_reader, draw_controlops_footer
 from app.services.report_pdf_common import draw_signature, wrap_text
 
 PAGE = landscape(A4)
@@ -52,7 +53,7 @@ LINE_H = 9.0
 OCC_SIZE = 7.6
 ACTION_SIZE = 7.6
 INFORMED_SIZE = 6.4
-FOOTER_RULE_T = H - 33.0  # hairline above the footer text
+FOOTER_RULE_T = H - 56.0  # hairline above the ControlOps brand footer bar
 CONTENT_BOTTOM = FOOTER_RULE_T - 8.0
 AUTH_H = 108.0  # "02 / REPORT AUTHORISATION" heading + the two boxes
 BLANK_ROWS = 14
@@ -182,26 +183,46 @@ def _draw_page_header(
     show_table: bool,
 ) -> float:
     """Title block, information band and section heading. Returns the table top (t)."""
+    # Orange brand strip across the top edge.
     _rgb(c, fill=ACCENT)
     c.rect(0, H - 4, W, 4, fill=1, stroke=0)
 
+    # Tenant logo (left) — falls back to the company name when no logo is uploaded.
+    logo = company_logo_reader(company)
+    title_x = M
+    if logo is not None:
+        try:
+            c.drawImage(
+                logo,
+                M,
+                _y(58),
+                width=52,
+                height=36,
+                preserveAspectRatio=True,
+                mask="auto",
+                anchor="sw",
+            )
+            title_x = M + 62
+        except Exception:
+            logo = None
+
     # Title block.
     _rgb(c, fill=NAVY)
-    c.setFont("Helvetica-Bold", 23)
-    c.drawString(M, _y(40), "DAILY OCCURRENCES REPORT")
+    c.setFont("Helvetica-Bold", 20 if logo is not None else 23)
+    c.drawString(title_x, _y(40), "DAILY OCCURRENCE REPORT")
     sub = "SECURITY OPERATIONS"
     shift = "" if blank or sheet is None else _shift_label(sheet.shift_start, sheet.shift_end)
     if shift:
         sub += f" / {shift}"
     _rgb(c, fill=MUTED)
     c.setFont("Helvetica", 7.3)
-    c.drawString(M, _y(55), sub)
+    c.drawString(title_x, _y(55), sub)
 
     name = (company.name or "").strip() if company else ""
     if name:
         main, tail = _split_company(name)
         _rgb(c, fill=NAVY)
-        c.setFont("Helvetica-Bold", 17)
+        c.setFont("Helvetica-Bold", 15)
         c.drawRightString(W - M, _y(37), main[:34])
         if tail:
             _rgb(c, fill=ACCENT)
@@ -407,21 +428,23 @@ def _draw_authorisation(c, top: float, sheet, blank: bool, officer: str) -> None
 
 
 def _draw_footer(c, *, sheet, blank: bool, page_no: int, page_count: int) -> None:
+    # Leave a thin info line above the ControlOps brand bar.
     _rgb(c, stroke=HAIR)
     c.setLineWidth(0.5)
     c.line(M, _y(FOOTER_RULE_T), W - M, _y(FOOTER_RULE_T))
-    base = _y(FOOTER_RULE_T + 13)
-    c.setFont("Helvetica", 6.4)
+    base = _y(FOOTER_RULE_T + 11)
+    c.setFont("Helvetica", 6.2)
     _rgb(c, fill=MUTED)
     if blank or sheet is None:
-        c.drawString(M, base, "Produced by ControlOps · blank form")
+        c.drawString(M, base, "Blank form")
     else:
         who = (sheet.created_by.full_name if getattr(sheet, "created_by", None) else "") or ""
-        c.drawString(M, base, f"Produced by ControlOps{' · ' + who if who else ''}"[:80])
-    c.drawCentredString(W / 2, base, "ControlOps – Free | controlops.co.uk")
+        if who:
+            c.drawString(M, base, f"Produced by: {who}"[:80])
     _rgb(c, fill=NAVY)
-    c.setFont("Helvetica-Bold", 6.6)
+    c.setFont("Helvetica-Bold", 6.4)
     c.drawRightString(W - M, base, f"Confidential • Page {page_no} of {page_count}")
+    draw_controlops_footer(c, PAGE)
 
 
 def render_occurrence_pdf(

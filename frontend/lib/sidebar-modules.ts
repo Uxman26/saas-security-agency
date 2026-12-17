@@ -63,7 +63,7 @@ export const SIDEBAR_LABELS: Record<string, string> = {
   '/patrol': 'Patrol',
   '/incidents': 'Incidents',
   '/accident-reports': 'Accident reports',
-  '/occurrence-sheets': 'Occurrence sheets',
+  '/occurrence-sheets': 'Daily Occurrence',
   '/tasks': 'Tasks',
   '/lone-worker': 'Lone worker',
   '/attendance': 'Attendance',

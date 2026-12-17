@@ -540,7 +540,7 @@ export default function OccurrenceSheetsPage() {
         <ModuleGuard moduleKey="occurrence_sheets">
           <ModulePage>
             <DashboardHeader
-              title="Occurrence sheets"
+              title="Daily Occurrence"
               hint="One sheet per shift per site. Fill it in here, or print a blank and key it in afterwards."
               description="The daily occurrences log — what happened on shift and what was done about it."
               actions={
@@ -591,7 +591,7 @@ export default function OccurrenceSheetsPage() {
               </FilterField>
             </FilterBar>
 
-            <ResultsCard title="Occurrence sheets" count={loading ? undefined : rows.length}>
+            <ResultsCard title="Daily Occurrence" count={loading ? undefined : rows.length}>
               <div className="p-4">
                 {canBulk ? (
                   <BulkActionBar selection={selection} noun="sheet" allIds={bulkAllIds}>
@@ -627,7 +627,7 @@ export default function OccurrenceSheetsPage() {
                       {rows.length === 0 && !loading ? (
                         <TableRow>
                           <TableCell colSpan={canBulk ? 9 : 8} className="text-center text-muted-foreground py-8">
-                            No occurrence sheets for these dates.
+                            No daily occurrence reports for these dates.
                           </TableCell>
                         </TableRow>
                       ) : null}

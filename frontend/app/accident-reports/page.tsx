@@ -622,11 +622,11 @@ export default function AccidentReportsPage() {
                 },
                 {
                   key: 'occurrence',
-                  title: 'Occurrence sheets',
+                  title: 'Daily Occurrence',
                   description: 'The shift-by-shift log kept at each site.',
                   icon: Search,
                   tone: 'neutral',
-                  action: { label: 'View occurrence sheets', href: '/occurrence-sheets' },
+                  action: { label: 'View daily occurrence', href: '/occurrence-sheets' },
                 },
                 {
                   key: 'sites',

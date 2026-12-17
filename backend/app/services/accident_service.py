@@ -45,6 +45,7 @@ from app.services.report_validation import (
     touches_content,
 )
 from app.services.recycle_bin import archive as _bin_archive
+from app.services.soft_delete import active_only
 
 STATUSES = ("open", "reported", "under_review", "reviewed", "closed")
 # open = Draft; reported / under_review = Pending (submitted, awaiting the manager);
@@ -250,7 +251,7 @@ def list_reports(
     status: Optional[str] = None,
 ) -> list[AccidentReportResponse]:
     company = get_company_by_user_id(db, user.id)
-    q = (
+    q = active_only(
         db.query(AccidentReport)
         .options(
             joinedload(AccidentReport.site),
@@ -259,7 +260,8 @@ def list_reports(
             joinedload(AccidentReport.reviewed_by),
             joinedload(AccidentReport.attachments),
         )
-        .filter(AccidentReport.company_id == company.id)
+        .filter(AccidentReport.company_id == company.id),
+        AccidentReport,
     )
     q = _scope(db, user, q)
     if site_id:
@@ -281,7 +283,7 @@ def list_reports(
 
 def get_report(db: Session, user: User, report_id: int) -> AccidentReportResponse:
     company = get_company_by_user_id(db, user.id)
-    q = (
+    q = active_only(
         db.query(AccidentReport)
         .options(
             joinedload(AccidentReport.site),
@@ -290,7 +292,8 @@ def get_report(db: Session, user: User, report_id: int) -> AccidentReportRespons
             joinedload(AccidentReport.reviewed_by),
             joinedload(AccidentReport.attachments),
         )
-        .filter(AccidentReport.id == report_id, AccidentReport.company_id == company.id)
+        .filter(AccidentReport.id == report_id, AccidentReport.company_id == company.id),
+        AccidentReport,
     )
     row = _scope(db, user, q).first()
     if not row:

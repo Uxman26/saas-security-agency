@@ -289,16 +289,34 @@ class BrandedReport:
         return bar_h
 
     def section(self, title: str, body: str) -> None:
-        """Section bar + wrapped body, paginated so bars and borders never cross pages."""
+        """Section bar + wrapped body, paginated so text stays inside its box.
+
+        Text is laid out with real font ascent/descent so glyph tops never cross the
+        hairline border (the previous pad_top=4 / baseline-2 pairing drew the first
+        line ~4pt above the box). The border is drawn first at a precomputed height,
+        then the lines are painted inside it.
+        """
+        from reportlab.pdfbase.pdfmetrics import getAscent, getDescent
+
         c = self.c
-        lines = wrap_text(c, (body or "").strip() or "—", RIGHT - M - 6 * mm, "Helvetica", 9.5)
+        font, size = "Helvetica", 9.5
+        text_w = RIGHT - M - 6 * mm
+        lines = wrap_text(c, (body or "").strip() or "—", text_w, font, size)
         if not lines:
             lines = ["—"]
-        pad_top = 4
-        pad_bottom = 6
-        line_h = 12
+
+        ascent = getAscent(font) * size / 1000.0
+        descent = abs(getDescent(font) * size / 1000.0)
+        # Leading clears the previous line's descent before the next ascent starts.
+        leading = max(size * 1.4, ascent + descent + 3.0)
+        # Extra points beyond ascent so glyph tops never kiss the hairline border
+        # (pymupdf measures ~ascent above the baseline; 4pt was still visually tight).
+        pad_top = ascent + 8.0
+        pad_bottom = descent + 8.0
         bar_h = 7.5 * mm
-        min_chunk = bar_h + 3 * mm + pad_top + line_h + pad_bottom + 4
+        gap_after_bar = 3 * mm
+        min_box = pad_top + leading + pad_bottom
+        min_chunk = bar_h + gap_after_bar + min_box + 4
 
         idx = 0
         first = True
@@ -307,23 +325,32 @@ class BrandedReport:
             self.ensure(min_chunk)
             self._draw_section_bar(heading)
 
-            # How many lines fit on this page under the bar.
+            # How many lines fit under the bar without crossing the footer.
             usable = self.y - BOTTOM - pad_top - pad_bottom - 4
-            fit = max(1, int(usable // line_h))
+            fit = max(1, int(usable // leading))
             chunk = lines[idx : idx + fit]
+            box_h = pad_top + len(chunk) * leading + pad_bottom
+            # If the precomputed box would still clip the footer, drop lines.
+            while len(chunk) > 1 and self.y - box_h < BOTTOM:
+                chunk = chunk[:-1]
+                box_h = pad_top + len(chunk) * leading + pad_bottom
+
             box_top = self.y
-            self.y -= pad_top
-            for line in chunk:
-                c.setFont("Helvetica", 9.5)
-                c.setFillColorRGB(0.1, 0.12, 0.16)
-                c.drawString(M + 2.5 * mm, self.y - 2, line)
-                self.y -= line_h
-            self.y -= pad_bottom
-            box_h = box_top - self.y
+            box_bottom = box_top - box_h
             c.setStrokeColorRGB(*HAIR)
             c.setLineWidth(0.6)
-            c.rect(M, self.y, RIGHT - M, box_h, fill=0, stroke=1)
-            self.y -= 7 * mm
+            c.rect(M, box_bottom, RIGHT - M, box_h, fill=0, stroke=1)
+
+            # First baseline = box_top - pad_top. pad_top includes ascent, so glyph tops
+            # sit just under the top border; pad_bottom covers the last line's descent.
+            c.setFont(font, size)
+            c.setFillColorRGB(0.1, 0.12, 0.16)
+            y_base = box_top - pad_top
+            for line in chunk:
+                c.drawString(M + 2.5 * mm, y_base, line)
+                y_base -= leading
+
+            self.y = box_bottom - 7 * mm
             idx += len(chunk)
             first = False
             if idx < len(lines):

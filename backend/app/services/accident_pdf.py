@@ -216,7 +216,7 @@ def render_accident_pdf(
         ]
     )
     doc.section("Emergency services", emergency)
-    doc.section("Comments", val("comments"))
+    doc.section("Details of Accident", val("comments"))
     doc.section("Action taken", val("action_taken"))
 
     doc.signatures(

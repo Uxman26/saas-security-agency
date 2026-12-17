@@ -3786,13 +3786,17 @@ class AccidentAttachmentResponse(BaseModel):
     file_path: str
     mime_type: Optional[str] = None
     url: Optional[str] = None
-    created_at: datetime
+    created_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
 
 
 class AccidentReportBase(BaseModel):
+    """Shared write fields. Input caps stay here; the response model below is unbounded
+    so rows saved before a limit existed (or longer supervisor names) still serialise.
+    """
+
     report_date: date
     supervisor_name: NameStr
     site_id: Optional[int] = None
@@ -3868,15 +3872,47 @@ class AccidentReportUpdate(BaseModel):
     submit: Optional[bool] = None
 
 
-class AccidentReportResponse(AccidentReportBase):
+class AccidentReportResponse(BaseModel):
+    """Read model — deliberately unbounded so legacy / long fields still list."""
+
     id: int
     company_id: int
     client_id: Optional[int] = None
     created_by_user_id: int
     created_by_name: Optional[str] = None
+    site_id: Optional[int] = None
     site_name: Optional[str] = None
+    guard_id: Optional[int] = None
     guard_name: Optional[str] = None
     reference: Optional[str] = None
+    report_date: date
+    supervisor_name: str
+    sia_number: Optional[str] = None
+    accident_type: Optional[str] = None
+    accident_time: Optional[str] = None
+    accident_location: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy: Optional[float] = None
+    persons_involved: Optional[str] = None
+    police_informed: bool = False
+    police_time_informed: Optional[str] = None
+    police_time_attended: Optional[str] = None
+    police_time_left: Optional[str] = None
+    fire_informed: bool = False
+    fire_time_informed: Optional[str] = None
+    fire_time_attended: Optional[str] = None
+    fire_time_left: Optional[str] = None
+    ambulance_informed: bool = False
+    ambulance_time_informed: Optional[str] = None
+    ambulance_time_attended: Optional[str] = None
+    ambulance_time_left: Optional[str] = None
+    comments: Optional[str] = None
+    action_taken: Optional[str] = None
+    checked_by: Optional[str] = None
+    signature_name: Optional[str] = None
+    signature_data: Optional[str] = None
+    reviewer_signature_data: Optional[str] = None
     status: str = "open"
     submitted_at: Optional[datetime] = None
     reviewed_at: Optional[datetime] = None

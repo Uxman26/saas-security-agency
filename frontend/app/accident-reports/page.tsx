@@ -141,7 +141,11 @@ export default function AccidentReportsPage() {
         status: statusFilter === 'all' ? undefined : statusFilter,
       })
       .then(setRows)
-      .catch(() => {})
+      .catch((err: unknown) => {
+        setRows([]);
+        const msg = err instanceof Error ? err.message : 'Could not load accident reports';
+        toast.error(msg);
+      })
       .finally(() => setLoading(false));
   }, [from, to, statusFilter]);
 

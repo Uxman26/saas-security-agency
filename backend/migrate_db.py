@@ -894,6 +894,7 @@ def _ensure_report_review_columns():
 
         pg = engine.dialect.name == "postgresql"
         ts_type = "TIMESTAMP WITH TIME ZONE" if pg else "TIMESTAMP"
+        float_type = "DOUBLE PRECISION" if pg else "REAL"
         wanted = (
             ("incidents", "action_taken", "TEXT"),
             ("incidents", "reviewer_signature_data", "TEXT"),
@@ -902,6 +903,11 @@ def _ensure_report_review_columns():
             ("incidents", "fire_brigade_time_informed", "VARCHAR(10)"),
             ("accident_reports", "action_taken", "TEXT"),
             ("accident_reports", "reviewer_signature_data", "TEXT"),
+            # GPS captured at filing — SQLite-only alters never ran on Postgres, so every
+            # /accident-reports list SELECT failed once the ORM mapped these columns.
+            ("accident_reports", "latitude", float_type),
+            ("accident_reports", "longitude", float_type),
+            ("accident_reports", "accuracy", float_type),
             ("incidents", "submitted_at", ts_type),
             ("incidents", "reviewed_at", ts_type),
             ("incidents", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
@@ -925,6 +931,45 @@ def _ensure_report_review_columns():
             for table, col, spec in wanted:
                 if table in existing and col not in existing[table]:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {spec}"))
+            # Photo attachments for accident reports (create_all covers new installs;
+            # this covers Postgres tenants that already had accident_reports).
+            if "accident_attachments" not in tables:
+                if pg:
+                    conn.execute(
+                        text(
+                            """
+                            CREATE TABLE accident_attachments (
+                                id SERIAL PRIMARY KEY,
+                                accident_report_id INTEGER NOT NULL
+                                    REFERENCES accident_reports(id),
+                                file_path VARCHAR NOT NULL,
+                                mime_type VARCHAR,
+                                created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                            )
+                            """
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS ix_accident_attachments_report "
+                            "ON accident_attachments(accident_report_id)"
+                        )
+                    )
+                else:
+                    conn.execute(
+                        text(
+                            """
+                            CREATE TABLE accident_attachments (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                accident_report_id INTEGER NOT NULL
+                                    REFERENCES accident_reports(id),
+                                file_path TEXT NOT NULL,
+                                mime_type TEXT,
+                                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                            )
+                            """
+                        )
+                    )
     except Exception:
         import logging
 

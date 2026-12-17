@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends, status, Query, UploadFile, File, HTTPException
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
 import os
@@ -291,11 +290,14 @@ def get_guard_photo(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("guards", "photo_view")),
 ):
+    from app.services.image_avif_service import image_file_response
+
     guard = guard_service.get_guard_by_id(db, guard_id, current_user.id)
     path = resolve_storage_path(guard.photo_path)
     if not path:
         raise HTTPException(status_code=404, detail="No photo")
-    return FileResponse(path)
+    # AVIF on disk → JPEG so web and mobile Image widgets can decode it.
+    return image_file_response(path)
 
 @router.get("/{guard_id}/delete-impact", response_model=DeleteImpactResponse)
 def guard_delete_impact(

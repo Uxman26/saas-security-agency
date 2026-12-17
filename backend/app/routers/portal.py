@@ -4,7 +4,6 @@ from datetime import date, datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -74,8 +73,11 @@ def portal_staff_photo(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_module("my_portal", "view")),
 ):
+    from app.services.image_avif_service import image_file_response
+
     path = portal_service.portal_staff_photo_path(db, current_user)
-    return FileResponse(path)
+    # AVIF on disk → JPEG for Flutter/Android Image codecs.
+    return image_file_response(path)
 
 
 @router.get("/me/client-profile", response_model=ClientResponse)

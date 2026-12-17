@@ -121,6 +121,8 @@ export default function IncidentsPage() {
   /** Stage two: the manager's Checked By + signature, entered from the detail dialog. */
   const [review, setReview] = useState({ checked_by: '', reviewer_signature_data: '' });
   const [form, setForm] = useState({ ...EMPTY_INCIDENT_FORM });
+  /** New-report photo attachments (create only — edits keep existing files). */
+  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [catalogue, setCatalogue] = useState<IncidentCatalogue | null>(null);
   useEffect(() => {
     api.incidents.catalogue().then(setCatalogue).catch(() => {});
@@ -155,11 +157,13 @@ export default function IncidentsPage() {
   const openCreate = () => {
     setEditing(null);
     setForm({ ...EMPTY_INCIDENT_FORM });
+    setPhotoFiles([]);
     setOpen(true);
   };
 
   const openEdit = (inc: Incident) => {
     setEditing(inc);
+    setPhotoFiles([]);
     setForm({
       notes: inc.notes || '',
       site_id: inc.site_id ? String(inc.site_id) : '',
@@ -230,6 +234,31 @@ export default function IncidentsPage() {
         const submitting = submit && editing.status === 'open';
         await api.incidents.update(editing.id, { ...payload, ...(submitting ? { submit: true } : {}) });
         toast.success(submitting ? 'Submitted for the manager' : 'Changes saved');
+      } else if (photoFiles.length > 0) {
+        const fd = new FormData();
+        fd.append('notes', String(payload.notes));
+        fd.append('category', String(payload.category));
+        fd.append('police_called', String(!!payload.police_called));
+        fd.append('ambulance_called', String(!!payload.ambulance_called));
+        fd.append('fire_brigade_called', String(!!payload.fire_brigade_called));
+        if (payload.police_time_informed) fd.append('police_time_informed', String(payload.police_time_informed));
+        if (payload.ambulance_time_informed) fd.append('ambulance_time_informed', String(payload.ambulance_time_informed));
+        if (payload.fire_brigade_time_informed) {
+          fd.append('fire_brigade_time_informed', String(payload.fire_brigade_time_informed));
+        }
+        if (payload.action_taken) fd.append('action_taken', String(payload.action_taken));
+        if (payload.signature_data) fd.append('signature_data', String(payload.signature_data));
+        if (payload.site_id != null) fd.append('site_id', String(payload.site_id));
+        if (payload.latitude != null) fd.append('latitude', String(payload.latitude));
+        if (payload.longitude != null) fd.append('longitude', String(payload.longitude));
+        fd.append('submit', String(submit));
+        for (const file of photoFiles) fd.append('images', file);
+        await api.incidents.createWithImages(fd);
+        toast.success(
+          submit
+            ? 'Submitted for the manager. You can still edit it until the manager signs it off.'
+            : 'Draft saved',
+        );
       } else {
         await api.incidents.create({ ...payload, submit });
         toast.success(
@@ -241,6 +270,7 @@ export default function IncidentsPage() {
       setOpen(false);
       setEditing(null);
       setForm({ ...EMPTY_INCIDENT_FORM });
+      setPhotoFiles([]);
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Save failed');
@@ -698,6 +728,20 @@ export default function IncidentsPage() {
                     <Input value={form.longitude} onChange={(e) => setForm((f) => ({ ...f, longitude: e.target.value }))} />
                   </div>
                 </div>
+                {!editing ? (
+                  <div className="space-y-1">
+                    <Label>Photos</Label>
+                    <Input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={(e) => setPhotoFiles(Array.from(e.target.files ?? []))}
+                    />
+                    {photoFiles.length > 0 ? (
+                      <p className="text-xs text-muted-foreground">{photoFiles.length} file(s) selected</p>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
               <DialogFooter>
                 <Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>

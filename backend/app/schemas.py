@@ -3781,6 +3781,17 @@ class IncidentMatrixReport(BaseModel):
     totals: IncidentMatrixRow = IncidentMatrixRow()
 
 
+class AccidentAttachmentResponse(BaseModel):
+    id: int
+    file_path: str
+    mime_type: Optional[str] = None
+    url: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 class AccidentReportBase(BaseModel):
     report_date: date
     supervisor_name: NameStr
@@ -3790,6 +3801,9 @@ class AccidentReportBase(BaseModel):
     accident_type: Optional[str] = Field(default=None, max_length=200)
     accident_time: Optional[str] = Field(default=None, max_length=10)
     accident_location: Optional[str] = Field(default=None, max_length=300)
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy: Optional[float] = None
     persons_involved: Optional[str] = Field(default=None, max_length=5000)
     police_informed: bool = False
     police_time_informed: Optional[str] = Field(default=None, max_length=10)
@@ -3827,6 +3841,9 @@ class AccidentReportUpdate(BaseModel):
     accident_type: Optional[str] = None
     accident_time: Optional[str] = None
     accident_location: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy: Optional[float] = None
     persons_involved: Optional[str] = None
     police_informed: Optional[bool] = None
     police_time_informed: Optional[str] = None
@@ -3866,6 +3883,7 @@ class AccidentReportResponse(AccidentReportBase):
     reviewed_by_user_id: Optional[int] = None
     reviewed_by_name: Optional[str] = None
     created_at: datetime
+    attachments: list[AccidentAttachmentResponse] = []
 
     class Config:
         from_attributes = True

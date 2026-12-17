@@ -219,46 +219,61 @@ class BrandedReport:
 
     # -- content blocks ------------------------------------------------------------
     def meta_grid(self, cells: list[tuple[str, str]], columns: int = 3) -> None:
-        """Light panel of label/value cells (row-major)."""
+        """Light panel of label/value cells (row-major). Row height grows with wrapped values."""
         if not cells:
             return
         c = self.c
-        rows = (len(cells) + columns - 1) // columns
-        row_h = 16 * mm
-        panel_h = rows * row_h + 4 * mm
+        cell_w = (RIGHT - M) / columns
+        value_w = cell_w - 14 * mm
+        # Pre-wrap so each row can grow for long GPS / emergency-services text.
+        wrapped: list[tuple[str, list[str]]] = []
+        for label, value in cells:
+            text = (value or "—").strip() or "—"
+            lines = wrap_text(c, text, value_w, "Helvetica-Bold", 9)[:5]
+            wrapped.append(((label or "").upper(), lines or ["—"]))
+        rows = (len(wrapped) + columns - 1) // columns
+        row_heights: list[float] = []
+        for r in range(rows):
+            max_lines = 1
+            for col in range(columns):
+                i = r * columns + col
+                if i < len(wrapped):
+                    max_lines = max(max_lines, len(wrapped[i][1]))
+            row_heights.append(8 * mm + max_lines * 10)
+        panel_h = sum(row_heights) + 4 * mm
         self.ensure(panel_h + 4 * mm)
         c.setFillColorRGB(*PANEL)
         c.roundRect(M, self.y - panel_h, RIGHT - M, panel_h, 3, fill=1, stroke=0)
-        cell_w = (RIGHT - M) / columns
-        for i, (label, value) in enumerate(cells):
-            col = i % columns
-            row = i // columns
-            x = M + col * cell_w + 3 * mm
-            y = self.y - 5 * mm - row * row_h
-            # Orange bullet aligned to the label baseline.
-            c.setFillColorRGB(*ORANGE)
-            c.circle(x + 2.5, y + 2.2, 2.0, fill=1, stroke=0)
-            c.setFillColorRGB(*MUTED)
-            c.setFont("Helvetica", 7)
-            c.drawString(x + 8, y, (label or "").upper())
-            c.setFillColorRGB(0.08, 0.1, 0.14)
-            c.setFont("Helvetica-Bold", 9)
-            text = (value or "—").strip() or "—"
-            for j, line in enumerate(wrap_text(c, text, cell_w - 14 * mm, "Helvetica-Bold", 9)[:3]):
-                c.drawString(x + 8, y - 12 - j * 10, line)
+        y_cursor = self.y - 5 * mm
+        for r in range(rows):
+            for col in range(columns):
+                i = r * columns + col
+                if i >= len(wrapped):
+                    break
+                label, lines = wrapped[i]
+                x = M + col * cell_w + 3 * mm
+                c.setFillColorRGB(*ORANGE)
+                c.circle(x + 2.5, y_cursor + 2.2, 2.0, fill=1, stroke=0)
+                c.setFillColorRGB(*MUTED)
+                c.setFont("Helvetica", 7)
+                c.drawString(x + 8, y_cursor, label)
+                c.setFillColorRGB(0.08, 0.1, 0.14)
+                c.setFont("Helvetica-Bold", 9)
+                for j, line in enumerate(lines):
+                    c.drawString(x + 8, y_cursor - 12 - j * 10, line)
+            y_cursor -= row_heights[r]
         self.y -= panel_h + 7 * mm
 
     def status_badge(self, label: str) -> str:
         """Return a display status; drawing happens inside meta_grid value text."""
         return (label or "—").replace("_", " ").title()
 
-    def section(self, title: str, body: str) -> None:
+    def _draw_section_bar(self, title: str) -> float:
+        """Draw the navy section bar; returns bar height. Caller must ensure space first."""
         c = self.c
-        self.ensure(22 * mm)
         bar_h = 7.5 * mm
         c.setFillColorRGB(*NAVY)
         c.rect(M, self.y - bar_h, RIGHT - M, bar_h, fill=1, stroke=0)
-        # Orange diagonal tab on the left of the section bar.
         tab = c.beginPath()
         tab.moveTo(M, self.y - bar_h)
         tab.lineTo(M, self.y)
@@ -271,28 +286,48 @@ class BrandedReport:
         c.setFont("Helvetica-Bold", 9.5)
         c.drawString(M + 8 * mm, self.y - 5.2 * mm, title)
         self.y -= bar_h + 3 * mm
+        return bar_h
 
+    def section(self, title: str, body: str) -> None:
+        """Section bar + wrapped body, paginated so bars and borders never cross pages."""
+        c = self.c
         lines = wrap_text(c, (body or "").strip() or "—", RIGHT - M - 6 * mm, "Helvetica", 9.5)
-        # Content box with consistent padding so multi-line bodies do not crowd the next section.
+        if not lines:
+            lines = ["—"]
         pad_top = 4
         pad_bottom = 6
         line_h = 12
-        needed = pad_top + max(1, len(lines)) * line_h + pad_bottom + 4
-        self.ensure(needed)
-        box_top = self.y
-        self.y -= pad_top
-        for line in lines:
-            self.ensure(line_h + 2)
-            c.setFont("Helvetica", 9.5)
-            c.setFillColorRGB(0.1, 0.12, 0.16)
-            c.drawString(M + 2.5 * mm, self.y - 2, line)
-            self.y -= line_h
-        self.y -= pad_bottom
-        box_h = box_top - self.y
-        c.setStrokeColorRGB(*HAIR)
-        c.setLineWidth(0.6)
-        c.rect(M, self.y, RIGHT - M, box_h, fill=0, stroke=1)
-        self.y -= 7 * mm
+        bar_h = 7.5 * mm
+        min_chunk = bar_h + 3 * mm + pad_top + line_h + pad_bottom + 4
+
+        idx = 0
+        first = True
+        while idx < len(lines):
+            heading = title if first else f"{title} (cont.)"
+            self.ensure(min_chunk)
+            self._draw_section_bar(heading)
+
+            # How many lines fit on this page under the bar.
+            usable = self.y - BOTTOM - pad_top - pad_bottom - 4
+            fit = max(1, int(usable // line_h))
+            chunk = lines[idx : idx + fit]
+            box_top = self.y
+            self.y -= pad_top
+            for line in chunk:
+                c.setFont("Helvetica", 9.5)
+                c.setFillColorRGB(0.1, 0.12, 0.16)
+                c.drawString(M + 2.5 * mm, self.y - 2, line)
+                self.y -= line_h
+            self.y -= pad_bottom
+            box_h = box_top - self.y
+            c.setStrokeColorRGB(*HAIR)
+            c.setLineWidth(0.6)
+            c.rect(M, self.y, RIGHT - M, box_h, fill=0, stroke=1)
+            self.y -= 7 * mm
+            idx += len(chunk)
+            first = False
+            if idx < len(lines):
+                self.new_page()
 
     def signatures(
         self,
@@ -303,50 +338,64 @@ class BrandedReport:
         reviewed_note: str = "",
     ) -> None:
         c = self.c
-        block_h = 38 * mm
-        self.ensure(block_h + 8 * mm)
         gap = 8 * mm
         half = (RIGHT - M - gap) / 2
-        sig_h = 22 * mm
+        name_w = half - 8 * mm
+        name_lines = wrap_text(c, (checked_by or "—").strip() or "—", name_w, "Helvetica-Bold", 10)[:3]
+        note_lines = (
+            wrap_text(c, (reviewed_note or "").strip(), name_w, "Helvetica", 7)[:2]
+            if (reviewed_note or "").strip()
+            else []
+        )
+        # Header + wrapped name/note + signature pad + caption inside the box.
+        header_h = 6 * mm + len(name_lines) * 11 + len(note_lines) * 9
+        sig_h = 20 * mm
+        caption_h = 10
+        block_h = header_h + sig_h + caption_h + 6 * mm
+        self.ensure(block_h + 6 * mm)
 
-        # Left: Checked By + reviewer signature
-        x0 = M
-        c.setStrokeColorRGB(*HAIR)
-        c.setLineWidth(0.7)
-        c.roundRect(x0, self.y - block_h, half, block_h, 2, fill=0, stroke=1)
-        c.setFillColorRGB(*MUTED)
-        c.setFont("Helvetica", 7.5)
-        c.drawString(x0 + 3 * mm, self.y - 5 * mm, "CHECKED BY")
-        c.setFillColorRGB(*NAVY)
-        c.setFont("Helvetica-Bold", 10)
-        c.drawString(x0 + 3 * mm, self.y - 10 * mm, (checked_by or "—")[:48])
-        if reviewed_note:
+        def _box(x0: float, *, title: str, name_lines_draw: list[str], note: list[str], sig: Optional[str], caption: str) -> None:
+            c.setStrokeColorRGB(*HAIR)
+            c.setLineWidth(0.7)
+            c.roundRect(x0, self.y - block_h, half, block_h, 2, fill=0, stroke=1)
+            c.setFillColorRGB(*MUTED)
+            c.setFont("Helvetica", 7.5)
+            c.drawString(x0 + 3 * mm, self.y - 5 * mm, title)
+            y_text = self.y - 10 * mm
+            c.setFillColorRGB(*NAVY)
+            c.setFont("Helvetica-Bold", 10)
+            for line in name_lines_draw:
+                c.drawString(x0 + 3 * mm, y_text, line)
+                y_text -= 11
             c.setFont("Helvetica", 7)
             c.setFillColorRGB(*MUTED)
-            c.drawString(x0 + 3 * mm, self.y - 14 * mm, reviewed_note[:60])
-        box_y = self.y - block_h + 3 * mm
-        c.setStrokeColorRGB(0.7, 0.74, 0.78)
-        c.rect(x0 + 3 * mm, box_y, half - 6 * mm, sig_h, fill=0, stroke=1)
-        draw_signature(c, reviewer_signature, x0 + 4 * mm, box_y + 1, half - 8 * mm, sig_h - 2)
-        c.setFont("Helvetica", 7)
-        c.setFillColorRGB(*MUTED)
-        c.drawCentredString(x0 + half / 2, box_y - 8, "Reviewer's Digital Signature")
+            for line in note:
+                c.drawString(x0 + 3 * mm, y_text, line)
+                y_text -= 9
+            box_y = self.y - block_h + caption_h + 3
+            c.setStrokeColorRGB(0.7, 0.74, 0.78)
+            c.rect(x0 + 3 * mm, box_y, half - 6 * mm, sig_h, fill=0, stroke=1)
+            draw_signature(c, sig, x0 + 4 * mm, box_y + 1, half - 8 * mm, sig_h - 2)
+            c.setFont("Helvetica", 7)
+            c.setFillColorRGB(*MUTED)
+            c.drawCentredString(x0 + half / 2, self.y - block_h + 3, caption)
 
-        # Right: staff signature
-        x1 = M + half + gap
-        c.setStrokeColorRGB(*HAIR)
-        c.roundRect(x1, self.y - block_h, half, block_h, 2, fill=0, stroke=1)
-        c.setFillColorRGB(*MUTED)
-        c.setFont("Helvetica", 7.5)
-        c.drawString(x1 + 3 * mm, self.y - 5 * mm, "STAFF SIGNATURE")
-        box_y = self.y - block_h + 3 * mm
-        c.setStrokeColorRGB(0.7, 0.74, 0.78)
-        c.rect(x1 + 3 * mm, box_y, half - 6 * mm, sig_h, fill=0, stroke=1)
-        draw_signature(c, staff_signature, x1 + 4 * mm, box_y + 1, half - 8 * mm, sig_h - 2)
-        c.setFont("Helvetica", 7)
-        c.setFillColorRGB(*MUTED)
-        c.drawCentredString(x1 + half / 2, box_y - 8, "Staff Digital Signature")
-
+        _box(
+            M,
+            title="CHECKED BY",
+            name_lines_draw=name_lines,
+            note=note_lines,
+            sig=reviewer_signature,
+            caption="Reviewer's Digital Signature",
+        )
+        _box(
+            M + half + gap,
+            title="STAFF SIGNATURE",
+            name_lines_draw=[],
+            note=[],
+            sig=staff_signature,
+            caption="Staff Digital Signature",
+        )
         self.y -= block_h + 6 * mm
 
     def finish(self) -> bytes:

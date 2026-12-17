@@ -999,6 +999,9 @@ export const api = {
     },
     // requestBlob carries the auth header — a bare <a href> would 401.
     pdf: (id: number): Promise<Blob> => requestBlob(`/incidents/${id}/pdf`),
+    /** Multipart create with photo attachments (field name `images`). */
+    createWithImages: (form: FormData): Promise<import('./types').Incident> =>
+      request<import('./types').Incident>('/incidents/with-images', { method: 'POST', body: form }),
     catalogue: () => request<import('./types').IncidentCatalogue>('/incidents/catalogue'),
     matrix: (start_date?: string, end_date?: string, site_id?: number) => {
       const q = new URLSearchParams();
@@ -1055,6 +1058,8 @@ export const api = {
     get: (id: number) => request<import('./types').AccidentReport>(`/accident-reports/${id}`),
     create: (data: Record<string, unknown>) =>
       request<import('./types').AccidentReport>('/accident-reports', { method: 'POST', body: JSON.stringify(data) }),
+    createWithImages: (form: FormData): Promise<import('./types').AccidentReport> =>
+      request<import('./types').AccidentReport>('/accident-reports/with-images', { method: 'POST', body: form }),
     update: (id: number, data: Record<string, unknown>) =>
       request<import('./types').AccidentReport>(`/accident-reports/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     /** Stage two: Checked By + reviewer signature. Locks the report. */

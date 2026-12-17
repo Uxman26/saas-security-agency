@@ -8,6 +8,7 @@ DOCUMENTS_DIR = os.path.join(UPLOADS_DIR, "documents")
 GUARD_PHOTOS_DIR = os.path.join(UPLOADS_DIR, "guard_photos")
 PATROL_PHOTOS_DIR = os.path.join(UPLOADS_DIR, "patrol_photos")
 INCIDENT_PHOTOS_DIR = os.path.join(UPLOADS_DIR, "incident_photos")
+ACCIDENT_PHOTOS_DIR = os.path.join(UPLOADS_DIR, "accident_photos")
 FEEDBACK_DIR = os.path.join(UPLOADS_DIR, "feedback")
 
 
@@ -18,6 +19,7 @@ def ensure_upload_dirs() -> None:
     os.makedirs(GUARD_PHOTOS_DIR, exist_ok=True)
     os.makedirs(PATROL_PHOTOS_DIR, exist_ok=True)
     os.makedirs(INCIDENT_PHOTOS_DIR, exist_ok=True)
+    os.makedirs(ACCIDENT_PHOTOS_DIR, exist_ok=True)
     os.makedirs(FEEDBACK_DIR, exist_ok=True)
 
 

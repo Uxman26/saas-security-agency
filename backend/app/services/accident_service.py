@@ -16,13 +16,16 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
-from app.models import AccidentReport, Client, Guard, Site, User
+from app.models import AccidentAttachment, AccidentReport, Client, Guard, Site, User
 from app.schemas import (
+    AccidentAttachmentResponse,
     AccidentReportCreate,
     AccidentReportResponse,
     AccidentReportUpdate,
     ReportReviewRequest,
 )
+from app.storage_paths import resolve_storage_path
+import os
 from app.services import audit_service
 from app.services.company_service import get_company_by_user_id
 from app.services.portal_access import (
@@ -84,6 +87,16 @@ def _reference(db: Session, company_id: int, when: date) -> str:
     return ref
 
 
+def _att_out(a: AccidentAttachment) -> AccidentAttachmentResponse:
+    return AccidentAttachmentResponse(
+        id=a.id,
+        file_path=a.file_path,
+        mime_type=a.mime_type,
+        url=f"/accident-reports/{a.accident_report_id}/attachments/{a.id}/file",
+        created_at=a.created_at,
+    )
+
+
 def _out(row: AccidentReport) -> AccidentReportResponse:
     data = AccidentReportResponse.model_validate(row)
     return data.model_copy(
@@ -92,8 +105,27 @@ def _out(row: AccidentReport) -> AccidentReportResponse:
             "guard_name": row.guard.full_name if row.guard else None,
             "created_by_name": row.created_by.full_name if row.created_by else None,
             "reviewed_by_name": row.reviewed_by.full_name if row.reviewed_by else None,
+            "attachments": [_att_out(a) for a in (row.attachments or [])],
         }
     )
+
+
+def attachment_file(db: Session, user: User, report_id: int, attachment_id: int) -> tuple[str, str]:
+    report = get_report(db, user, report_id)
+    att = (
+        db.query(AccidentAttachment)
+        .filter(
+            AccidentAttachment.id == attachment_id,
+            AccidentAttachment.accident_report_id == report.id,
+        )
+        .first()
+    )
+    if not att or not att.file_path:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    path = resolve_storage_path(att.file_path)
+    if not path or not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    return path, (att.mime_type or "application/octet-stream")
 
 
 def _scope(db: Session, user: User, q, *, writing: bool = False):
@@ -138,7 +170,12 @@ def _resolve_site(db: Session, user: User, company_id: int, site_id: Optional[in
     return site
 
 
-def create_report(db: Session, user: User, data: AccidentReportCreate) -> AccidentReportResponse:
+def create_report(
+    db: Session,
+    user: User,
+    data: AccidentReportCreate,
+    attachment_paths: Optional[list[tuple[str, Optional[str]]]] = None,
+) -> AccidentReportResponse:
     company = get_company_by_user_id(db, user.id)
     site = _resolve_site(db, user, company.id, data.site_id)
     guard_id = data.guard_id
@@ -196,6 +233,9 @@ def create_report(db: Session, user: User, data: AccidentReportCreate) -> Accide
         **payload,
     )
     db.add(row)
+    db.flush()
+    for path, mime in attachment_paths or []:
+        db.add(AccidentAttachment(accident_report_id=row.id, file_path=path, mime_type=mime))
     db.commit()
     db.refresh(row)
     return get_report(db, user, row.id)
@@ -217,6 +257,7 @@ def list_reports(
             joinedload(AccidentReport.guard),
             joinedload(AccidentReport.created_by),
             joinedload(AccidentReport.reviewed_by),
+            joinedload(AccidentReport.attachments),
         )
         .filter(AccidentReport.company_id == company.id)
     )
@@ -247,6 +288,7 @@ def get_report(db: Session, user: User, report_id: int) -> AccidentReportRespons
             joinedload(AccidentReport.guard),
             joinedload(AccidentReport.created_by),
             joinedload(AccidentReport.reviewed_by),
+            joinedload(AccidentReport.attachments),
         )
         .filter(AccidentReport.id == report_id, AccidentReport.company_id == company.id)
     )

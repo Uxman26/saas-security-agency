@@ -2925,6 +2925,14 @@ export interface IncidentMatrixReport {
   totals: IncidentMatrixRow;
 }
 
+export interface AccidentAttachment {
+  id: number;
+  file_path: string;
+  mime_type?: string | null;
+  url?: string | null;
+  created_at: string;
+}
+
 export interface AccidentReport {
   id: number;
   company_id: number;
@@ -2942,6 +2950,9 @@ export interface AccidentReport {
   accident_type?: string | null;
   accident_time?: string | null;
   accident_location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracy?: number | null;
   persons_involved?: string | null;
   police_informed: boolean;
   police_time_informed?: string | null;
@@ -2971,6 +2982,7 @@ export interface AccidentReport {
   reviewed_by_name?: string | null;
   status: string;
   created_at: string;
+  attachments?: AccidentAttachment[];
 }
 
 export interface Incident {

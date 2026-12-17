@@ -4,7 +4,6 @@ import os
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -159,9 +158,14 @@ def download_attachment(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_module("incidents", "attachments_view")),
 ):
-    """Serve an incident photo behind the same permission check as the incident itself."""
-    path, mime = incident_service.attachment_file(db, current_user, incident_id, attachment_id)
-    return FileResponse(path, media_type=mime)
+    """Serve an incident photo behind the same permission check as the incident itself.
+
+    AVIF uploads are converted to JPEG so web and Flutter clients can decode them.
+    """
+    from app.services.image_avif_service import image_file_response
+
+    path, _mime = incident_service.attachment_file(db, current_user, incident_id, attachment_id)
+    return image_file_response(path)
 
 
 @router.get("/{incident_id}/pdf")
@@ -179,7 +183,14 @@ def incident_pdf_download(
     # Same scope check as the record itself (tenant, client pin, staff ownership).
     out = incident_service.get_incident(db, current_user, incident_id)
     company = db.query(Company).filter(Company.id == out.company_id).first()
-    row = db.query(Incident).filter(Incident.id == incident_id).first()
+    from sqlalchemy.orm import joinedload
+
+    row = (
+        db.query(Incident)
+        .options(joinedload(Incident.site), joinedload(Incident.attachments), joinedload(Incident.reviewed_by))
+        .filter(Incident.id == incident_id)
+        .first()
+    )
     pdf = incident_pdf.render_incident_pdf(
         row, company, site_name=out.site_name or "", reported_by_name=out.reported_by_name or ""
     )

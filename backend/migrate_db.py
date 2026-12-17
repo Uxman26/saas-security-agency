@@ -2328,6 +2328,28 @@ def _run_migrations():
             )
         except sqlite3.OperationalError:
             pass
+    if not table_exists(cur, "accident_attachments"):
+        try:
+            cur.execute(
+                """CREATE TABLE accident_attachments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                accident_report_id INTEGER NOT NULL REFERENCES accident_reports(id),
+                file_path TEXT NOT NULL,
+                mime_type TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )"""
+            )
+        except sqlite3.OperationalError:
+            pass
+    for col, typ in (
+        ("latitude", "REAL"),
+        ("longitude", "REAL"),
+        ("accuracy", "REAL"),
+    ):
+        try:
+            cur.execute(f"ALTER TABLE accident_reports ADD COLUMN {col} {typ}")
+        except sqlite3.OperationalError:
+            pass
     if not table_exists(cur, "app_modules"):
         try:
             cur.execute(

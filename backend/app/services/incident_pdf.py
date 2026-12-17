@@ -6,6 +6,7 @@ from typing import Optional
 
 from app.incident_catalog import category_label
 from app.models import Company, Incident
+from app.services.geocode_service import format_gps_location, site_address_line
 from app.services.ops_report_layout import BrandedReport
 
 
@@ -77,9 +78,14 @@ def render_incident_pdf(
         )
         if part
     ]
-    location = ""
-    if incident.latitude is not None and incident.longitude is not None:
-        location = f"{incident.latitude:.5f}, {incident.longitude:.5f}"
+
+    site = getattr(incident, "site", None)
+    location = format_gps_location(
+        incident.latitude,
+        incident.longitude,
+        site_address=site_address_line(site),
+        fallback_label=site_name or "",
+    )
 
     submitted = _fmt_dt(getattr(incident, "submitted_at", None) or incident.created_at)
     doc.meta_grid(
@@ -91,7 +97,7 @@ def render_incident_pdf(
             ("Reported By", reported_by_name or "—"),
             ("Submitted", submitted or "—"),
             ("Emergency Services Informed", ", ".join(services) or "None"),
-            ("GPS Location", location or "—"),
+            ("GPS Location", location),
             ("Photos Attached", str(len(incident.attachments or []))),
         ]
     )

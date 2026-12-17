@@ -2527,6 +2527,10 @@ class AccidentReport(Base):
     accident_type = Column(String)
     accident_time = Column(String)
     accident_location = Column(String)
+    # Optional GPS captured when the report is filed (same pattern as incidents).
+    latitude = Column(Float)
+    longitude = Column(Float)
+    accuracy = Column(Float)
     persons_involved = Column(Text)
 
     police_informed = Column(Boolean, default=False)
@@ -2564,6 +2568,9 @@ class AccidentReport(Base):
     guard = relationship("Guard")
     created_by = relationship("User", foreign_keys=[created_by_user_id])
     reviewed_by = relationship("User", foreign_keys=[reviewed_by_user_id])
+    attachments = relationship(
+        "AccidentAttachment", back_populates="accident_report", cascade="all, delete-orphan"
+    )
 
 
 class IncidentAttachment(Base):
@@ -2574,6 +2581,16 @@ class IncidentAttachment(Base):
     mime_type = Column(String)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     incident = relationship("Incident", back_populates="attachments")
+
+
+class AccidentAttachment(Base):
+    __tablename__ = "accident_attachments"
+    id = Column(Integer, primary_key=True, index=True)
+    accident_report_id = Column(Integer, ForeignKey("accident_reports.id"), nullable=False, index=True)
+    file_path = Column(String, nullable=False)
+    mime_type = Column(String)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    accident_report = relationship("AccidentReport", back_populates="attachments")
 
 
 class Task(Base):

@@ -33,6 +33,7 @@ import { SignaturePad } from '@/components/signature-pad';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { localDateKey } from '@/lib/date-format';
+import { openAuthFile } from '@/lib/use-auth-blob-url';
 
 /** Draft → submitted for the manager (still editable) → reviewed by the manager (locked) → closed. */
 const STATUS_OPTIONS = [
@@ -781,6 +782,28 @@ export default function AccidentReportsPage() {
                     <Textarea rows={3} value={String(form.action_taken || '')} onChange={(e) => set('action_taken', e.target.value)} maxLength={5000} />
                   </div>
                 </fieldset>
+                {editing && (editing.attachments?.length ?? 0) > 0 ? (
+                  <div className="space-y-1">
+                    <Label>Attachments</Label>
+                    <ul className="list-disc pl-5">
+                      {editing.attachments!.map((a) => (
+                        <li key={a.id}>
+                          {a.url ? (
+                            <button
+                              type="button"
+                              className="text-primary underline"
+                              onClick={() => void openAuthFile(a.url!).then((ok) => !ok && toast.error('Could not open attachment'))}
+                            >
+                              View file
+                            </button>
+                          ) : (
+                            a.file_path
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-1">
                     {mode === 'edit' ? (

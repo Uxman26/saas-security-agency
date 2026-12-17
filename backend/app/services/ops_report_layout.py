@@ -124,32 +124,8 @@ class BrandedReport:
         c = self.c
         company_name = ((getattr(self.company, "name", None) or "").strip()) if self.company else ""
 
-        # Tenant logo (or company name fallback).
-        logo = company_logo_reader(self.company)
-        logo_h = 18 * mm
-        logo_w = 42 * mm
-        if logo is not None:
-            try:
-                c.drawImage(
-                    logo,
-                    M,
-                    self.y - logo_h + 2,
-                    width=logo_w,
-                    height=logo_h,
-                    preserveAspectRatio=True,
-                    mask="auto",
-                    anchor="sw",
-                )
-            except Exception:
-                logo = None
-        if logo is None and company_name:
-            c.setFillColorRGB(*NAVY)
-            c.setFont("Helvetica-Bold", 11)
-            for i, line in enumerate(wrap_text(c, company_name, 48 * mm, "Helvetica-Bold", 11)[:2]):
-                c.drawString(M, self.y - 4 - i * 12, line)
-
-        # Diagonal navy title banner (right side).
-        banner_h = 22 * mm
+        # Diagonal navy title banner (right side) — drawn first so the logo sits clear of it.
+        banner_h = 20 * mm
         banner_left = W * 0.42
         path = c.beginPath()
         path.moveTo(banner_left + 14 * mm, H)
@@ -170,22 +146,55 @@ class BrandedReport:
         c.drawPath(accent, fill=1, stroke=0)
 
         c.setFillColorRGB(*WHITE)
-        c.setFont("Helvetica-Bold", 14)
+        c.setFont("Helvetica-Bold", 13)
         title_x = banner_left + 20 * mm
-        c.drawString(title_x, H - 13 * mm, self.title.upper())
+        c.drawString(title_x, H - 12 * mm, self.title.upper())
 
-        # Sub-header: report no + tagline.
-        self.y = H - banner_h - 8 * mm
+        # Tenant logo (or company name) — constrained to the left of the banner, below the top margin.
+        logo = company_logo_reader(self.company)
+        logo_h = 14 * mm
+        logo_w = min(38 * mm, banner_left - M - 4 * mm)
+        logo_bottom = H - M
+        if logo is not None:
+            try:
+                logo_y = H - M - logo_h
+                c.drawImage(
+                    logo,
+                    M,
+                    logo_y,
+                    width=logo_w,
+                    height=logo_h,
+                    preserveAspectRatio=True,
+                    mask="auto",
+                    anchor="sw",
+                )
+                logo_bottom = logo_y
+            except Exception:
+                logo = None
+        if logo is None and company_name:
+            c.setFillColorRGB(*NAVY)
+            c.setFont("Helvetica-Bold", 10)
+            name_lines = wrap_text(c, company_name, logo_w, "Helvetica-Bold", 10)[:2]
+            for i, line in enumerate(name_lines):
+                c.drawString(M, H - M - 2 - i * 11, line)
+            logo_bottom = H - M - 2 - (len(name_lines) - 1) * 11 - 4
+
+        # Sub-header sits below both the banner and the logo so nothing overlaps.
+        banner_bottom = H - banner_h
+        self.y = min(banner_bottom, logo_bottom) - 5 * mm
         c.setStrokeColorRGB(*HAIR)
         c.setLineWidth(0.8)
-        c.line(M, self.y + 4, RIGHT, self.y + 4)
+        c.line(M, self.y + 3, RIGHT, self.y + 3)
         c.setFillColorRGB(*NAVY)
         c.setFont("Helvetica-Bold", 9)
-        c.drawString(M, self.y - 6, f"Report No. {self.report_no}")
+        c.drawString(M, self.y - 8, f"Report No. {self.report_no}")
         c.setFont("Helvetica-Oblique", 8)
         c.setFillColorRGB(*MUTED)
-        c.drawRightString(RIGHT, self.y - 6, self.tagline)
-        self.y -= 14 * mm
+        tag_w = RIGHT - M - 55 * mm
+        tag_lines = wrap_text(c, self.tagline, tag_w, "Helvetica-Oblique", 8)[:2]
+        for i, line in enumerate(tag_lines):
+            c.drawRightString(RIGHT, self.y - 8 - i * 10, line)
+        self.y -= 12 * mm + (len(tag_lines) - 1) * 10
 
     def _footer(self) -> None:
         c = self.c
@@ -226,9 +235,9 @@ class BrandedReport:
             row = i // columns
             x = M + col * cell_w + 3 * mm
             y = self.y - 5 * mm - row * row_h
-            # Orange bullet
+            # Orange bullet aligned to the label baseline.
             c.setFillColorRGB(*ORANGE)
-            c.circle(x + 2, y - 1, 2.2, fill=1, stroke=0)
+            c.circle(x + 2.5, y + 2.2, 2.0, fill=1, stroke=0)
             c.setFillColorRGB(*MUTED)
             c.setFont("Helvetica", 7)
             c.drawString(x + 8, y, (label or "").upper())
@@ -236,8 +245,8 @@ class BrandedReport:
             c.setFont("Helvetica-Bold", 9)
             text = (value or "—").strip() or "—"
             for j, line in enumerate(wrap_text(c, text, cell_w - 14 * mm, "Helvetica-Bold", 9)[:3]):
-                c.drawString(x + 8, y - 11 - j * 10, line)
-        self.y -= panel_h + 6 * mm
+                c.drawString(x + 8, y - 12 - j * 10, line)
+        self.y -= panel_h + 7 * mm
 
     def status_badge(self, label: str) -> str:
         """Return a display status; drawing happens inside meta_grid value text."""
@@ -263,23 +272,27 @@ class BrandedReport:
         c.drawString(M + 8 * mm, self.y - 5.2 * mm, title)
         self.y -= bar_h + 3 * mm
 
-        lines = wrap_text(c, (body or "").strip() or "—", RIGHT - M - 4 * mm, "Helvetica", 9.5)
-        c.setFillColorRGB(0.1, 0.12, 0.16)
-        c.setFont("Helvetica", 9.5)
-        # Content box
-        box_top = self.y + 2
+        lines = wrap_text(c, (body or "").strip() or "—", RIGHT - M - 6 * mm, "Helvetica", 9.5)
+        # Content box with consistent padding so multi-line bodies do not crowd the next section.
+        pad_top = 4
+        pad_bottom = 6
+        line_h = 12
+        needed = pad_top + max(1, len(lines)) * line_h + pad_bottom + 4
+        self.ensure(needed)
+        box_top = self.y
+        self.y -= pad_top
         for line in lines:
-            self.ensure(12)
+            self.ensure(line_h + 2)
             c.setFont("Helvetica", 9.5)
             c.setFillColorRGB(0.1, 0.12, 0.16)
-            c.drawString(M + 2 * mm, self.y - 2, line)
-            self.y -= 12
-        # Light border around the body
-        box_h = box_top - self.y + 4
+            c.drawString(M + 2.5 * mm, self.y - 2, line)
+            self.y -= line_h
+        self.y -= pad_bottom
+        box_h = box_top - self.y
         c.setStrokeColorRGB(*HAIR)
         c.setLineWidth(0.6)
-        c.rect(M, self.y - 2, RIGHT - M, box_h, fill=0, stroke=1)
-        self.y -= 8 * mm
+        c.rect(M, self.y, RIGHT - M, box_h, fill=0, stroke=1)
+        self.y -= 7 * mm
 
     def signatures(
         self,

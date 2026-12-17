@@ -45,6 +45,7 @@ from app.services.portal_access import (
     visible_assignment_or_404,
 )
 from app.services import audit_service
+from app.services.recycle_bin import archive as _bin_archive
 from app.storage_paths import resolve_storage_path
 
 STATUSES = ("open", "reviewing", "reported", "reviewed", "closed")
@@ -319,6 +320,17 @@ def _announce_submission(db: Session, company, inc: Incident, user: User) -> Non
     from app.services import report_notify_service
 
     report_notify_service.notify_incident_submitted(db, company=company, incident=inc, submitter=user)
+
+
+def delete_incident(db: Session, user: User, incident_id: int) -> None:
+    """Soft-delete into the recycle bin (same pattern as accident / occurrence)."""
+    company = get_company_by_user_id(db, user.id)
+    inc = db.query(Incident).filter(Incident.id == incident_id, Incident.company_id == company.id).first()
+    if not inc:
+        raise HTTPException(status_code=404, detail="Incident not found")
+    _assert_portal_can_access_incident(db, user, inc)
+    _bin_archive(inc, user.id)
+    db.commit()
 
 
 def list_incidents(

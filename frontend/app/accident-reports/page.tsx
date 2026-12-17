@@ -27,7 +27,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { api } from '@/lib/api';
 import { BulkActionBar, BulkDeleteButton, RowCheckbox, SelectAllCheckbox, useBulkSelection } from '@/components/bulk-select';
 import type { AccidentReport, Site } from '@/lib/types';
-import { ClipboardCheck, Download, Plus, Printer, Trash2, Pencil, Search, AlertTriangle } from 'lucide-react';
+import { ClipboardCheck, Download, Plus, Printer, Trash2, Pencil, Search, AlertTriangle, FileText } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { SignaturePad } from '@/components/signature-pad';
 import { useAuth } from '@/contexts/auth-context';
@@ -311,6 +311,17 @@ export default function AccidentReportsPage() {
     }
   };
 
+  /** Open the complete branded report in a new tab for reading / printing. */
+  const viewPdf = async (r: AccidentReport) => {
+    try {
+      const url = URL.createObjectURL(await api.accidentReports.pdf(r.id));
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      toast.error('Could not open the PDF');
+    }
+  };
+
   const downloadBlank = async () => {
     try {
       saveBlob(await api.accidentReports.blankPdf(), 'accident-report-log-blank.pdf');
@@ -569,13 +580,18 @@ export default function AccidentReportsPage() {
                             <TableCell>
                               <div className="flex items-center justify-end gap-1">
                                 {canPdf ? (
-                                  <Button variant="ghost" size="sm" onClick={() => void downloadPdf(r)} title="Download PDF">
-                                    <Download className="size-4" />
-                                  </Button>
+                                  <>
+                                    <Button variant="ghost" size="sm" onClick={() => void viewPdf(r)} title="View report">
+                                      <FileText className="size-4" />
+                                    </Button>
+                                    <Button variant="ghost" size="sm" onClick={() => void downloadPdf(r)} title="Download PDF">
+                                      <Download className="size-4" />
+                                    </Button>
+                                  </>
                                 ) : null}
                                 {canReviewRow(r) ? (
                                   <Button variant="ghost" size="sm" onClick={() => openEdit(r, 'review')} title="Review and sign off">
-                                    Review
+                                    <ClipboardCheck className="size-4" />
                                   </Button>
                                 ) : null}
                                 {canEditRow(r) ? (

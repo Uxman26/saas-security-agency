@@ -30,9 +30,18 @@ import type { IncidentCatalogue, Incident, Site } from '@/lib/types';
 import { toast } from '@/lib/toast';
 import { SignaturePad } from '@/components/signature-pad';
 import { openAuthFile } from '@/lib/use-auth-blob-url';
-import { AlertTriangle, BarChart3, FileText, Plus } from 'lucide-react';
+import { AlertTriangle, BarChart3, ClipboardCheck, Download, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
+
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 /** Draft → submitted for the manager (still editable) → reviewed by the manager (locked) → closed. */
 const STATUS_OPTIONS = [
@@ -94,6 +103,8 @@ export default function IncidentsPage() {
   const { user: permUser } = useAuth();
   const canCreateMod = canModule(permUser, 'incidents', 'create');
   const canEditMod = canModule(permUser, 'incidents', 'edit');
+  const canDeleteMod = canModule(permUser, 'incidents', 'delete');
+  const canPdf = canModule(permUser, 'incidents', 'view');
   const canStatusMod = canModule(permUser, 'incidents', 'status_change') || canEditMod;
   const [items, setItems] = useState<Incident[]>([]);
   const [allItems, setAllItems] = useState<Incident[]>([]);
@@ -301,6 +312,27 @@ export default function IncidentsPage() {
     }
   };
 
+  const downloadPdf = async (id: number) => {
+    try {
+      saveBlob(await api.incidents.pdf(id), `incident-${id}.pdf`);
+    } catch {
+      toast.error('Could not download the PDF');
+    }
+  };
+
+  const remove = (inc: Incident) => {
+    toast.confirm(`Delete this incident report?`, async () => {
+      try {
+        await api.incidents.remove(inc.id);
+        toast.snack('Incident deleted');
+        if (detail?.id === inc.id) setDetail(null);
+        load();
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : 'Could not delete');
+      }
+    }, { label: 'Delete', description: 'This cannot be undone.' });
+  };
+
   const countBy = (status: string) =>
     allItems.filter((i) => (status === 'reported' ? isPending(i.status) : i.status === status)).length;
 
@@ -400,6 +432,7 @@ export default function IncidentsPage() {
                     <TableHead>Details of Incident</TableHead>
                     <TableHead>Called</TableHead>
                     <TableHead>Status</TableHead>
+                    <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -444,11 +477,56 @@ export default function IncidentsPage() {
                           {statusLabel(inc.status)}
                         </Pill>
                       </TableCell>
+                      <TableCell>
+                        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                          {canPdf ? (
+                            <>
+                              <Button variant="ghost" size="sm" onClick={() => void viewPdf(inc.id)} title="View report">
+                                <FileText className="size-4" />
+                              </Button>
+                              <Button variant="ghost" size="sm" onClick={() => void downloadPdf(inc.id)} title="Download PDF">
+                                <Download className="size-4" />
+                              </Button>
+                            </>
+                          ) : null}
+                          {canReviewRow(inc) ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title="Review and sign off"
+                              onClick={async () => {
+                                try {
+                                  setDetail(await api.incidents.get(inc.id));
+                                } catch (e) {
+                                  toast.error(e instanceof Error ? e.message : 'Load failed');
+                                }
+                              }}
+                            >
+                              <ClipboardCheck className="size-4" />
+                            </Button>
+                          ) : canEditRow(inc) ? (
+                            <Button variant="ghost" size="sm" onClick={() => openEdit(inc)} title="Edit report">
+                              <Pencil className="size-4" />
+                            </Button>
+                          ) : null}
+                          {canDeleteMod ? (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => remove(inc)}
+                              title="Delete report"
+                            >
+                              <Trash2 className="size-4" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </TableCell>
                     </TableRow>
                   ))}
                   {items.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                      <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
                         No incidents found.
                       </TableCell>
                     </TableRow>

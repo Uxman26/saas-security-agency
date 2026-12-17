@@ -49,7 +49,8 @@ import {
   type HubQuery,
   type HubView,
 } from '@/components/hr/employee-hub-controls';
-import { EmployeeCard, EmployeeQuickView, initialsOf } from '@/components/hr/employee-quick-view';
+import { EmployeeCard, EmployeeQuickView } from '@/components/hr/employee-quick-view';
+import { StaffPhotoAvatar } from '@/components/hr/staff-photo-avatar';
 import { ManageTeamsPanel } from '@/components/hr/manage-teams-panel';
 import {
   DashboardHeader,
@@ -923,9 +924,13 @@ export default function GuardsPage() {
                             ) : null}
                             <TableCell className="font-medium whitespace-nowrap">
                               <Link href={`/guards/${guard.id}`} className="flex items-center gap-2 hover:underline">
-                                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                                  {initialsOf(guard.full_name)}
-                                </span>
+                                <StaffPhotoAvatar
+                                  name={guard.full_name}
+                                  photoUrl={
+                                    guard.photo_url ??
+                                    hub?.employees.find((e) => e.id === guard.id)?.photo_url
+                                  }
+                                />
                                 {guard.full_name}
                               </Link>
                             </TableCell>

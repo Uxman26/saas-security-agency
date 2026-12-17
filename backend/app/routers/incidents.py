@@ -227,3 +227,13 @@ def patch_incident(
     ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
     return incident_service.update_incident(db, current_user, incident_id, body)
+
+
+@router.delete("/{incident_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_incident(
+    incident_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("incidents", "delete")),
+):
+    """Soft-delete into the recycle bin — same behaviour as Daily Occurrence / Accident."""
+    incident_service.delete_incident(db, current_user, incident_id)

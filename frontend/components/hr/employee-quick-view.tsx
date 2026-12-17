@@ -19,6 +19,7 @@ import { GUARD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
 import { formatDateUK } from '@/lib/date-format';
 import type { EmployeeHubRow, Guard } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { StaffPhotoAvatar } from '@/components/hr/staff-photo-avatar';
 
 function Field({ label, value }: { label: string; value?: string | null }) {
   return (
@@ -73,9 +74,11 @@ export function EmployeeQuickView({
         </DialogHeader>
 
         <div className="flex items-start gap-4">
-          <span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-primary/10 text-lg font-semibold text-primary">
-            {initialsOf(employee.full_name)}
-          </span>
+          <StaffPhotoAvatar
+            name={employee.full_name}
+            photoUrl={full?.photo_url ?? employee.photo_url}
+            className="size-14 text-lg"
+          />
           <div className="min-w-0 flex-1">
             <h2 className="truncate text-lg font-semibold">{employee.full_name}</h2>
             <p className="truncate text-sm text-muted-foreground">
@@ -187,9 +190,7 @@ export function EmployeeCard({
         employee.terminated && 'opacity-70'
       )}
     >
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-        {initialsOf(employee.full_name)}
-      </span>
+      <StaffPhotoAvatar name={employee.full_name} photoUrl={employee.photo_url} className="size-10" />
       <div className="min-w-0 flex-1">
         <Link href={`/guards/${employee.id}`} className="block truncate text-sm font-medium hover:underline">
           {employee.full_name}

@@ -989,6 +989,7 @@ export const api = {
     /** Stage two: Checked By + reviewer signature. Locks the report. */
     review: (id: number, data: { checked_by: string; reviewer_signature_data: string }) =>
       request<import('./types').Incident>(`/incidents/${id}/review`, { method: 'POST', body: JSON.stringify(data) }),
+    remove: (id: number) => request<void>(`/incidents/${id}`, { method: 'DELETE' }),
     summary: (start_date?: string, end_date?: string) => {
       const q = new URLSearchParams();
       if (start_date) q.set('start_date', start_date);

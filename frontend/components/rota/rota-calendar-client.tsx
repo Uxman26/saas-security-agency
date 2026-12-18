@@ -29,6 +29,7 @@ import { RatePreviewDialog } from '@/components/rota/rate-preview-dialog';
 import { HoursBreakdownDialog, type BreakdownFocus } from '@/components/rota/hours-breakdown-dialog';
 import { ShiftRotaSections, ShiftTypeBadge } from '@/components/rota/shift-rota-sections';
 import { GuardFormWizard } from '@/app/guards/guard-form-wizard';
+import { announceStaffDraft, clearStaffDraft, hasDraftContent } from '@/lib/staff-draft';
 import { useCreateGuard } from '@/hooks/use-guards';
 import { useDirectoryContractorsList } from '@/hooks/use-directory-contractors';
 import { useMainContractors } from '@/hooks/use-main-contractors';
@@ -360,6 +361,8 @@ export function RotaCalendarClient() {
   const searchParams = useSearchParams();
   const planIdParam = searchParams.get('id');
   const { user } = useAuth();
+  /** One unfinished Add staff draft per signed-in user on this browser (shared with Staff). */
+  const staffDraftKey = `user-${user?.id ?? 'anon'}`;
   const portal = isPortalRole(user);
   /**
    * Portal logins reach this screen read-only: the API serves them a copy of the rota
@@ -4447,11 +4450,20 @@ export function RotaCalendarClient() {
       <Dialog
         open={addStaffOpen}
         onOpenChange={(o) => {
+          // What was typed stays as a draft (and in the form) to carry on later.
+          if (!o && hasDraftContent(addStaffForm.getValues())) {
+            announceStaffDraft(staffDraftKey, () => addStaffForm.reset(guardFormDefaults));
+          }
           setAddStaffOpen(o);
-          if (!o) addStaffForm.reset(guardFormDefaults);
         }}
       >
-        <DialogContent className="rota-density sm:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0 z-[110]">
+        <DialogContent
+          className="rota-density sm:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0 z-[110]"
+          // A stray click outside must not throw away a half-filled form.
+          onInteractOutside={(e) => {
+            if (hasDraftContent(addStaffForm.getValues())) e.preventDefault();
+          }}
+        >
           <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
             <DialogTitle>Add New Staff</DialogTitle>
             <DialogDescription className="sr-only">
@@ -4465,6 +4477,7 @@ export function RotaCalendarClient() {
               subs={subs}
               isPending={createGuard.isPending}
               submitLabel="Create staff"
+              draftKey={staffDraftKey}
               photoFile={addStaffPhoto}
               onPhotoFileChange={setAddStaffPhoto}
               allowLogin
@@ -4479,6 +4492,7 @@ export function RotaCalendarClient() {
                       toast.error('Staff created, but photo upload failed');
                     }
                   }
+                  clearStaffDraft(staffDraftKey);
                   setAddStaffPhoto(null);
                   await refreshPool();
                   setPickSel((prev) => new Set([...prev, String(created.id)]));

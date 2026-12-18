@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { guardFormDefaults } from '@/lib/guard-form-map';
+import { hasDraftContent, readStaffDraft, writeStaffDraft, type StaffDraft } from '@/lib/staff-draft';
 import { AddressFields, FormAddressFields } from '@/components/address-fields';
 import { EMPTY_ADDRESS, GUARD_ADDRESS_KEYS, GUARD_EMERGENCY_KEYS, formatAddress, readAddress, type AddressValue } from '@/lib/address';
 import { useForm, type FieldErrors, type Resolver } from 'react-hook-form';
@@ -481,6 +483,7 @@ export function GuardFormWizard({
   existingGuardId,
   canUploadDocuments = true,
   canDeleteDocuments = false,
+  draftKey,
 }: {
   form: ReturnType<typeof useForm<GuardFormData>>;
   mains: { id: string; name: string }[];
@@ -512,8 +515,49 @@ export function GuardFormWizard({
   existingGuardId?: number;
   canUploadDocuments?: boolean;
   canDeleteDocuments?: boolean;
+  /**
+   * Create flows: keep what is typed as a draft in this browser under this key, so a
+   * closed dialog or a reload can carry on later. Clear it with clearStaffDraft on save.
+   */
+  draftKey?: string;
 }) {
   const [step, setStep] = useState(0);
+  const stepRef = useRef(0);
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
+  // A saved draft is offered only when the form is empty; until the user picks Continue
+  // or Discard nothing is written, so the offer cannot overwrite itself.
+  const [draftOffer, setDraftOffer] = useState<StaffDraft | null>(() =>
+    draftKey && !hasDraftContent(form.getValues()) ? readStaffDraft(draftKey) : null
+  );
+  useEffect(() => {
+    if (!draftKey || draftOffer) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const save = () => writeStaffDraft(draftKey, form.getValues(), stepRef.current);
+    const sub = form.watch(() => {
+      clearTimeout(t);
+      t = setTimeout(save, 400);
+    });
+    return () => {
+      clearTimeout(t);
+      sub.unsubscribe();
+      save();
+    };
+  }, [draftKey, draftOffer, form]);
+  useEffect(() => {
+    if (draftKey && !draftOffer) writeStaffDraft(draftKey, form.getValues(), step);
+  }, [draftKey, draftOffer, form, step]);
+  const continueDraft = () => {
+    if (!draftOffer) return;
+    form.reset({ ...guardFormDefaults, ...draftOffer.values });
+    setStep(Math.min(Math.max(0, draftOffer.step || 0), STEPS.length - 1));
+    setDraftOffer(null);
+  };
+  const discardDraft = () => {
+    setDraftOffer(null);
+    if (draftKey) writeStaffDraft(draftKey, {}, 0);
+  };
   const docs = pendingDocuments ?? [];
   const docSeq = useRef(0);
   const setDocs = (next: PendingStaffDocument[]) => onPendingDocumentsChange?.(next);
@@ -674,6 +718,28 @@ export function GuardFormWizard({
       }}
       className="min-w-0 max-w-full"
     >
+      {draftOffer ? (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100"
+        >
+          <span className="min-w-0 flex-1">
+            You have an unfinished staff member
+            {[draftOffer.values.first_name, draftOffer.values.last_name].filter(Boolean).length
+              ? `: ${[draftOffer.values.first_name, draftOffer.values.last_name].filter(Boolean).join(' ')}`
+              : ''}
+            , saved{' '}
+            {new Date(draftOffer.savedAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}. Carry
+            on where you left off? Files, and bank, NI, passport and licence numbers, are not kept.
+          </span>
+          <Button type="button" size="sm" onClick={continueDraft}>
+            Continue draft
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={discardDraft}>
+            Discard
+          </Button>
+        </div>
+      ) : null}
       <div className="grid min-w-0 gap-5 md:grid-cols-[220px_minmax(0,1fr)]">
         {/* Step navigation: a sidebar on desktop, a scrolling strip on mobile */}
         <aside className="min-w-0 md:sticky md:top-0 md:self-start" aria-label="Form steps">

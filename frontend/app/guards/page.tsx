@@ -65,6 +65,7 @@ import {
   type StatCardSpec,
 } from '@/components/module-dashboard';
 import type { JobTitle } from '@/lib/types';
+import { announceStaffDraft, clearStaffDraft, hasDraftContent } from '@/lib/staff-draft';
 function getSiaStatus(date?: string): 'expired' | 'critical' | 'warning' | 'ok' | null {
   if (!date) return null;
   const daysLeft = Math.ceil((new Date(date).getTime() - Date.now()) / 86400000);
@@ -83,6 +84,8 @@ type StaffTab = (typeof TABS)[number]['id'];
 
 export default function GuardsPage() {
   const { user } = useAuth();
+  /** One unfinished Add staff draft per signed-in user on this browser. */
+  const staffDraftKey = `user-${user?.id ?? 'anon'}`;
   const router = useRouter();
   const [tab, setTab] = useState<StaffTab>('staff');
   const [addOpen, setAddOpen] = useState(false);
@@ -239,6 +242,7 @@ export default function GuardsPage() {
       if (created?.portal_login_linked_existing) {
         toast.warning(LINKED_EXISTING_LOGIN_MESSAGE, { duration: 10000 });
       }
+      clearStaffDraft(staffDraftKey);
       setPhotoFile(null);
       setPendingDocs([]);
       setAddOpen(false);
@@ -627,11 +631,23 @@ export default function GuardsPage() {
               >
                 {(tab === 'staff' ? isRefetching : jobTitlesLoading) ? 'Refreshing...' : 'Refresh'}
               </Button>
-              <Dialog open={addOpen} onOpenChange={setAddOpen}>
+              <Dialog
+                open={addOpen}
+                onOpenChange={(o) => {
+                  if (!o && hasDraftContent(addForm.getValues())) announceStaffDraft(staffDraftKey, () => addForm.reset(guardFormDefaults));
+                  setAddOpen(o);
+                }}
+              >
                 <DialogTrigger asChild>
                   <Button disabled={!can(user, 'guards.write')}>Add employees</Button>
                 </DialogTrigger>
-                <DialogContent className="sm:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0">
+                <DialogContent
+                  className="sm:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0"
+                  // A stray click outside must not throw away a half-filled form.
+                  onInteractOutside={(e) => {
+                    if (hasDraftContent(addForm.getValues())) e.preventDefault();
+                  }}
+                >
                   <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
                     <DialogTitle>Add staff member</DialogTitle>
                     <DialogDescription className="sr-only">
@@ -646,6 +662,7 @@ export default function GuardsPage() {
                       onSubmit={handleCreate}
                       isPending={createGuard.isPending}
                       submitLabel="Create staff"
+                      draftKey={staffDraftKey}
                       photoFile={photoFile}
                       onPhotoFileChange={setPhotoFile}
                       existingJobTitles={guards.map((g) => g.job_title || '').filter(Boolean)}

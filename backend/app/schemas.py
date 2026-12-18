@@ -2502,8 +2502,9 @@ _HM = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
 class _UpcomingBookingFields(BaseModel):
-    client_id: int
-    site_id: int
+    # Optional: a site is needed only when the booking is added to a rota.
+    client_id: Optional[int] = None
+    site_id: Optional[int] = None
     title: str = Field(min_length=1, max_length=120)
     shift_start: str = Field(pattern=_HM)
     shift_end: str = Field(pattern=_HM)
@@ -2542,10 +2543,10 @@ class UpcomingBookingRota(BaseModel):
 
 class UpcomingBookingResponse(BaseModel):
     id: int
-    client_id: int
-    client_name: str
-    site_id: int
-    site_name: str
+    client_id: Optional[int] = None
+    client_name: str = ""
+    site_id: Optional[int] = None
+    site_name: str = ""
     title: str
     date: _Date
     shift_start: str

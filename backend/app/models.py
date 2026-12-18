@@ -1331,8 +1331,10 @@ class UpcomingBooking(Base):
     __tablename__ = "upcoming_bookings"
     id = Column(Integer, primary_key=True, index=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
-    client_id = Column(Integer, ForeignKey("clients.id"), nullable=False, index=True)
-    site_id = Column(Integer, ForeignKey("sites.id"), nullable=False, index=True)
+    # Both optional: work can be recorded before the client or site is known. A site is
+    # needed before the booking goes on a rota.
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=True, index=True)
+    site_id = Column(Integer, ForeignKey("sites.id"), nullable=True, index=True)
     title = Column(String, nullable=False)
     date = Column(Date, nullable=False, index=True)
     shift_start = Column(String, nullable=False)

@@ -49,8 +49,8 @@ export function BookingFormDialog({ booking, onClose }: Props) {
     retry: false,
   });
 
-  const [clientId, setClientId] = useState(booking ? String(booking.client_id) : '');
-  const [siteId, setSiteId] = useState(booking ? String(booking.site_id) : '');
+  const [clientId, setClientId] = useState(booking?.client_id ? String(booking.client_id) : '');
+  const [siteId, setSiteId] = useState(booking?.site_id ? String(booking.site_id) : '');
   const [title, setTitle] = useState(booking?.title ?? '');
   const [dates, setDates] = useState<string[]>(booking ? [booking.date] : []);
   const [start, setStart] = useState(booking?.shift_start ?? '09:00');
@@ -114,8 +114,6 @@ export function BookingFormDialog({ booking, onClose }: Props) {
 
   const problem = (): string => {
     const brk = Number(breakMinutes || 0);
-    if (!clientId) return 'Choose a client.';
-    if (!siteId) return 'Choose a site.';
     if (!title.trim()) return 'Enter a booking title.';
     if (!dates.length) return 'Choose at least one date.';
     if (!booking && dates.some((d) => d < today)) return 'Bookings are for today or a future date.';
@@ -133,8 +131,8 @@ export function BookingFormDialog({ booking, onClose }: Props) {
     setError(p);
     if (p) return;
     const body = {
-      client_id: Number(clientId),
-      site_id: Number(siteId),
+      client_id: clientId ? Number(clientId) : null,
+      site_id: siteId ? Number(siteId) : null,
       title: title.trim(),
       shift_start: start,
       shift_end: end,
@@ -184,26 +182,31 @@ export function BookingFormDialog({ booking, onClose }: Props) {
         >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>Client<Req /></Label>
+              <Label>Client</Label>
               <SearchableSelect
                 value={clientId}
                 onChange={pickClient}
                 options={clients.map((c) => ({ value: String(c.id), label: c.name }))}
-                placeholder="Select client"
+                noneOption={{ value: '', label: 'No client yet' }}
+                placeholder="Select client (optional)"
                 searchPlaceholder="Search clients…"
                 emptyText="No matching clients"
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Site<Req /></Label>
+              <Label>Site</Label>
               <SearchableSelect
                 value={siteId}
                 onChange={pickSite}
                 options={siteOptions}
-                placeholder="Select site"
+                noneOption={{ value: '', label: 'No site yet' }}
+                placeholder="Select site (optional)"
                 searchPlaceholder="Search sites…"
                 emptyText={clientId ? 'No sites for this client' : 'No matching sites'}
               />
+              {!siteId ? (
+                <p className="text-xs text-muted-foreground">Optional now. Pick a site before adding it to a rota.</p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="bk-title">Booking / event title<Req /></Label>

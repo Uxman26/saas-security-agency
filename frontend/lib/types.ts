@@ -1055,9 +1055,9 @@ export interface OpenShift {
 /** Work booked ahead of its rota, one row per date. */
 export interface UpcomingBooking {
   id: number;
-  client_id: number;
+  client_id: number | null;
   client_name: string;
-  site_id: number;
+  site_id: number | null;
   site_name: string;
   title: string;
   date: string;
@@ -1079,8 +1079,8 @@ export interface UpcomingBooking {
 }
 
 export type UpcomingBookingInput = {
-  client_id: number;
-  site_id: number;
+  client_id: number | null;
+  site_id: number | null;
   title: string;
   shift_start: string;
   shift_end: string;

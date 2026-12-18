@@ -323,18 +323,24 @@ def _raise_conflicts(conflicts: list[UpcomingBookingConflict]) -> None:
 # --- creating and changing -------------------------------------------------------------
 
 
-def _check_place(db: Session, company_id: int, client_id: int, site_id: int) -> None:
-    client = db.query(Client).filter(Client.id == client_id, Client.company_id == company_id).first()
-    if not client:
-        raise HTTPException(status_code=404, detail="Client not found")
-    if client.deleted_at is not None:
-        raise HTTPException(status_code=409, detail=f"“{client.name}” is archived. Restore it before booking work.")
+def _check_place(db: Session, company_id: int, client_id: Optional[int], site_id: Optional[int]) -> None:
+    """Client and site are both optional; whichever is given must be live and belong together."""
+    if client_id is not None:
+        client = db.query(Client).filter(Client.id == client_id, Client.company_id == company_id).first()
+        if not client:
+            raise HTTPException(status_code=404, detail="Client not found")
+        if client.deleted_at is not None:
+            raise HTTPException(
+                status_code=409, detail=f"“{client.name}” is archived. Restore it before booking work."
+            )
+    if site_id is None:
+        return
     site = db.query(Site).filter(Site.id == site_id, Site.company_id == company_id).first()
     if not site:
         raise HTTPException(status_code=404, detail="Site not found")
     if site.deleted_at is not None:
         raise HTTPException(status_code=409, detail=f"“{site.name}” is archived. Restore it before booking work.")
-    if site.client_id and site.client_id != client_id:
+    if client_id is not None and site.client_id and site.client_id != client_id:
         raise HTTPException(status_code=400, detail=f"“{site.name}” belongs to a different client.")
 
 
@@ -572,6 +578,10 @@ def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> Up
         if b.date.isoformat() not in days:
             raise HTTPException(
                 status_code=400, detail=f"“{b.title}” on {b.date.isoformat()} is outside this rota’s dates."
+            )
+        if b.site_id is None:
+            raise HTTPException(
+                status_code=400, detail=f"“{b.title}” has no site yet. Edit the booking and pick a site first."
             )
         if b.site is None or b.site.deleted_at is not None:
             raise HTTPException(status_code=409, detail=f"The site for “{b.title}” is archived. Restore it first.")

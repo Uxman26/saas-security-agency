@@ -1036,6 +1036,28 @@ def _ensure_invoice_line_site_nullable():
         pass
 
 
+def _ensure_upcoming_booking_place_optional():
+    """Client and site on an upcoming booking became optional (2026-12-18)."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        if engine.dialect.name != "postgresql":
+            return
+        insp = inspect(engine)
+        if not insp.has_table("upcoming_bookings"):
+            return
+        cols = {c["name"]: c for c in insp.get_columns("upcoming_bookings")}
+        for name in ("client_id", "site_id"):
+            col = cols.get(name)
+            if col is None or col.get("nullable"):
+                continue
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE upcoming_bookings ALTER COLUMN {name} DROP NOT NULL"))
+    except Exception:
+        pass
+
+
 # Columns added to custom_receipts after the table first shipped (2026-12-05).
 _CUSTOM_RECEIPT_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("tax_rate", "DOUBLE PRECISION DEFAULT 0", "REAL DEFAULT 0"),
@@ -1102,6 +1124,7 @@ def _sync_module_catalogue():
 def _run_migrations():
     _ensure_user_theme_preference()
     _ensure_invoice_line_site_nullable()
+    _ensure_upcoming_booking_place_optional()
     _ensure_user_notification_sound_muted()
     _ensure_timezone_columns()
     _ensure_notification_cleared_at()

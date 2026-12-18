@@ -94,7 +94,15 @@ export function AddBookingsDialog({ bookings, rotaLastDay, onAdd, loading, onClo
           />
           <span className="min-w-0 flex-1 text-sm">
             <span className="block font-semibold">
-              {b.title} <span className="font-normal text-muted-foreground">· {b.client_name}, {b.site_name}</span>
+              {b.title}{' '}
+            <span className="font-normal text-muted-foreground">
+              · {[b.client_name, b.site_name].filter(Boolean).join(', ') || 'No client or site yet'}
+            </span>
+            {!b.site_id ? (
+              <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                Needs a site
+              </span>
+            ) : null}
             </span>
             <span className="block text-xs text-muted-foreground tabular-nums">
               {fmtShortDate(b.date)} | {b.shift_start}–{b.shift_end} | {left} officer{left === 1 ? '' : 's'}

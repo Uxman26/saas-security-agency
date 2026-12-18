@@ -91,12 +91,12 @@ export default function UpcomingBookingsPage() {
   const refresh = useRefreshUpcomingBookings();
 
   const clientOptions = useMemo(() => {
-    const names = new Map(bookings.map((b) => [String(b.client_id), b.client_name]));
+    const names = new Map(bookings.map((b) => [String(b.client_id ?? 'none'), b.client_name || 'No client yet']));
     return [...names].map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
   }, [bookings]);
 
   const inScope = useMemo(
-    () => bookings.filter((b) => client === ALL || String(b.client_id) === client),
+    () => bookings.filter((b) => client === ALL || String(b.client_id ?? 'none') === client),
     [bookings, client]
   );
   const rows = useMemo(
@@ -349,9 +349,9 @@ export default function UpcomingBookingsPage() {
                               onRowClick={editable ? () => setForm({ booking: b }) : undefined}
                             >
                               <TableCell>
-                                <div className="font-semibold">{b.client_name}</div>
+                                <div className="font-semibold">{b.client_name || 'No client yet'}</div>
                                 <div className="text-xs text-muted-foreground">
-                                  {b.site_name} · {b.title}
+                                  {b.site_name || 'No site yet'} · {b.title}
                                   {b.client_reference ? ` · Ref ${b.client_reference}` : ''}
                                 </div>
                               </TableCell>

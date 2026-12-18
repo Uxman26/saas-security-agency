@@ -9,7 +9,9 @@ from app.database import get_db
 from app.models import User
 from app.rbac import require_module
 from app.schemas import PlannerExportRequest, RotaPlanCopy, RotaPlanCreate, RotaPlanDetail, RotaPlanListItem, RotaPlanPublishResult, RotaPlanUpdate
-from app.services import rota_export, rota_plan_service
+from pydantic import BaseModel, Field
+
+from app.services import rota_ai_batch, rota_export, rota_plan_service
 
 router = APIRouter(prefix="/rotas", tags=["rotas"])
 
@@ -141,3 +143,25 @@ def unpublish_rota_guard(
     current_user: User = Depends(require_module("rota", "unpublish_guard")),
 ):
     return rota_plan_service.unpublish_rota_plan_guard(db, current_user.id, plan_id, guard_id)
+
+
+class RotaAiParseRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=20000)
+
+
+@router.post("/{plan_id}/ai-parse")
+def ai_parse_rota_request(
+    plan_id: int,
+    body: RotaAiParseRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("rota", "edit")),
+):
+    """AI Rota: read a typed or pasted request into proposed shifts for this rota.
+
+    Saves nothing. The rota page shows the rows for review and adds the chosen ones as
+    draft shifts, which reach Assignments only when the rota is published.
+    """
+    from app.services.rota_plan_service import _block_portal_roles
+
+    _block_portal_roles(db, current_user.id)
+    return rota_ai_batch.parse_for_rota(db, current_user.id, plan_id, body.message)

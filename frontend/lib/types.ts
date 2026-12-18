@@ -3540,3 +3540,36 @@ export interface HolidayBookInput {
   notes?: string;
   override?: boolean;
 }
+
+/** One proposed shift from an AI Rota request. Saved nowhere until added to the rota. */
+export type RotaAiRow = {
+  key: string;
+  /** Which line / sentence of the request it came from (0-based). */
+  instruction: number;
+  source: string;
+  typed_name: string;
+  guard_id: number | null;
+  guard_name: string | null;
+  /** Close matches to pick from when the name fits more than one person, or none. */
+  guard_options: { id: number; name: string }[];
+  typed_site: string;
+  site_id: number | null;
+  site_name: string | null;
+  site_color: string | null;
+  site_options: { id: number; name: string }[];
+  date: string;
+  shift_start: string | null;
+  shift_end: string | null;
+  /** Problems that stop it being added as it stands. */
+  issues: string[];
+  /** Work this person already has published on another rota at that time. */
+  clashes: string[];
+};
+
+export type RotaAiParseResult = {
+  rows: RotaAiRow[];
+  /** Lines that could not be read, and why. */
+  notes: string[];
+  /** This rota's first and last day. */
+  rota_days: string[];
+};

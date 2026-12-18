@@ -18,7 +18,7 @@ import { downloadPlannerRotaCsv, downloadPlannerRotaPdf } from '@/lib/rota-plann
 import { renderShiftPreviewPdf } from '@/lib/shift-preview-image';
 import { downloadBlob } from '@/lib/download-blob';
 import type { AttStatus, AttendanceRec, EmployeeRec, RotaViewMode, ShiftAdjustment, ShiftRec, ShiftType } from '@/lib/rota-shifts-types';
-import { OPEN_EMP_ID, SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, hasAgreedHours, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
+import { OPEN_EMP_ID, SHIFT_COLOR_OPTS, SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, classifyShiftType, hasAgreedHours, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
 import type { RotaPlanListItem } from '@/lib/types';
 import { AddBookingsDialog } from '@/components/rota/add-bookings-dialog';
 import { isWaitingForRota, useRefreshUpcomingBookings, useUpcomingBookings } from '@/hooks/use-upcoming-bookings';
@@ -81,7 +81,7 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { addDays } from 'date-fns';
-import { RotaAiPanel } from '@/components/rota/rota-ai-panel';
+import { RotaAiAssistant, type RotaAiApplyRow, type RotaAiOptions } from '@/components/rota/rota-ai-assistant';
 
 /* Rough rendered heights, used only to decide whether a menu opens down or up.
    Keep these close to reality: overestimating makes menus flip away from the
@@ -420,6 +420,8 @@ export function RotaCalendarClient() {
     state,
     pool,
     poolLoading,
+    rotaPlanId,
+    addShift,
     loadRotaPlan,
     setRotaView,
     setRotaName,
@@ -2812,6 +2814,56 @@ export function RotaCalendarClient() {
   );
 
   /** Icon only until the toolbar is wide enough to spell the actions out on one line. */
+  /** A shift already on this rota that the proposed one would overlap, as text, or null. */
+  const aiRotaClash = (empId: string, dk: string, start: string, end: string): string | null => {
+    const span = (d: string, s: string, e: string) => {
+      const base = parseDateKey(d).getTime() / 60000;
+      const a = base + timeMins(s);
+      let b = base + timeMins(e);
+      if (b <= a) b += 24 * 60;
+      return [a, b] as const;
+    };
+    const [a, b] = span(dk, start, end);
+    const prev = dateKey(addDays(parseDateKey(dk), -1));
+    for (const d of [prev, dk]) {
+      for (const sh of state.shifts[empId]?.[d] || []) {
+        if (!sh.start || !sh.end) continue;
+        const [c, e] = span(d, sh.start, sh.end);
+        if (a < e && c < b) return `Already on this rota ${sh.start}–${sh.end}${sh.site ? ` at ${sh.site}` : ''}`;
+      }
+    }
+    return null;
+  };
+
+  /** Put the AI Rota rows on this rota as draft shifts, adding missing staff rows first. */
+  const applyAiRows = (rows: RotaAiApplyRow[], opts: RotaAiOptions) => {
+    const onRota = new Set(state.employees.map((e) => e.id));
+    const inPool = new Set(pool.map((p) => p.id));
+    const missing = [...new Set(rows.map((r) => String(r.guard_id)))].filter((id) => !onRota.has(id));
+    const usable = rows.filter((r) => {
+      const id = String(r.guard_id);
+      if (!state.days.includes(r.date)) return false;
+      return onRota.has(id) || (opts.addMissingStaff && inPool.has(id));
+    });
+    if (!usable.length) return { added: 0, skipped: rows.length };
+    beginUndoAction(`AI Rota: ${usable.length} shift${usable.length === 1 ? '' : 's'}`);
+    if (opts.addMissingStaff && missing.length) addEmployeesById(missing.filter((id) => inPool.has(id)));
+    for (const r of usable) {
+      addShift(String(r.guard_id), r.date, {
+        start: r.shift_start,
+        end: r.shift_end,
+        site: r.site_name || '',
+        notes: '',
+        breakH: 0,
+        breakM: 0,
+        color: r.site_color || SHIFT_COLOR_OPTS[0],
+        label: '',
+        shiftType: classifyShiftType(r.shift_start, r.shift_end),
+      });
+    }
+    return { added: usable.length, skipped: rows.length - usable.length };
+  };
+
   const toolLabel = 'sr-only @min-[1400px]:not-sr-only';
   const hasMoreMenu = canUnpublishRota || canEditRota;
 
@@ -2822,7 +2874,15 @@ export function RotaCalendarClient() {
 
       {showAi ? (
         <div className="shrink-0">
-          <RotaAiPanel />
+          <RotaAiAssistant
+            planId={rotaPlanId}
+            rotaDays={state.days.length ? [state.days[0], state.days[state.days.length - 1]] : []}
+            staff={pool.map((p) => ({ id: p.id, name: p.name }))}
+            sites={allSites.map((s) => ({ id: s.id, name: s.name, color: s.color }))}
+            rotaClash={aiRotaClash}
+            onApply={applyAiRows}
+            onClose={() => setShowAi(false)}
+          />
         </div>
       ) : null}
 

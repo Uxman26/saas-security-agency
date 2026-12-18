@@ -376,8 +376,17 @@ def chat(
         or assistant_rota.looks_like_rota_modify(msg)
         or assistant_rota.looks_like_rota_recurring(msg)
     ):
+        from app.services.rota_ai_batch import split_instructions
+
         if not _can_module(db, user, "rota", "create"):
             reply = "You do not have permission to create shifts. Ask a manager with Rota create access."
+        elif len(split_instructions(msg)) > 1:
+            # This chat makes one shift at a time. A pasted list used to be read as one
+            # shift for every name in it; AI Rota on the rota page handles lists properly.
+            reply = (
+                "That looks like several shifts. Open the rota, click AI Rota, and paste the list there: "
+                "it reads every line and date, lets you check them, and adds them to that rota."
+            )
         else:
             try:
                 proposal = assistant_rota.parse_shift_request(db, user, msg)

@@ -3,10 +3,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertTriangle, BellRing, CheckCircle2, Clock, Download, ExternalLink, FilePlus2, Mail, Pencil, PieChart, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  BellRing,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Download,
+  ExternalLink,
+  FilePlus2,
+  Mail,
+  MoreHorizontal,
+  Pencil,
+  PieChart,
+  ReceiptText,
+  Search,
+  Tag,
+  Trash2,
+  UserRound,
+} from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
-import { ModuleHeader, ModulePage } from '@/components/module-layout';
+import { ModulePage } from '@/components/module-layout';
 import { AddressFields } from '@/components/address-fields';
 import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
 import { RecordNavButtons, recordNeighbours } from '@/components/record-nav';
@@ -17,7 +41,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
-import { FilterBar, FilterField, ResultsCard, StatCards, type StatCardSpec } from '@/components/module-dashboard';
+import { StatCards, type StatCardSpec } from '@/components/module-dashboard';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useAuth } from '@/contexts/auth-context';
 import { api } from '@/lib/api';
@@ -25,7 +49,7 @@ import { canModule } from '@/lib/permissions';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/lib/download-blob';
-import { formatDateTimeUK, formatDateUK, localDateKey } from '@/lib/date-format';
+import { formatDateUK, localDateKey } from '@/lib/date-format';
 import { CLIENT_BILLING_KEYS, EMPTY_ADDRESS, STD_ADDRESS_KEYS, readAddress, writeAddress, type AddressValue } from '@/lib/address';
 import { DEFAULT_COUNTRY } from '@/lib/countries';
 import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
@@ -185,6 +209,13 @@ export default function ReceiptsPage() {
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<'all' | 'invoice' | 'custom'>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [customerFilter, setCustomerFilter] = useState('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sort, setSort] = useState<{ key: 'date' | 'number'; dir: 'asc' | 'desc' } | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** The row whose details card is showing, and where to show it. */
+  const [hover, setHover] = useState<{ key: string; x: number; y: number; up: boolean } | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
@@ -293,6 +324,9 @@ export default function ReceiptsPage() {
     return allRows
       .filter((r) => kind === 'all' || r.kind === kind)
       .filter((r) => matchesStatus(r, statusFilter))
+      .filter((r) => customerFilter === 'all' || r.customer === customerFilter)
+      .filter((r) => !dateFrom || (r.paidOn ?? '') >= dateFrom)
+      .filter((r) => !dateTo || (r.paidOn ?? '') <= dateTo)
       .filter(
         (r) =>
           !q ||
@@ -300,9 +334,37 @@ export default function ReceiptsPage() {
             .toLowerCase()
             .includes(q)
       )
-      // Drafts first, then newest.
-      .sort((a, b) => Number(b.draft) - Number(a.draft) || (b.paidOn ?? '').localeCompare(a.paidOn ?? ''));
-  }, [allRows, query, kind, statusFilter]);
+      .sort((a, b) => {
+        if (!sort) {
+          // Drafts first, then newest.
+          return Number(b.draft) - Number(a.draft) || (b.paidOn ?? '').localeCompare(a.paidOn ?? '');
+        }
+        const by =
+          sort.key === 'date'
+            ? (a.paidOn ?? '').localeCompare(b.paidOn ?? '')
+            : a.reference.localeCompare(b.reference, undefined, { numeric: true });
+        return sort.dir === 'asc' ? by : -by;
+      });
+  }, [allRows, query, kind, statusFilter, customerFilter, dateFrom, dateTo, sort]);
+
+  const customerNames = useMemo(
+    () => [...new Set(allRows.map((r) => r.customer).filter((c) => c && c !== '—'))].sort((a, b) => a.localeCompare(b)),
+    [allRows]
+  );
+  const filtersOn =
+    Boolean(query) || kind !== 'all' || statusFilter !== 'all' || customerFilter !== 'all' || Boolean(dateFrom || dateTo);
+  const clearFilters = () => {
+    setQuery('');
+    setKind('all');
+    setStatusFilter('all');
+    setCustomerFilter('all');
+    setDateFrom('');
+    setDateTo('');
+  };
+  const toggleSort = (key: 'date' | 'number') =>
+    setSort((s) => (s?.key !== key ? { key, dir: 'desc' } : s.dir === 'desc' ? { key, dir: 'asc' } : null));
+  const visibleSelected = rows.filter((r) => selected.has(r.key));
+  const allVisibleSelected = rows.length > 0 && visibleSelected.length === rows.length;
 
   /** Money in, and what is still owed by status: the cards along the top. */
   const stats = useMemo(() => {
@@ -557,222 +619,444 @@ export default function ReceiptsPage() {
     <ProtectedRoute>
       <AppShell>
         <ModulePage>
-          <ModuleHeader
-            title="Receipts"
-            description="Every payment receipt you have issued: from invoice payments, and custom receipts for money taken without an invoice."
-            actions={
-              canCreate ? (
-                <Button
-                  onClick={() => {
-                    setEditId(null);
-                    setForm(emptyForm());
-                    setFormOpen(true);
-                  }}
-                >
-                  <FilePlus2 className="size-4 me-2" />
-                  Custom Receipt
-                </Button>
-              ) : null
-            }
-          />
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="grid size-12 shrink-0 place-items-center rounded-xl border bg-orange-50 text-primary dark:bg-orange-950/40">
+                <ReceiptText className="size-6" />
+              </span>
+              <div className="min-w-0">
+                <h1 className="text-[1.625rem] font-semibold leading-tight tracking-[-0.02em] sm:text-[1.875rem]">Receipts</h1>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Track receipts, manage sending, and monitor payment records: invoice payments and custom receipts.
+                </p>
+              </div>
+            </div>
+          </div>
 
           <StatCards cards={statCards} />
 
-          <FilterBar
-            showClear={Boolean(query) || kind !== 'all' || statusFilter !== 'all'}
-            onClear={() => {
-              setQuery('');
-              setKind('all');
-              setStatusFilter('all');
-            }}
-          >
-            <FilterField label="Search" className="min-w-[220px] flex-1">
+          {/* One toolbar: search, customer, status, type, dates, and New Receipt. */}
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-3 shadow-xs">
+            <div className="relative min-w-[220px] flex-[2]">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-primary" />
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Receipt number, invoice, customer or email…"
+                placeholder="Search receipt number, customer or reference…"
+                className="pl-9"
+                aria-label="Search receipts"
               />
-            </FilterField>
-            <FilterField label="Type">
-              <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All receipts</SelectItem>
-                  <SelectItem value="invoice">From invoices</SelectItem>
-                  <SelectItem value="custom">Custom receipts</SelectItem>
-                </SelectContent>
-              </Select>
-            </FilterField>
-            <FilterField label="Status">
-              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All statuses</SelectItem>
-                  <SelectItem value="draft">Draft (not sent)</SelectItem>
-                  <SelectItem value="sent">Receipt Sent</SelectItem>
-                  {STATUS_FILTERS.map((st) => (
-                    <SelectItem key={st} value={st}>
-                      {STATUS_META[st].label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </FilterField>
-          </FilterBar>
+            </div>
+            <div className="min-w-[170px] flex-1">
+              <SearchableSelect
+                value={customerFilter === 'all' ? '' : customerFilter}
+                onChange={(v) => setCustomerFilter(v || 'all')}
+                options={customerNames.map((c) => ({ value: c, label: c }))}
+                noneOption={{ value: '', label: 'All customers' }}
+                placeholder="All customers"
+                searchPlaceholder="Search customers…"
+              />
+            </div>
+            <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+              <SelectTrigger className="w-[160px]" aria-label="Status">
+                <Tag className="size-4 text-primary" />
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All statuses</SelectItem>
+                <SelectItem value="draft">Draft (not sent)</SelectItem>
+                <SelectItem value="sent">Receipt Sent</SelectItem>
+                {STATUS_FILTERS.map((st) => (
+                  <SelectItem key={st} value={st}>
+                    {STATUS_META[st].label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select value={kind} onValueChange={(v) => setKind(v as typeof kind)}>
+              <SelectTrigger className="w-[160px]" aria-label="Type">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All types</SelectItem>
+                <SelectItem value="invoice">From invoices</SelectItem>
+                <SelectItem value="custom">Custom receipts</SelectItem>
+              </SelectContent>
+            </Select>
+            <div className="flex items-center gap-1.5 rounded-md border bg-background px-2">
+              <CalendarDays className="size-4 shrink-0 text-primary" />
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+                aria-label="Paid from"
+                className="h-9 bg-transparent text-sm outline-none"
+              />
+              <span className="text-muted-foreground">–</span>
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+                aria-label="Paid to"
+                className="h-9 bg-transparent text-sm outline-none"
+              />
+            </div>
+            {filtersOn ? (
+              <Button variant="ghost" size="sm" onClick={clearFilters}>
+                Clear
+              </Button>
+            ) : null}
+            {canCreate ? (
+              <Button
+                className="ms-auto"
+                onClick={() => {
+                  setEditId(null);
+                  setForm(emptyForm());
+                  setFormOpen(true);
+                }}
+              >
+                <FilePlus2 className="size-4" />
+                New Receipt
+              </Button>
+            ) : null}
+          </div>
 
-          <ResultsCard title="Receipts" count={rows.length}>
+          {visibleSelected.length ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+              <span className="font-medium">{visibleSelected.length} selected</span>
+              {canDownload ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    for (const r of visibleSelected) await download(r);
+                  }}
+                >
+                  <Download className="size-3.5" />
+                  Download PDFs
+                </Button>
+              ) : null}
+              <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
+                Clear selection
+              </Button>
+            </div>
+          ) : null}
+
+          <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
-                  <TableRow>
-                    <TableHead>Receipt</TableHead>
-                    <TableHead>Type</TableHead>
+                  <TableRow className="border-0 bg-primary hover:bg-primary [&>th]:text-primary-foreground [&>th]:font-semibold">
+                    <TableHead className="w-10">
+                      <input
+                        type="checkbox"
+                        aria-label="Select every receipt shown"
+                        className="size-4 accent-white"
+                        checked={allVisibleSelected}
+                        onChange={() =>
+                          setSelected(allVisibleSelected ? new Set() : new Set(rows.map((r) => r.key)))
+                        }
+                      />
+                    </TableHead>
+                    <TableHead>Status</TableHead>
+                    {(['date', 'number'] as const).map((k) => (
+                      <TableHead key={k}>
+                        <button type="button" className="inline-flex items-center gap-1" onClick={() => toggleSort(k)}>
+                          {k === 'date' ? 'Date' : 'Number'}
+                          {sort?.key === k ? (
+                            sort.dir === 'desc' ? <ArrowDown className="size-3.5" /> : <ArrowUp className="size-3.5" />
+                          ) : (
+                            <ArrowUpDown className="size-3.5 opacity-70" />
+                          )}
+                        </button>
+                      </TableHead>
+                    ))}
                     <TableHead>Customer</TableHead>
-                    <TableHead>Date</TableHead>
+                    <TableHead>Type</TableHead>
                     <TableHead className="text-end">Amount</TableHead>
                     <TableHead className="text-end">Balance</TableHead>
-                    <TableHead>Status</TableHead>
                     <TableHead className="text-end">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {loading ? (
                     <TableRow>
-                      <TableCell colSpan={8}>Loading…</TableCell>
+                      <TableCell colSpan={9}>Loading…</TableCell>
                     </TableRow>
                   ) : rows.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="text-muted-foreground">
-                        {query || kind !== 'all' || statusFilter !== 'all'
+                      <TableCell colSpan={9} className="py-10 text-center text-muted-foreground">
+                        {filtersOn
                           ? 'No receipts match.'
                           : 'No receipts yet. They appear here once a payment is recorded on an invoice, or when you create a custom receipt.'}
                       </TableCell>
                     </TableRow>
                   ) : (
-                    rows.map((row) => (
-                      <TableRow
-                        key={row.key}
-                        className={cn(rowPalette(row).row, (canSend || canDownload) && 'cursor-pointer')}
-                        title={canSend || canDownload ? 'Click to open the receipt' : undefined}
-                        onClick={() => openRow(row)}
-                      >
-                        <TableCell className="font-medium whitespace-nowrap">{row.reference}</TableCell>
-                        <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
-                          {row.kind === 'invoice' ? 'Invoice payment' : 'Custom'}
-                        </TableCell>
-                        <TableCell className="max-w-[220px] truncate" title={row.customer}>
-                          {row.customer}
-                        </TableCell>
-                        <TableCell className="whitespace-nowrap">{row.paidOn ? formatDateUK(row.paidOn) : '—'}</TableCell>
-                        <TableCell className="text-end whitespace-nowrap font-medium">
-                          {formatInvoiceMoney(row.amount, row.currency)}
-                        </TableCell>
-                        <TableCell className="text-end whitespace-nowrap">
-                          {row.balance > 0 ? (
-                            <>
-                              <div className={cn('font-medium', invoiceStatusColors(STATUS_META[row.status].palette).amount)}>
-                                {formatInvoiceMoney(row.balance, row.currency)}
-                              </div>
-                              {row.dueDate ? (
-                                <div className="text-xs text-muted-foreground">Due {formatDateUK(row.dueDate)}</div>
-                              ) : null}
-                            </>
-                          ) : (
-                            <span className="text-muted-foreground">—</span>
-                          )}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap items-center gap-1">
-                            {row.draft ? <StatusBadge label="Draft" palette="draft" /> : null}
-                            {row.sentAt ? <StatusBadge label="Receipt Sent" palette="receipt_sent" /> : null}
-                            {/* Once sent, the payment status only matters while money is still owed. */}
-                            {!row.sentAt || row.status !== 'paid' ? (
-                              <StatusBadge label={STATUS_META[row.status].label} palette={STATUS_META[row.status].palette} />
-                            ) : null}
-                          </div>
-                          {row.kind === 'custom' && row.data.reminder_sent_at ? (
-                            <div className="mt-0.5 text-xs text-muted-foreground">Reminded {formatDateUK(row.data.reminder_sent_at.slice(0, 10))}</div>
-                          ) : row.sentAt ? (
-                            <div className="mt-0.5 text-xs text-muted-foreground">{formatDateTimeUK(row.sentAt)}</div>
-                          ) : null}
-                        </TableCell>
-                        <TableCell>
-                          {/* Buttons do their own thing; a click on them must not also open the row. */}
-                          <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-                            {canSend ? (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                className="whitespace-nowrap border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800 dark:border-blue-900 dark:text-blue-400"
-                                onClick={() => openRow(row)}
-                              >
-                                <Mail className="size-3.5" />
-                                View / send
-                              </Button>
-                            ) : null}
-                            {canDownload ? (
-                              <Button variant="ghost" size="icon" className="size-8" title="Download PDF" onClick={() => void download(row)}>
-                                <Download className="size-4" />
-                              </Button>
-                            ) : null}
-                            {row.kind === 'invoice' ? (
-                              <Button variant="ghost" size="icon" className="size-8" title="Open invoice" asChild>
-                                <Link href={`/invoices/${row.data.invoice_id}/view`}>
-                                  <ExternalLink className="size-4" />
-                                </Link>
-                              </Button>
-                            ) : (
+                    rows.map((row) => {
+                      const c = invoiceStatusColors(STATUS_META[row.status].palette);
+                      const custom = row.kind === 'custom' ? row.data : null;
+                      // The one thing this receipt needs next, in its status colour.
+                      const primary =
+                        row.status === 'overdue' && custom && canSend
+                          ? {
+                              label: 'Send reminder',
+                              icon: BellRing,
+                              cls: 'border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-400',
+                              run: () => {
+                                setOpenKey(null);
+                                setSendRequest(reminderRequest(custom));
+                              },
+                            }
+                          : row.balance > 0 && (custom ? canEdit : true)
+                            ? {
+                                label: 'Record payment',
+                                icon: CreditCard,
+                                cls:
+                                  row.status === 'part_paid'
+                                    ? 'border-orange-300 text-orange-700 hover:bg-orange-50 dark:border-orange-900 dark:text-orange-400'
+                                    : 'border-blue-300 text-blue-700 hover:bg-blue-50 dark:border-blue-900 dark:text-blue-400',
+                                run: () =>
+                                  row.kind === 'custom'
+                                    ? openEdit(row.data)
+                                    : router.push(`/invoices/${row.data.invoice_id}/view`),
+                              }
+                            : canSend
+                              ? {
+                                  label: 'View / Send',
+                                  icon: Mail,
+                                  cls: 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-400',
+                                  run: () => openRow(row),
+                                }
+                              : null;
+                      return (
+                        <TableRow
+                          key={row.key}
+                          className={cn(rowPalette(row).row, (canSend || canDownload) && 'cursor-pointer')}
+                          title={canSend || canDownload ? 'Click to open the receipt' : undefined}
+                          onClick={() => openRow(row)}
+                        >
+                          <TableCell onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              className="size-4"
+                              aria-label={`Select ${row.reference}`}
+                              checked={selected.has(row.key)}
+                              onChange={() =>
+                                setSelected((s) => {
+                                  const next = new Set(s);
+                                  if (!next.delete(row.key)) next.add(row.key);
+                                  return next;
+                                })
+                              }
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap items-center gap-1">
+                              {row.draft ? <StatusBadge label="Draft" palette="draft" /> : null}
+                              {row.sentAt && row.status === 'paid' ? (
+                                <StatusBadge label="Receipt sent" palette="receipt_sent" />
+                              ) : (
+                                <StatusBadge label={STATUS_META[row.status].label} palette={STATUS_META[row.status].palette} />
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap tabular-nums">
+                            {row.paidOn ? formatDateUK(row.paidOn) : '—'}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap font-medium">{row.reference}</TableCell>
+                          <TableCell
+                            className="max-w-[240px]"
+                            onMouseEnter={(e) => {
+                              const r = e.currentTarget.getBoundingClientRect();
+                              const up = r.bottom + 260 > window.innerHeight;
+                              setHover({ key: row.key, x: r.left, y: up ? r.top - 6 : r.bottom + 6, up });
+                            }}
+                            onMouseLeave={() => setHover((h) => (h?.key === row.key ? null : h))}
+                          >
+                            <div className="truncate font-semibold uppercase tracking-tight">{row.customer}</div>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                            {row.kind === 'invoice' ? 'Invoice payment' : 'Receipt'}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-end font-medium tabular-nums">
+                            {formatInvoiceMoney(row.amount, row.currency)}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-end tabular-nums">
+                            {row.balance > 0 ? (
                               <>
-                                {canSend && row.balance > 0 ? (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="size-8 text-amber-700 dark:text-amber-400"
-                                    title="Send reminder"
-                                    onClick={() => {
-                                      setOpenKey(null);
-                                      setSendRequest(reminderRequest(row.data));
-                                    }}
-                                  >
-                                    <BellRing className="size-4" />
-                                  </Button>
-                                ) : null}
-                                {canEdit && row.balance > 0 ? (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="size-8 text-green-700 dark:text-green-400"
-                                    title="Mark as paid"
-                                    onClick={() => void markPaid(row.data)}
-                                  >
-                                    <CheckCircle2 className="size-4" />
-                                  </Button>
-                                ) : null}
-                                {canEdit ? (
-                                  <Button variant="ghost" size="icon" className="size-8" title="Edit receipt" onClick={() => openEdit(row.data)}>
-                                    <Pencil className="size-4" />
-                                  </Button>
-                                ) : null}
-                                {canDelete ? (
-                                  <Button variant="ghost" size="icon" className="size-8" title="Delete receipt" onClick={() => void remove(row.data)}>
-                                    <Trash2 className="size-4 text-destructive" />
-                                  </Button>
+                                <div className={cn('font-semibold', c.amount)}>{formatInvoiceMoney(row.balance, row.currency)}</div>
+                                {row.dueDate ? (
+                                  <div className="text-xs text-muted-foreground">Due {formatDateUK(row.dueDate)}</div>
                                 ) : null}
                               </>
+                            ) : row.status === 'paid' && !row.sentAt ? (
+                              <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                                {formatInvoiceMoney(0, row.currency)}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
                             )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))
+                          </TableCell>
+                          <TableCell>
+                            {/* Buttons do their own thing; a click on them must not also open the row. */}
+                            <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                              {primary ? (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className={cn('min-w-[132px] whitespace-nowrap bg-background', primary.cls)}
+                                  onClick={primary.run}
+                                >
+                                  <primary.icon className="size-3.5" />
+                                  {primary.label}
+                                </Button>
+                              ) : null}
+                              {canDownload ? (
+                                <Button variant="ghost" size="icon" className="size-8" title="Download PDF" onClick={() => void download(row)}>
+                                  <Download className="size-4" />
+                                </Button>
+                              ) : null}
+                              {custom && canEdit ? (
+                                <Button variant="ghost" size="icon" className="size-8" title="Edit receipt" onClick={() => openEdit(custom)}>
+                                  <Pencil className="size-4" />
+                                </Button>
+                              ) : null}
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" size="icon" className="size-8" aria-label={`More actions for ${row.reference}`}>
+                                    <MoreHorizontal className="size-4" />
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  {canSend || canDownload ? (
+                                    <DropdownMenuItem onClick={() => openRow(row)}>
+                                      <Mail className="size-4" /> View / send receipt
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                  {row.kind === 'invoice' ? (
+                                    <DropdownMenuItem asChild>
+                                      <Link href={`/invoices/${row.data.invoice_id}/view`}>
+                                        <ExternalLink className="size-4" /> Open invoice
+                                      </Link>
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                  {custom && canSend && row.balance > 0 ? (
+                                    <DropdownMenuItem
+                                      onClick={() => {
+                                        setOpenKey(null);
+                                        setSendRequest(reminderRequest(custom));
+                                      }}
+                                    >
+                                      <BellRing className="size-4" /> Send reminder
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                  {custom && canEdit && row.balance > 0 ? (
+                                    <DropdownMenuItem onClick={() => void markPaid(custom)}>
+                                      <CheckCircle2 className="size-4" /> Mark as paid
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                  {custom && canDelete ? (
+                                    <DropdownMenuItem className="text-destructive" onClick={() => void remove(custom)}>
+                                      <Trash2 className="size-4" /> Delete receipt
+                                    </DropdownMenuItem>
+                                  ) : null}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
                   )}
                 </TableBody>
               </Table>
             </div>
-          </ResultsCard>
+            {rows.length ? (
+              <div className="border-t px-4 py-2 text-xs text-muted-foreground">
+                {rows.length} receipt{rows.length === 1 ? '' : 's'}
+                {filtersOn ? ` (filtered from ${allRows.length})` : ''}
+              </div>
+            ) : null}
+          </div>
+
+          {hover && typeof document !== 'undefined'
+            ? (() => {
+                const row = rows.find((r) => r.key === hover.key);
+                if (!row) return null;
+                const custom = row.kind === 'custom' ? row.data : null;
+                const bank = custom?.bank;
+                const summary = custom?.items?.length
+                  ? custom.items
+                      .map((i) => i.description)
+                      .filter(Boolean)
+                      .slice(0, 2)
+                      .join('; ')
+                  : row.kind === 'invoice'
+                    ? `Payment against invoice ${row.reference}`
+                    : '';
+                return createPortal(
+                  <div
+                    role="tooltip"
+                    className="pointer-events-none fixed z-[300] w-[22rem] rounded-xl border bg-popover p-4 text-xs text-popover-foreground shadow-2xl"
+                    style={{ left: Math.min(hover.x, window.innerWidth - 370), top: hover.y, transform: hover.up ? 'translateY(-100%)' : undefined }}
+                  >
+                    <div className="mb-3 grid grid-cols-3 gap-2 rounded-lg bg-muted/60 p-2">
+                      {(
+                        [
+                          ['Due', row.dueDate ? formatDateUK(row.dueDate) : '—'],
+                          ['Last sent', row.sentAt ? formatDateUK(row.sentAt.slice(0, 10)) : custom?.reminder_sent_at ? formatDateUK(custom.reminder_sent_at.slice(0, 10)) : '—'],
+                          ['Last paid', row.received > 0 && row.paidOn ? formatDateUK(row.paidOn) : '—'],
+                        ] as const
+                      ).map(([k, v]) => (
+                        <div key={k}>
+                          <div className="text-[10px] uppercase text-muted-foreground">{k}</div>
+                          <div className="font-semibold tabular-nums">{v}</div>
+                        </div>
+                      ))}
+                    </div>
+                    <dl className="grid grid-cols-[88px_1fr] gap-x-2 gap-y-1.5">
+                      <dt className="flex items-center gap-1 font-semibold text-muted-foreground">
+                        <UserRound className="size-3" /> Customer
+                      </dt>
+                      <dd>
+                        <div className="font-medium">{row.customer}</div>
+                        {row.email ? <div className="text-muted-foreground">{row.email}</div> : null}
+                      </dd>
+                      {summary ? (
+                        <>
+                          <dt className="font-semibold text-muted-foreground">Summary</dt>
+                          <dd className="line-clamp-2">{summary}</dd>
+                        </>
+                      ) : null}
+                      <dt className="font-semibold text-muted-foreground">Reference</dt>
+                      <dd>{row.reference}</dd>
+                      {bank && (bank.bank_name || bank.account_name) ? (
+                        <>
+                          <dt className="font-semibold text-muted-foreground">Bank</dt>
+                          <dd>
+                            {[bank.bank_name, bank.account_name].filter(Boolean).join(' – ')}
+                            {bank.sort_code || bank.account_number ? (
+                              <div className="text-muted-foreground">
+                                {bank.sort_code ? `Sort code ${bank.sort_code}` : ''}
+                                {bank.sort_code && bank.account_number ? ' · ' : ''}
+                                {bank.account_number ? `Account ${bank.account_number}` : ''}
+                              </div>
+                            ) : null}
+                          </dd>
+                        </>
+                      ) : null}
+                      {custom?.notes ? (
+                        <>
+                          <dt className="font-semibold text-muted-foreground">Notes / terms</dt>
+                          <dd className="line-clamp-4 whitespace-pre-line">{custom.notes}</dd>
+                        </>
+                      ) : null}
+                    </dl>
+                  </div>,
+                  document.body
+                );
+              })()
+            : null}
 
           <Dialog open={formOpen} onOpenChange={(o) => (o ? setFormOpen(true) : closeForm())}>
             <DialogContent className="max-h-[90vh] overflow-y-auto overflow-x-hidden sm:max-w-4xl [&>*]:min-w-0">

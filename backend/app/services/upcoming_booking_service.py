@@ -552,6 +552,20 @@ def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> Up
     days = [str(d)[:10] for d in planner.get("days") or []] or [
         (plan.start_date + timedelta(days=i)).isoformat() for i in range(max(1, plan.day_count))
     ]
+    # A booking after the rota's last day (the rota dialog offers a month ahead) extends the
+    # rota's days up to it, as "Add days" would. Earlier dates, or a gap past 90 days, are refused.
+    last_day = date.fromisoformat(days[-1])
+    first_day = date.fromisoformat(days[0])
+    for b in bookings:
+        if b.date.isoformat() in days or b.date <= last_day:
+            continue
+        if (b.date - first_day).days + 1 > 90:
+            continue
+        d = last_day + timedelta(days=1)
+        while d <= b.date:
+            days.append(d.isoformat())
+            d += timedelta(days=1)
+        last_day = b.date
     for b in bookings:
         if b.cancelled_at:
             raise HTTPException(status_code=409, detail=f"“{b.title}” is cancelled.")
@@ -662,6 +676,10 @@ def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> Up
     planner["shifts"] = shifts
     planner["days"] = days
     plan.planner_data = json.dumps(planner)
+    if len(days) != plan.day_count:
+        plan.start_date = date.fromisoformat(days[0])
+        plan.day_count = len(days)
+        plan.end_date = date.fromisoformat(days[-1])
     shift_audit_service.log_planner_change(
         db,
         company_id=company.id,

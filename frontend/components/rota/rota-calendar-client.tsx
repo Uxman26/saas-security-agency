@@ -590,16 +590,26 @@ export function RotaCalendarClient() {
     setSwitchingPlan(null);
   };
 
-  /** Upcoming bookings that fall in this rota's days and are not wholly on a rota yet. */
+  /**
+   * Upcoming bookings not wholly on a rota yet, from this rota's first day to a month ahead
+   * (or its last day, if the rota is longer). Adding one after the last day extends the rota.
+   */
   const [bookingsOpen, setBookingsOpen] = useState(false);
+  const bookingsUntil = useMemo(() => {
+    if (!state.days.length) return '';
+    const last = state.days[state.days.length - 1];
+    const [y, m, d] = state.days[0].split('-').map(Number);
+    const ahead = new Date(Date.UTC(y, m - 1, d + 30)).toISOString().slice(0, 10);
+    return ahead > last ? ahead : last;
+  }, [state.days]);
   const { data: periodBookings = [], isFetching: bookingsLoading, refetch: refetchBookings } = useUpcomingBookings(
-    { start_date: state.days[0], end_date: state.days[state.days.length - 1] },
+    { start_date: state.days[0], end_date: bookingsUntil },
     canAddBookings && state.days.length > 0
   );
   const refreshBookings = useRefreshUpcomingBookings();
   const waitingBookings = useMemo(
-    () => periodBookings.filter((b) => isWaitingForRota(b) && state.days.includes(b.date)),
-    [periodBookings, state.days]
+    () => periodBookings.filter((b) => isWaitingForRota(b) && b.date >= state.days[0] && b.date <= bookingsUntil),
+    [periodBookings, state.days, bookingsUntil]
   );
   // Deleting a booked shift (or undoing that) changes what is waiting, once it has saved.
   const bookedShiftCount = useMemo(
@@ -2779,8 +2789,8 @@ export function RotaCalendarClient() {
               }}
               title={
                 waitingBookings.length
-                  ? `${waitingBookings.length} upcoming booking${waitingBookings.length === 1 ? '' : 's'} waiting for these dates`
-                  : 'Upcoming bookings: none waiting for these dates'
+                  ? `${waitingBookings.length} upcoming booking${waitingBookings.length === 1 ? '' : 's'} waiting from this rota's start to a month ahead`
+                  : 'Upcoming bookings: none waiting in the month ahead'
               }
             >
               <CalendarClock className="size-3.5" />
@@ -3768,6 +3778,7 @@ export function RotaCalendarClient() {
       {bookingsOpen ? (
         <AddBookingsDialog
           bookings={waitingBookings}
+          rotaLastDay={state.days[state.days.length - 1]}
           loading={bookingsLoading}
           onAdd={async (ids, onConflict) => {
             const result = await addBookingsToRota(ids, onConflict);

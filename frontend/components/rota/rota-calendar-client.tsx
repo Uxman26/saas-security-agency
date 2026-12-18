@@ -3449,7 +3449,10 @@ export function RotaCalendarClient() {
                         }
                         onDrop={mark ? undefined : (e) => onDropDay(e, dk, emp.id)}
                       >
-                        <div className="flex h-full min-h-10 min-w-0 flex-col gap-0.5">
+                        {/* min-height, not height: Safari resolves a % height in an h-px cell to 1px,
+                            so the row never grew to fit its shifts and long shifts were cut off
+                            (seen on monthly rotas). Chrome still stretches it to the row. */}
+                        <div className="flex min-h-[max(100%,2.5rem)] min-w-0 flex-col gap-0.5">
                           {shiftsInTimeOrder(list).map(({ shift: sh, idx }) => {
                             const att = state.attendance[attKey(emp.id, dk, idx)];
                             const attStatus = att ? normalizeAttStatus(att.status) : null;

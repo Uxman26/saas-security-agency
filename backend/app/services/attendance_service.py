@@ -1067,6 +1067,16 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
     att.paid_hours = paid_hours
     att.client_hours = client_hours
     att.updated_by_user_id = user_id
+    if status != "late":
+        # No longer late (e.g. Late corrected to On time): drop the lateness and put the
+        # rota'd start back, so the status and the hours are the full shift again.
+        scheduled = None
+        for log in db.query(ShiftLateLog).filter(ShiftLateLog.assignment_id == a.id).all():
+            if not scheduled and (log.scheduled_start or "").strip():
+                scheduled = log.scheduled_start.strip()
+            db.delete(log)
+        if scheduled and (a.shift_start or "").strip() != scheduled:
+            a.shift_start = scheduled
     arrived = (
         arrival_booked_at(a.date, a.shift_start, data.arrived_at, _company_zone(company))
         if status == LAST_MIN_COVER

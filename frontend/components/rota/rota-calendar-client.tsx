@@ -1668,6 +1668,12 @@ export function RotaCalendarClient() {
       flushSync(() => updateShift(attCtx.empId, attCtx.dk, attCtx.idx, nextShift));
     } else if (rec.status !== 'late' && sh.scheduledStart) {
       nextShift = { ...sh, start: sh.scheduledStart, scheduledStart: undefined };
+      // Hours still at the late-shortened figure go back to the full rota'd shift.
+      const lateHours = calcHours(sh).toFixed(2);
+      const hoursNow = Number(rec.hours);
+      if (rec.status === 'on_time' && (!Number.isFinite(hoursNow) || hoursNow.toFixed(2) === lateHours)) {
+        rec = { ...rec, hours: calcHours(nextShift).toFixed(2) };
+      }
       rec = { ...rec, lateMinutes: undefined, synced: undefined };
       flushSync(() => updateShift(attCtx.empId, attCtx.dk, attCtx.idx, nextShift));
     } else if (rec.status === 'late' && lateM <= 0) {
@@ -4687,11 +4693,24 @@ export function RotaCalendarClient() {
                       });
                       return;
                     }
+                    // Switching between On time and Late recomputes the hours from the
+                    // rota'd start, so going back to On time restores the full shift.
+                    const shNow = attCtx ? state.shifts[attCtx.empId]?.[attCtx.dk]?.[attCtx.idx] : null;
+                    let hours = attRec.hours;
+                    if (shNow && (next === 'on_time' || next === 'late')) {
+                      const scheduled = shNow.scheduledStart || shNow.start;
+                      const lateM = next === 'late' ? Math.max(0, Number(attRec.lateMinutes) || 0) : 0;
+                      hours = calcHours({
+                        ...shNow,
+                        start: lateM > 0 ? addMinutesToTime(scheduled, lateM) : scheduled,
+                      }).toFixed(2);
+                    }
                     // Leaving Cancelled drops the agreed figure, so a shift that goes back
                     // to worked cannot be paid on hours nobody agreed to any more.
                     setAttRec({
                       ...attRec,
                       status: next,
+                      hours,
                       arrivedAt: undefined,
                       paidHours: isCancelledStatus(next) ? attRec.paidHours : undefined,
                       clientHours: isCancelledStatus(next) ? attRec.clientHours : undefined,
@@ -4860,6 +4879,11 @@ export function RotaCalendarClient() {
                 <div className="space-y-1">
                   <LabelMini>Actual hours</LabelMini>
                   <Input value={attRec.hours} onChange={(e) => setAttRec({ ...attRec, hours: e.target.value })} />
+                  {Number.isFinite(Number(attRec.hours)) && Number(attRec.hours) > 0 ? (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      = {Math.floor(Number(attRec.hours))}h {Math.round((Number(attRec.hours) % 1) * 60)}m
+                    </p>
+                  ) : null}
                 </div>
               )}
               <div className="space-y-1">

@@ -187,6 +187,9 @@ export default function AttendancePage() {
   const [bookAssignmentId, setBookAssignmentId] = useState('');
   const [bookGuardId, setBookGuardId] = useState('');
   const [bookOff, setBookOff] = useState(false);
+  /** Record the rota'd start / end (on time) rather than the current time. */
+  const [bookAtShift, setBookAtShift] = useState(true);
+  const [quickBusy, setQuickBusy] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const guardMap = useMemo(() => new Map(guards.map((g) => [g.id, g.full_name])), [guards]);
@@ -285,16 +288,16 @@ export default function AttendancePage() {
     setSubmitting(true);
     try {
       if (bookOff) {
-        await api.attendance.bookOff(parseInt(bookAssignmentId));
+        await api.attendance.bookOff(parseInt(bookAssignmentId), { at_shift_time: bookAtShift });
       } else {
-        await api.attendance.bookOn(parseInt(bookAssignmentId));
+        await api.attendance.bookOn(parseInt(bookAssignmentId), { at_shift_time: bookAtShift });
       }
       setBookOpen(false);
       setBookAssignmentId('');
       setBookGuardId('');
       setBookOff(false);
       refreshAll();
-      toast.success(bookOff ? 'Booked off' : 'Booked on');
+      toast.success(bookOff ? 'Clocked out' : 'Clocked in');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Booking failed');
     } finally {
@@ -464,19 +467,26 @@ export default function AttendancePage() {
     getSortValue
   );
 
-  const openBookOn = (assignmentId: number, guardId: number) => {
-    setBookAssignmentId(String(assignmentId));
-    setBookGuardId(String(guardId));
-    setBookOff(false);
-    setBookOpen(true);
+  /**
+   * Clock in / out from a row: recorded at the shift's own start or end, on time. A
+   * different time is recorded with Edit, or with Mark on the rota.
+   */
+  const quickClock = async (assignmentId: number, off: boolean) => {
+    if (quickBusy) return;
+    setQuickBusy(assignmentId);
+    try {
+      if (off) await api.attendance.bookOff(assignmentId, { at_shift_time: true });
+      else await api.attendance.bookOn(assignmentId, { at_shift_time: true });
+      toast.success(off ? 'Clocked out at the shift end (on time)' : 'Clocked in at the shift start (on time)');
+      refreshAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : off ? 'Could not clock out' : 'Could not clock in');
+    } finally {
+      setQuickBusy(null);
+    }
   };
-
-  const openBookOff = (assignmentId: number, guardId: number) => {
-    setBookAssignmentId(String(assignmentId));
-    setBookGuardId(String(guardId));
-    setBookOff(true);
-    setBookOpen(true);
-  };
+  const openBookOn = (assignmentId: number) => void quickClock(assignmentId, false);
+  const openBookOff = (assignmentId: number) => void quickClock(assignmentId, true);
 
   useEffect(() => {
     setPage(1);
@@ -627,7 +637,7 @@ export default function AttendancePage() {
           <DashboardHeader
             title="Attendance"
             icon={CalendarCheck}
-            hint="Book on/off stamps the current time. Late is measured against the shift start."
+            hint="Clock in / Clock out from a row records the shift's own start or end as on time. Use Edit, or Mark on the rota, to record a different time."
             description="Track workforce attendance for today and take action when needed."
             actions={
               <div className="flex gap-2">
@@ -640,17 +650,17 @@ export default function AttendancePage() {
                     <DialogTrigger asChild>
                       <Button>
                         <Plus className="size-4 mr-2" />
-                        Book Attendance
+                        Clock In / Out
                       </Button>
                     </DialogTrigger>
                   ) : null}
                   <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                      <DialogTitle>Book staff attendance</DialogTitle>
+                      <DialogTitle>Clock staff in or out</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4 py-2">
                       <p className="text-sm text-muted-foreground">
-                        Records the current time as the book-on or book-off time for the selected assignment.
+                        Records the clock in or clock out for the selected assignment, at the shift time (on time) or now.
                       </p>
                       <div className="space-y-1">
                         <Label>Filter by staff</Label>
@@ -684,19 +694,38 @@ export default function AttendancePage() {
                             className={`flex-1 py-2 text-sm font-medium transition-colors ${!bookOff ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-accent'}`}
                             onClick={() => setBookOff(false)}
                           >
-                            Book On
+                            Clock In
                           </button>
                           <button
                             type="button"
                             className={`flex-1 py-2 text-sm font-medium transition-colors ${bookOff ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-accent'}`}
                             onClick={() => setBookOff(true)}
                           >
-                            Book Off
+                            Clock Out
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <Label>Time to record</Label>
+                        <div className="flex rounded-md border overflow-hidden">
+                          <button
+                            type="button"
+                            className={`flex-1 py-2 text-sm font-medium transition-colors ${bookAtShift ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-accent'}`}
+                            onClick={() => setBookAtShift(true)}
+                          >
+                            Shift {bookOff ? 'end' : 'start'} (on time)
+                          </button>
+                          <button
+                            type="button"
+                            className={`flex-1 py-2 text-sm font-medium transition-colors ${!bookAtShift ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-accent'}`}
+                            onClick={() => setBookAtShift(false)}
+                          >
+                            Now
                           </button>
                         </div>
                       </div>
                       <Button className="w-full" onClick={handleBook} disabled={submitting || !bookAssignmentId}>
-                        {submitting ? 'Booking...' : `Book ${bookOff ? 'Off' : 'On'} Now`}
+                        {submitting ? 'Saving…' : bookOff ? 'Clock Out' : 'Clock In'}
                       </Button>
                     </div>
                   </DialogContent>
@@ -906,8 +935,8 @@ export default function AttendancePage() {
                             </TableCell>
                             <TableCell>
                               {canCreateMod ? (
-                                <Button size="sm" variant="outline" className="h-7" onClick={() => openBookOn(e.assignment_id, e.guard_id)}>
-                                  Book on
+                                <Button size="sm" variant="outline" className="h-7" disabled={quickBusy === e.assignment_id} onClick={() => openBookOn(e.assignment_id)}>
+                                  Clock in
                                 </Button>
                               ) : (
                                 '—'
@@ -949,8 +978,8 @@ export default function AttendancePage() {
                             </TableCell>
                             <TableCell>
                               {canCreateMod ? (
-                                <Button size="sm" variant="outline" className="h-7" onClick={() => openBookOff(e.assignment_id, e.guard_id)}>
-                                  Book off
+                                <Button size="sm" variant="outline" className="h-7" disabled={quickBusy === e.assignment_id} onClick={() => openBookOff(e.assignment_id)}>
+                                  Clock out
                                 </Button>
                               ) : (
                                 '—'

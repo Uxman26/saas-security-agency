@@ -215,10 +215,11 @@ function BookButton({ row, onBookOn, onBookOff }: { row: LiveRow } & Pick<BookPr
       size="sm"
       variant={needsAttention(row) ? 'default' : 'outline'}
       onClick={() => (off ? onBookOff : onBookOn)(row.assignment_id, row.guard_id)}
-      aria-label={`${off ? 'Book off' : 'Book on'} ${row.guard_name}`}
+      aria-label={`${off ? 'Clock out' : 'Clock in'} ${row.guard_name} at the shift ${off ? 'end' : 'start'} (on time)`}
+      title={`Records the shift ${off ? 'end' : 'start'} time, on time. Use Edit / Mark to record a different time.`}
     >
       <Icon className="size-3.5" />
-      {off ? 'Book off' : 'Book on'}
+      {off ? 'Clock out' : 'Clock in'}
     </Button>
   );
 }

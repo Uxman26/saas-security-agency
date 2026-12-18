@@ -2900,11 +2900,17 @@ export const api = {
       const qs = q.toString();
       return request<Attendance[]>(`/attendance${qs ? `?${qs}` : ''}`);
     },
-    // Backend BookingOnOff only accepts { assignment_id, book_off }
-    bookOn: (assignment_id: number): Promise<Attendance> =>
-      request<Attendance>('/attendance/book', { method: 'POST', body: JSON.stringify({ assignment_id, book_off: false }) }),
-    bookOff: (assignment_id: number): Promise<Attendance> =>
-      request<Attendance>('/attendance/book', { method: 'POST', body: JSON.stringify({ assignment_id, book_off: true }) }),
+    // at_shift_time records the rota'd start / end (on time) instead of the current time.
+    bookOn: (assignment_id: number, opts?: { at_shift_time?: boolean }): Promise<Attendance> =>
+      request<Attendance>('/attendance/book', {
+        method: 'POST',
+        body: JSON.stringify({ assignment_id, book_off: false, at_shift_time: !!opts?.at_shift_time }),
+      }),
+    bookOff: (assignment_id: number, opts?: { at_shift_time?: boolean }): Promise<Attendance> =>
+      request<Attendance>('/attendance/book', {
+        method: 'POST',
+        body: JSON.stringify({ assignment_id, book_off: true, at_shift_time: !!opts?.at_shift_time }),
+      }),
     missedClocks: (params?: { start_date?: string; end_date?: string; limit?: number }) => {
       const q = new URLSearchParams();
       if (params?.start_date) q.append('start_date', params.start_date);

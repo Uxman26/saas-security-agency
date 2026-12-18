@@ -655,6 +655,12 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
     now_utc = datetime.now(timezone.utc)
     now = _naive_company_now(company)
     shift_dt = _assignment_shift_start_dt(a)
+    if data.at_shift_time and not staff_portal:
+        # Marked from the office: on time, at the rota'd start or end.
+        at = _assignment_shift_end_dt(a) if data.book_off else shift_dt
+        if at is not None:
+            now = at.replace(tzinfo=None)
+            now_utc = now.replace(tzinfo=_company_zone(company)).astimezone(timezone.utc)
 
     if not data.book_off and staff_portal and shift_dt is not None:
         earliest = shift_dt - timedelta(minutes=EARLY_BOOK_ON_MINUTES)

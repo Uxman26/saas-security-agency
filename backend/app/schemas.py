@@ -1782,6 +1782,9 @@ class AttendanceClearByShiftRequest(BaseModel):
 class BookingOnOff(BaseModel):
     assignment_id: int
     book_off: bool = False
+    # Office use: record the rota'd start (clock in) or end (clock out) instead of now, so
+    # the shift is on time. Ignored for staff clocking themselves in.
+    at_shift_time: bool = False
     # Optional GPS from mobile book-on / book-off. When present, the server validates
     # site geofence (when the site has coordinates) and records the fix on the note.
     latitude: Optional[float] = None

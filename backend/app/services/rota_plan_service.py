@@ -1230,6 +1230,8 @@ def _attendance_for_assignments(db: Session, slot_by_assignment: dict[int, str],
             rec["lateMinutes"] = int(late_m)
         if (att.status or "").strip() == LAST_MIN_COVER and att.booked_at:
             rec["arrivedAt"] = _local_hm(att.booked_at, zone)
+        if att.booked_off_at:
+            rec["clockOut"] = _local_hm(att.booked_off_at, zone)
         out[key] = rec
     return out
 

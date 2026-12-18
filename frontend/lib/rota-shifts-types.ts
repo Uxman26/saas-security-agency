@@ -130,6 +130,8 @@ export type AttendanceRec = {
   clientHours?: string;
   /** Last-Minute Booking only: when the cover arrived (HH:MM); paid hours are worked out from it. */
   arrivedAt?: string;
+  /** HH:MM they clocked out (booked off). Unset until a clock out is recorded. */
+  clockOut?: string;
   synced?: boolean;
   empId: string;
   dk: string;

@@ -43,7 +43,17 @@ import { canModule, isPortalRole } from '@/lib/permissions';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUpDown,
+  Ban,
+  CalendarDays,
+  Copy,
+  FileText,
+  Flag,
+  FlagTriangleRight,
+  LogIn,
+  LogOut,
+  SquarePlus,
   CalendarPlus,
   CalendarClock,
   ClipboardList,
@@ -75,7 +85,7 @@ import { RotaAiPanel } from '@/components/rota/rota-ai-panel';
 /* Rough rendered heights, used only to decide whether a menu opens down or up.
    Keep these close to reality: overestimating makes menus flip away from the
    cursor when there was actually room below. */
-const SHIFT_MENU_H = 340;
+const SHIFT_MENU_H = 520;
 const EMP_MENU_H = 348;
 /* Desktop grid column widths. The same numbers are mirrored as CSS custom properties
    on `.rota-grid-table` in globals.css, which narrows them below `sm` so a phone can
@@ -707,6 +717,10 @@ export function RotaCalendarClient() {
   const [efChargeable, setEfChargeable] = useState('');
   const [adjSaving, setAdjSaving] = useState(false);
   const [attSaving, setAttSaving] = useState(false);
+  /** Late / edit clock out dialog for one shift. */
+  const [coCtx, setCoCtx] = useState<{ empId: string; dk: string; idx: number; mode: 'late' | 'edit' } | null>(null);
+  const [coTime, setCoTime] = useState('');
+  const [coSaving, setCoSaving] = useState(false);
   const [shiftMenu, setShiftMenu] = useState<{ empId: string; dk: string; idx: number } | null>(null);
   const [shiftMenuAnchor, setShiftMenuAnchor] = useState<{ x: number; y: number; w: number; maxH: number } | null>(null);
   const [empMenu, setEmpMenu] = useState<string | null>(null);
@@ -1833,6 +1847,100 @@ export function RotaCalendarClient() {
     }, { label: 'Remove' });
   };
 
+  /**
+   * Record (or with null, remove) when a clocked-in shift clocked out. Hours still stop at
+   * the rota'd end unless overtime is recorded; a late clock out is shown, not paid.
+   */
+  const saveClockOut = async (empId: string, dk: string, idx: number, time: string | null): Promise<boolean> => {
+    const k = attKey(empId, dk, idx);
+    const rec = state.attendance[k];
+    const sh = state.shifts[empId]?.[dk]?.[idx];
+    if (!rec || !sh) {
+      toast.warning('Clock in first');
+      return false;
+    }
+    const guardId = parseInt(empId, 10);
+    if (isEmployeePublished(empId) && Number.isFinite(guardId) && guardId > 0) {
+      const starts = Array.from(
+        new Set([sh.scheduledStart || sh.start, sh.start].map((t) => (t || '').trim()).filter(Boolean))
+      );
+      let ok = false;
+      let err: unknown;
+      for (const start of starts) {
+        try {
+          await api.attendance.upsertByShift({
+            guard_id: guardId,
+            date: dk,
+            shift_start: start,
+            site_name: (sh.site || '').trim(),
+            status: normalizeAttStatus(rec.status) || rec.status,
+            note: rec.note || undefined,
+            hours: rec.hours,
+            paid_hours: rec.paidHours,
+            client_hours: rec.clientHours,
+            ...(time ? { clock_out: time } : { clear_clock_out: true }),
+          });
+          ok = true;
+          break;
+        } catch (e) {
+          err = e;
+        }
+      }
+      if (!ok) {
+        toast.error(err instanceof Error ? err.message : 'Could not save the clock out');
+        return false;
+      }
+    }
+    beginUndoAction(time ? 'Clock out' : 'Undo clock out');
+    setAttendance(k, { ...rec, clockOut: time || undefined });
+    return true;
+  };
+
+  const clockOutOnTime = async (empId: string, dk: string, idx: number) => {
+    closeShiftMenu();
+    const sh = state.shifts[empId]?.[dk]?.[idx];
+    if (!sh) return;
+    const end = latestShiftAdjustment(sh, 'overtime')?.actualEnd || sh.end;
+    if (await saveClockOut(empId, dk, idx, end)) toast.snack(`Clocked out at ${end}`);
+  };
+
+  const startClockOut = (empId: string, dk: string, idx: number, mode: 'late' | 'edit') => {
+    closeShiftMenu();
+    const sh = state.shifts[empId]?.[dk]?.[idx];
+    const rec = state.attendance[attKey(empId, dk, idx)];
+    if (!sh) return;
+    setCoTime(rec?.clockOut || sh.end);
+    setCoCtx({ empId, dk, idx, mode });
+  };
+
+  const submitClockOut = async () => {
+    if (!coCtx) return;
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(coTime)) {
+      toast.error('Enter the clock out time');
+      return;
+    }
+    setCoSaving(true);
+    try {
+      if (await saveClockOut(coCtx.empId, coCtx.dk, coCtx.idx, coTime)) {
+        toast.snack(`Clock out saved: ${coTime}`);
+        setCoCtx(null);
+      }
+    } finally {
+      setCoSaving(false);
+    }
+  };
+
+  const undoClockOut = (empId: string, dk: string, idx: number) => {
+    closeShiftMenu();
+    toast.confirm(
+      'Remove the clock out from this shift?',
+      async () => {
+        if (await saveClockOut(empId, dk, idx, null)) toast.snack('Clock out removed');
+      },
+      { label: 'Remove' }
+    );
+  };
+
   const clearShiftOvertime = (empId: string, dk: string, idx: number) => {
     closeShiftMenu();
     const sh = state.shifts[empId]?.[dk]?.[idx];
@@ -2551,7 +2659,7 @@ export function RotaCalendarClient() {
     const rect = pointerRect(e, e.currentTarget);
     closeEmpMenu();
     setShiftMenu({ empId, dk, idx });
-    setShiftMenuAnchor(placeMenu(rect, 192, SHIFT_MENU_H, shiftsBelow > 0));
+    setShiftMenuAnchor(placeMenu(rect, 220, SHIFT_MENU_H, shiftsBelow > 0));
   };
 
   const toggleShiftMenu = (e: React.MouseEvent<HTMLButtonElement>, empId: string, dk: string, idx: number, shiftsBelow: number) => {
@@ -4943,6 +5051,31 @@ export function RotaCalendarClient() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={!!coCtx} onOpenChange={(v) => !v && !coSaving && setCoCtx(null)}>
+        <DialogContent showCloseButton className="rota-density sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{coCtx?.mode === 'late' ? 'Late clock out' : 'Edit clock out'}</DialogTitle>
+            <DialogDescription>
+              {(() => {
+                const sh = coCtx ? state.shifts[coCtx.empId]?.[coCtx.dk]?.[coCtx.idx] : null;
+                return sh
+                  ? `Shift ${sh.start}–${sh.end}. Hours stop at the shift end unless you record overtime.`
+                  : '';
+              })()}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1">
+            <LabelMini>What time did they clock out?</LabelMini>
+            <TimeHmField aria-label="Clock out time" value={coTime} onChange={setCoTime} />
+          </div>
+          <DialogFooter>
+            <Button type="button" disabled={coSaving} onClick={() => void submitClockOut()}>
+              {coSaving ? 'Saving…' : 'Save'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={efOpen} onOpenChange={setEfOpen}>
         <DialogContent showCloseButton className="rota-density sm:max-w-sm">
           <DialogHeader>
@@ -5005,6 +5138,7 @@ export function RotaCalendarClient() {
           const menuSh = state.shifts[shiftMenu.empId]?.[shiftMenu.dk]?.[shiftMenu.idx];
           const menuAtt = state.attendance[attKey(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)];
           const hasAttendance = isAttendanceMarked(menuAtt?.status);
+          const menuStatus = menuAtt ? normalizeAttStatus(menuAtt.status) : null;
           const menuOt = menuSh ? latestShiftAdjustment(menuSh, 'overtime') : null;
           const menuEf = menuSh ? latestShiftAdjustment(menuSh, 'early_finish') : null;
           const hasOvertime = !!(menuOt && minutesBetweenTimes(menuOt.scheduledEnd, menuOt.actualEnd) > 0);
@@ -5012,117 +5146,140 @@ export function RotaCalendarClient() {
           return (
         <div
           ref={shiftMenuPortalRef}
-          className="fixed z-[200] rounded-md border border-border bg-background text-foreground shadow-xl overflow-hidden isolate py-1 text-xs"
+          className="fixed z-[200] rounded-lg border border-border bg-background text-foreground shadow-xl overflow-hidden isolate p-1 text-xs"
           style={{ left: shiftMenuAnchor.x, top: shiftMenuAnchor.y, width: shiftMenuAnchor.w, maxHeight: shiftMenuAnchor.maxH, overflowY: 'auto' }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-muted"
-            onClick={() => {
-              closeShiftMenu();
-              openShiftDescription(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx);
-            }}
-          >
-            Description
-          </button>
-          {canEditRota ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted"
-              onClick={() => {
+          {(() => {
+            const { empId, dk, idx } = shiftMenu;
+            const worked = menuStatus === 'on_time' || menuStatus === 'late';
+            const clockOut = (menuAtt?.clockOut || '').trim();
+            const item = (
+              key: string,
+              Icon: React.ComponentType<{ className?: string }>,
+              label: string,
+              onClick: () => void,
+              tone?: 'danger'
+            ) => (
+              <button
+                key={key}
+                type="button"
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-muted',
+                  tone === 'danger' && 'text-destructive'
+                )}
+                onClick={onClick}
+              >
+                <Icon className="size-3.5 shrink-0 opacity-80" />
+                {label}
+              </button>
+            );
+            const header = (Icon: React.ComponentType<{ className?: string }>, label: string, cls: string) => (
+              <div className={cn('mt-1 flex items-center gap-2 rounded-md px-2.5 py-1.5 font-semibold first:mt-0', cls)}>
+                <Icon className="size-3.5 shrink-0" />
+                {label}
+              </div>
+            );
+            const shiftItems = [
+              item('desc', FileText, 'Description', () => {
                 closeShiftMenu();
-                openEditShift(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx);
-              }}
-            >
-              Edit
-            </button>
-          ) : null}
-          {canCreateShift ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startCopy(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              Copy shift…
-            </button>
-          ) : null}
-          {canEditRota ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startMove(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              Move shift
-            </button>
-          ) : null}
-          {canCreateShift ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted"
-              onClick={() => {
-                closeShiftMenu();
-                openAddShift(shiftMenu.dk, shiftMenu.empId);
-              }}
-            >
-              Add another shift
-            </button>
-          ) : null}
-          {canEditRota ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startAtt(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              {hasAttendance ? 'Edit attendance' : 'Mark attendance'}
-            </button>
-          ) : null}
-          {hasAttendance && canEditRota ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted text-destructive"
-              onClick={() => clearShiftAttendance(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}
-            >
-              Undo attendance
-            </button>
-          ) : null}
-          {canLogOvertime ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startOvertime(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              {hasOvertime ? 'Edit overtime' : 'Overtime'}
-            </button>
-          ) : null}
-          {hasOvertime && canLogOvertime ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted text-destructive"
-              onClick={() => clearShiftOvertime(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}
-            >
-              Undo overtime
-            </button>
-          ) : null}
-          {canLogEarlyFinish ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startEarlyFinish(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              {hasEarlyFinish ? 'Edit finished early' : 'Finished early'}
-            </button>
-          ) : null}
-          {hasEarlyFinish && canLogEarlyFinish ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted text-destructive"
-              onClick={() => clearShiftEarlyFinish(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}
-            >
-              Undo finished early
-            </button>
-          ) : null}
-          {canEditRota ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted"
-              onClick={() => startCancel(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}
-            >
-              Cancelled
-            </button>
-          ) : null}
-          {canDeleteShift ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted text-destructive"
-              onClick={() => {
-                const { empId, dk } = shiftMenu;
-                openDeleteShifts(empId, dk);
-              }}
-            >
-              Delete
-            </button>
-          ) : null}
+                openShiftDescription(empId, dk, idx);
+              }),
+              canEditRota
+                ? item('edit', Pencil, 'Edit Shift', () => {
+                    closeShiftMenu();
+                    openEditShift(empId, dk, idx);
+                  })
+                : null,
+              canCreateShift ? item('copy', Copy, 'Copy Shift…', () => startCopy(empId, dk, idx)) : null,
+              canEditRota ? item('move', ArrowLeftRight, 'Move Shift', () => startMove(empId, dk, idx)) : null,
+              canCreateShift
+                ? item('another', SquarePlus, 'Add Another Shift', () => {
+                    closeShiftMenu();
+                    openAddShift(dk, empId);
+                  })
+                : null,
+            ].filter(Boolean);
+            const clockInItems = canEditRota
+              ? hasAttendance
+                ? [
+                    item('in-edit', Pencil, 'Edit Clock In', () => startAtt(empId, dk, idx)),
+                    item('in-undo', Undo2, 'Undo Clock In', () => clearShiftAttendance(empId, dk, idx), 'danger'),
+                  ]
+                : [item('in', LogIn, 'Clock In', () => startAtt(empId, dk, idx, 'on_time'))]
+              : [];
+            const clockOutItems = canEditRota && worked
+              ? clockOut
+                ? [
+                    item('out-edit', Pencil, 'Edit Clock Out', () => startClockOut(empId, dk, idx, 'edit')),
+                    item('out-undo', Undo2, 'Undo Clock Out', () => undoClockOut(empId, dk, idx), 'danger'),
+                  ]
+                : [
+                    item('out', LogOut, 'Clock Out (on time)', () => void clockOutOnTime(empId, dk, idx)),
+                    item('out-late', Clock, 'Late Clock Out', () => startClockOut(empId, dk, idx, 'late')),
+                  ]
+              : [];
+            const statusItems = [
+              canLogOvertime
+                ? item('ot', Clock, hasOvertime ? 'Edit Overtime' : 'Overtime', () => startOvertime(empId, dk, idx))
+                : null,
+              hasOvertime && canLogOvertime
+                ? item('ot-undo', Undo2, 'Undo Overtime', () => clearShiftOvertime(empId, dk, idx), 'danger')
+                : null,
+              canLogEarlyFinish
+                ? item('ef', FlagTriangleRight, hasEarlyFinish ? 'Edit Finished Early' : 'Finished Early', () =>
+                    startEarlyFinish(empId, dk, idx)
+                  )
+                : null,
+              hasEarlyFinish && canLogEarlyFinish
+                ? item('ef-undo', Undo2, 'Undo Finished Early', () => clearShiftEarlyFinish(empId, dk, idx), 'danger')
+                : null,
+              canEditRota ? item('cancel', Ban, 'Cancelled', () => startCancel(empId, dk, idx)) : null,
+            ].filter(Boolean);
+            return (
+              <>
+                {header(CalendarDays, 'Shift Options', 'bg-orange-50 text-orange-900 dark:bg-orange-950/50 dark:text-orange-200')}
+                {shiftItems}
+                {clockInItems.length ? (
+                  <>
+                    {header(LogIn, 'Clock In', 'bg-sky-50 text-sky-900 dark:bg-sky-950/50 dark:text-sky-200')}
+                    {clockInItems}
+                  </>
+                ) : null}
+                {canEditRota ? (
+                  <>
+                    {header(LogOut, 'Clock Out', 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200')}
+                    {clockOutItems.length ? (
+                      clockOutItems
+                    ) : (
+                      <div className="px-2.5 py-1.5 text-muted-foreground">
+                        {hasAttendance ? 'Not a worked shift' : 'Clock in first'}
+                      </div>
+                    )}
+                  </>
+                ) : null}
+                {statusItems.length ? (
+                  <>
+                    {header(Flag, 'Shift Status', 'bg-violet-50 text-violet-900 dark:bg-violet-950/50 dark:text-violet-200')}
+                    {statusItems}
+                  </>
+                ) : null}
+                {canDeleteShift ? (
+                  <>
+                    <div className="my-1 border-t" />
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-semibold text-destructive hover:bg-destructive/10"
+                      onClick={() => openDeleteShifts(empId, dk)}
+                    >
+                      <Trash2 className="size-3.5 shrink-0" />
+                      Delete Shift
+                    </button>
+                  </>
+                ) : null}
+              </>
+            );
+          })()}
         </div>
           );
         })(),

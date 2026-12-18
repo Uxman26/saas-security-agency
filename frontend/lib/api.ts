@@ -2944,6 +2944,10 @@ export const api = {
       client_hours?: string | number;
       /** Last-minute booking: HH:MM they got to site; recorded as the book-on time. */
       arrived_at?: string;
+      /** HH:MM they clocked out (book-off). */
+      clock_out?: string;
+      /** Remove the recorded clock out. */
+      clear_clock_out?: boolean;
     }): Promise<Attendance> =>
       request<Attendance>('/attendance/by-shift', { method: 'POST', body: JSON.stringify(data) }),
     clearByShift: (data: {

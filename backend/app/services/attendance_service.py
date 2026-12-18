@@ -306,6 +306,21 @@ def arrival_booked_at(shift_date: date, shift_start, arrived_at, zone: Optional[
     return local.astimezone(timezone.utc).replace(tzinfo=None)
 
 
+def clock_out_at(assignment, clock_out, zone: Optional[ZoneInfo] = None) -> Optional[datetime]:
+    """Book-off time (naive UTC) from an HH:MM, on whichever day puts it nearest the shift end."""
+    mins = _hm_minutes(clock_out)
+    end = _assignment_shift_end_dt(assignment)
+    if mins is None or end is None:
+        return None
+    local = datetime.combine(end.date(), time(mins // 60, mins % 60))
+    if local - end > timedelta(hours=12):
+        local -= timedelta(days=1)
+    elif end - local > timedelta(hours=12):
+        local += timedelta(days=1)
+    tz = zone or _company_zone(None)
+    return local.replace(tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -1091,6 +1106,13 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
         att.booked_at = datetime.utcnow()
     elif status == "on_time" and not att.booked_at:
         att.booked_at = datetime.utcnow()
+    if status in ("absent", "no_show") or status in CANCELLED_STATUSES or data.clear_clock_out:
+        att.booked_off_at = None
+    elif (data.clock_out or "").strip():
+        off = clock_out_at(a, data.clock_out, _company_zone(company))
+        if off is None:
+            raise HTTPException(status_code=400, detail="Enter the clock out time as HH:MM")
+        att.booked_off_at = off
     db.commit()
     db.refresh(att)
     att = (

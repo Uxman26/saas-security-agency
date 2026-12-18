@@ -65,7 +65,29 @@ export function ShiftTypeBadge({
 }
 
 /** Dropped from view in a narrow day column; the colour and tooltip still say what it is. */
-const ATT_PREFIX = 'Attendance: ';
+const ATT_PREFIXES = ['Attendance: ', 'Clock In: '];
+
+/** Minutes after the shift end that still count as clocking out on time. */
+const CLOCK_OUT_GRACE = 5;
+
+/**
+ * How the clock out compares with the end of the shift (its overtime end if overtime was
+ * recorded): "On time", "Late 25 mins", "Early 10 mins", or null when none is recorded.
+ */
+export function clockOutState(shift: ShiftRec, attendance?: AttendanceRec | null) {
+  const out = (attendance?.clockOut || '').trim();
+  if (!out) return null;
+  const overtime = latestShiftAdjustment(shift, 'overtime');
+  const end = (overtime?.actualEnd || shift.end || '').trim();
+  if (!end) return { tone: 'ok' as const, label: `On time (${out})` };
+  // Nearest way round the clock, so 00:10 after a 23:45 end is 25 mins late, not 23h early.
+  let diff = minutesBetweenTimes(end, out);
+  if (diff > 12 * 60) diff -= 24 * 60;
+  const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m} mins`);
+  if (diff > CLOCK_OUT_GRACE) return { tone: 'late' as const, label: `Late ${span(diff)} (${out})` };
+  if (diff < -CLOCK_OUT_GRACE) return { tone: 'early' as const, label: `Early ${span(-diff)} (${out})` };
+  return { tone: 'ok' as const, label: `On time (${out})` };
+}
 
 export function ShiftRotaSections({ shift, attendance, compact, className }: Props) {
   const rawStatus = (attendance?.status || '').trim();
@@ -76,10 +98,14 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
   const early = latestShiftAdjustment(shift, 'early_finish');
   const otMins = overtime ? minutesBetweenTimes(overtime.scheduledEnd, overtime.actualEnd) : 0;
   const earlyMins = early ? minutesBetweenTimes(early.actualEnd, early.scheduledEnd) : 0;
-  const attLine = attendanceStatusLine({
+  const worked = attStatus === 'on_time' || attStatus === 'late';
+  const baseLine = attendanceStatusLine({
     status: attStatus || rawStatus,
     lateMinutes: attStatus === 'late' || rawStatus.toLowerCase() === 'late' ? lateMins : 0,
   });
+  // A worked shift reads as its clock in and clock out.
+  const attLine = worked ? baseLine.replace(/^Attendance: /, 'Clock In: ') : baseLine;
+  const out = worked ? clockOutState(shift, attendance) : null;
   const otLine = otMins > 0 ? attendanceStatusLine({ overtimeMinutes: otMins }) : '';
   const earlyLine = earlyMins > 0 ? attendanceStatusLine({ earlyMinutes: earlyMins, status: 'early_leave' }) : '';
   const site = shiftSiteLine(shift);
@@ -137,15 +163,34 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
                 style={{ color: attStatusBarColor(attStatus || rawStatus) || undefined }}
                 title={attLine}
               >
-                {compact && attLine.startsWith(ATT_PREFIX) ? (
-                  <>
-                    <span className="sr-only @min-[130px]:not-sr-only">{ATT_PREFIX}</span>
-                    {attLine.slice(ATT_PREFIX.length)}
-                  </>
-                ) : (
-                  attLine
-                )}
+                {(() => {
+                  const prefix = compact ? ATT_PREFIXES.find((p) => attLine.startsWith(p)) : undefined;
+                  return prefix ? (
+                    <>
+                      <span className="sr-only @min-[130px]:not-sr-only">{prefix}</span>
+                      {attLine.slice(prefix.length)}
+                    </>
+                  ) : (
+                    attLine
+                  );
+                })()}
               </div>
+              {worked ? (
+                <div
+                  className={cn(
+                    labelCls,
+                    'whitespace-normal break-words normal-case',
+                    !out && 'text-muted-foreground',
+                    out?.tone === 'ok' && 'text-emerald-700 dark:text-emerald-400',
+                    out?.tone === 'late' && 'text-orange-600 dark:text-orange-400',
+                    out?.tone === 'early' && 'text-amber-700 dark:text-amber-300'
+                  )}
+                  title={`Clock Out: ${out ? out.label : 'Not marked'}`}
+                >
+                  <span className={compact ? 'sr-only @min-[130px]:not-sr-only' : undefined}>Clock Out: </span>
+                  {out ? out.label : 'Not marked'}
+                </div>
+              ) : null}
               {hasAgreedHours(attStatus) ? (
                 <div className={cn(bodyCls, 'text-muted-foreground')}>
                   Paid: {agreedPaidHours(attendance).toFixed(2)}h

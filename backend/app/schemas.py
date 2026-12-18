@@ -1752,6 +1752,9 @@ class AttendanceByShiftRequest(BaseModel):
     client_hours: Optional[float] = None
     # Last-minute booking only: HH:MM the staff member got to site; becomes the book-on.
     arrived_at: Optional[str] = None
+    # HH:MM they clocked out (book-off), taken nearest the shift end; clear_clock_out removes it.
+    clock_out: Optional[str] = None
+    clear_clock_out: bool = False
 
     @field_validator("hours", "paid_hours", "client_hours", mode="before")
     @classmethod

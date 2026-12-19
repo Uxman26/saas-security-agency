@@ -553,6 +553,7 @@ def send_invoice_email(
     cc: Optional[list[str]] = None,
     message: Optional[str] = None,
     extra_attachments: Optional[list[tuple[str, bytes]]] = None,
+    subject: Optional[str] = None,
 ) -> str:
     """Email the invoice as a PDF to the address the user confirmed, then mark it sent.
 
@@ -573,11 +574,13 @@ def send_invoice_email(
     extra_names = [name for name, _ in extras]
     msg = invoice_email.build(db, inv, kind="invoice", custom_message=custom_message, extra_names=extra_names)
     email_config_service.send_tenant_email(
-        db, user_id, recipient, msg["subject"], msg["html"], "invoice_sent",
+        db, user_id, recipient, subject or msg["subject"], msg["html"], "invoice_sent",
         msg["attachments"] + extras, msg["inline_images"], cc,
         trigger="invoice_manual",
     )
     audit = {"recipient": recipient, "cc": cc or []}
+    if subject:
+        audit["subject"] = subject
     if custom_message:
         audit["message"] = custom_message
     if extra_names:

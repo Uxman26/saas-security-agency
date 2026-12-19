@@ -1665,9 +1665,15 @@ export const api = {
       to: string,
       cc: string[] = [],
       message?: string,
-      files: File[] = []
+      files: File[] = [],
+      subject?: string
     ): Promise<{ message: string; recipient: string }> => {
-      const data = JSON.stringify({ to: to || null, cc, message: message?.trim() || null });
+      const data = JSON.stringify({
+        to: to || null,
+        cc,
+        message: message?.trim() || null,
+        subject: subject?.trim() || null,
+      });
       if (!files.length) return request(`/invoices/${id}/send`, { method: 'POST', body: data });
       const form = new FormData();
       form.append('data', data);

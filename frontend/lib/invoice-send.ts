@@ -2,6 +2,7 @@ import type { SendDocumentRequest } from '@/components/finance/send-document-dia
 import { api } from './api';
 import { formatInvoiceMoney } from './invoice-currency';
 import { invoiceFilename, invoiceLabel } from './invoice-utils';
+import { formatDateUK } from './date-format';
 import type { Invoice } from './types';
 
 /**
@@ -11,21 +12,28 @@ import type { Invoice } from './types';
 export function invoiceSendRequest(inv: Invoice, onDone: () => void): SendDocumentRequest {
   const label = `Invoice ${invoiceLabel(inv)}`;
   const isDraft = inv.status === 'draft';
+  const money = formatInvoiceMoney(inv.total ?? 0, inv.currency || 'GBP');
   return {
-    title: `${isDraft ? 'Send' : 'Resend'} ${label}`,
-    description: `Check the invoice and the email address, then send. ${inv.bill_to_name || inv.client_name ? `Billed to ${inv.bill_to_name || inv.client_name}.` : ''}`.trim(),
+    title: isDraft ? 'Send invoice' : 'Resend invoice',
+    description: [label, money, inv.bill_to_name || inv.client_name].filter(Boolean).join(' · '),
+    verify: [
+      ['', label],
+      ['Amount due', money],
+      ...(inv.due_date ? ([['Due date', formatDateUK(inv.due_date)]] as [string, string][]) : []),
+    ],
     email: inv.client_email,
-    documentLabel: `${label} (${formatInvoiceMoney(inv.total ?? 0, inv.currency || 'GBP')})`,
-    sendLabel: isDraft ? 'Send' : 'Resend',
+    documentLabel: `${label} (${money})`,
+    sendLabel: isDraft ? 'Send invoice' : 'Resend invoice',
     pdf: { load: () => api.invoices.pdf(inv.id), filename: invoiceFilename(inv) },
     allowCc: true,
     // CC addresses saved on the client / site, filled in ready to send.
     cc: inv.default_cc ?? [],
+    allowSubject: true,
     allowMessage: true,
     allowFiles: true,
     emailPreview: (message, names) => api.invoices.emailPreview(inv.id, message, names),
-    send: async (to, cc, message, files) => {
-      const res = await api.invoices.send(inv.id, to, cc, message, files);
+    send: async (to, cc, message, files, subject) => {
+      const res = await api.invoices.send(inv.id, to, cc, message, files, subject);
       onDone();
       return res;
     },

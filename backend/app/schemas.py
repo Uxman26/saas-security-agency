@@ -2718,6 +2718,13 @@ class SendPaymentDocumentRequest(BaseModel):
     cc: list[EmailStr] = Field(default_factory=list, max_length=10)
     # Optional note typed when sending; shown in the invoice email under the invoice sentence.
     message: Optional[str] = Field(default=None, max_length=2000)
+    # Invoice emails only: replaces the usual subject line. One line; blank keeps the usual one.
+    subject: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("subject", mode="before")
+    @classmethod
+    def _one_line(cls, v):
+        return " ".join(v.split()) or None if isinstance(v, str) else v
 
     @field_validator("to", mode="before")
     @classmethod

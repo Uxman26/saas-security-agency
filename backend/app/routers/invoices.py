@@ -805,7 +805,7 @@ def send_invoice(
     """Email the invoice PDF to the address the user confirmed, and mark it sent."""
     cc = [str(a) for a in data.cc]
     recipient = payment_documents.send_invoice_email(
-        db, invoice_id, current_user.id, data.to, cc, message=data.message
+        db, invoice_id, current_user.id, data.to, cc, message=data.message, subject=data.subject
     )
     cc_note = f" (cc {len(cc)})" if cc else ""
     return {"message": f"Invoice sent to {recipient}{cc_note}", "recipient": recipient}
@@ -827,7 +827,8 @@ def send_invoice_with_files(
     extras = payment_documents.read_extra_attachments(files)
     cc = [str(a) for a in body.cc]
     recipient = payment_documents.send_invoice_email(
-        db, invoice_id, current_user.id, body.to, cc, message=body.message, extra_attachments=extras
+        db, invoice_id, current_user.id, body.to, cc, message=body.message, extra_attachments=extras,
+        subject=body.subject,
     )
     cc_note = f" (cc {len(cc)})" if cc else ""
     files_note = f" with {len(extras)} extra file{'s' if len(extras) != 1 else ''}"

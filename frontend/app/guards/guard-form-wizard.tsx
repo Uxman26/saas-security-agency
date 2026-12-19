@@ -941,7 +941,7 @@ export function GuardFormWizard({
 
               <Section index={2} title="Contact & role" subtitle="How to reach them">
                 <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-                  <Field label="Mobile number" required error={err('phone')} hint="Digits only after country code (e.g. UK +44).">
+                  <Field label="Mobile number" required error={err('phone')} hint="Type it, or paste the whole number with its country code.">
                     <PhoneInput value={watch('phone') || ''} onChange={(v) => setValue('phone', v, { shouldValidate: true })} />
                   </Field>
                   <Field label="Email address" required={requireEmail} error={err('email')}>

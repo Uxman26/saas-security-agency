@@ -15,7 +15,7 @@ export function ContactNumberInput({ onChange, ...props }: React.ComponentProps<
       type="tel"
       inputMode="tel"
       autoComplete="tel"
-      maxLength={16}
+      maxLength={32}
       {...props}
       onChange={(e) => {
         const clean = sanitizeContactNumber(e.target.value);

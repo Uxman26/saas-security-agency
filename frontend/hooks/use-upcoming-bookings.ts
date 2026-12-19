@@ -27,6 +27,11 @@ export function bookingConflicts(err: unknown): UpcomingBookingConflict[] | null
   return e?.code === 'booking_conflicts' && Array.isArray(e.detail?.conflicts) ? e.detail.conflicts : null;
 }
 
+/** What to call a booking: its shift notes are optional. */
+export function bookingName(b: UpcomingBooking): string {
+  return b.title || b.site_name || 'Booking';
+}
+
 /** Not wholly on a rota yet, and still going ahead. */
 export function isWaitingForRota(b: UpcomingBooking): boolean {
   return b.status === 'pending' || b.status === 'partial';

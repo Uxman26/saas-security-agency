@@ -2513,7 +2513,8 @@ class _UpcomingBookingFields(BaseModel):
     # Optional: a site is needed only when the booking is added to a rota.
     client_id: Optional[int] = None
     site_id: Optional[int] = None
-    title: str = Field(min_length=1, max_length=120)
+    # Shown as "Shift notes"; may be left blank.
+    title: str = Field(default="", max_length=120)
     shift_start: str = Field(pattern=_HM)
     shift_end: str = Field(pattern=_HM)
     officers_required: int = Field(default=1, ge=1, le=100)

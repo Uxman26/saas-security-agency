@@ -114,7 +114,6 @@ export function BookingFormDialog({ booking, onClose }: Props) {
 
   const problem = (): string => {
     const brk = Number(breakMinutes || 0);
-    if (!title.trim()) return 'Enter a booking title.';
     if (!dates.length) return 'Choose at least one date.';
     if (!booking && dates.some((d) => d < today)) return 'Bookings are for today or a future date.';
     if (start === end) return 'The shift must finish at a different time from when it starts.';
@@ -209,12 +208,12 @@ export function BookingFormDialog({ booking, onClose }: Props) {
               ) : null}
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="bk-title">Booking / event title<Req /></Label>
+              <Label htmlFor="bk-title">Shift notes</Label>
               <Input
                 id="bk-title"
                 value={title}
                 maxLength={120}
-                placeholder="e.g. Summer Gala"
+                placeholder="e.g. Morning shift, main entrance"
                 onChange={(e) => {
                   setError('');
                   setTitle(e.target.value);

@@ -6,7 +6,7 @@ import { CalendarCheck } from 'lucide-react';
 import { BookingConflictList } from '@/components/bookings/booking-conflicts';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { bookingConflicts } from '@/hooks/use-upcoming-bookings';
+import { bookingConflicts, bookingName } from '@/hooks/use-upcoming-bookings';
 import { fmtShortDate } from '@/lib/rota-shifts-utils';
 import { toast, toastMutationError } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -94,7 +94,7 @@ export function AddBookingsDialog({ bookings, rotaLastDay, onAdd, loading, onClo
           />
           <span className="min-w-0 flex-1 text-sm">
             <span className="block font-semibold">
-              {b.title}{' '}
+              {bookingName(b)}{' '}
             <span className="font-normal text-muted-foreground">
               · {[b.client_name, b.site_name].filter(Boolean).join(', ') || 'No client or site yet'}
             </span>

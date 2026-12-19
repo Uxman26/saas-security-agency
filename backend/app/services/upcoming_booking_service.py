@@ -52,6 +52,11 @@ def _guard_ids(b: UpcomingBooking) -> list[int]:
     return [int(g) for g in raw if isinstance(g, int)] if isinstance(raw, list) else []
 
 
+def _name(b: UpcomingBooking) -> str:
+    """What to call a booking in a message: its shift notes are optional."""
+    return b.title or (b.site.name if b.site else "") or "Booking"
+
+
 def _slot_key(booking_id: int, n: int) -> str:
     return f"{booking_id}:{n}"
 
@@ -288,7 +293,7 @@ def _booked_work(
             continue
         for n, gid in enumerate(_guard_ids(b)[: b.officers_required]):
             if gid in guard_ids and _slot_key(b.id, n) not in placed:
-                _add(gid, b.date, b.shift_start, b.shift_end, f"booking “{b.title}”", b.id)
+                _add(gid, b.date, b.shift_start, b.shift_end, f"booking “{_name(b)}”", b.id)
     return out
 
 
@@ -387,7 +392,7 @@ def create_bookings(db: Session, user_id: int, data: UpcomingBookingCreate) -> l
             for gid in data.guard_ids:
                 hit = _clash(busy, gid, _window(day, data.shift_start, data.shift_end))
                 if hit:
-                    conflicts.append(_conflict(gid, guards, data.title, day, hit))
+                    conflicts.append(_conflict(gid, guards, data.title or "Booking", day, hit))
         if conflicts:
             _raise_conflicts(conflicts)
     rows = [
@@ -426,7 +431,7 @@ def _log(db: Session, user_id: int, b: UpcomingBooking, action: str, **meta) -> 
         action=action,
         entity_type="upcoming_booking",
         entity_id=b.id,
-        meta={"title": b.title, "date": b.date.isoformat(), **meta},
+        meta={"title": _name(b), "date": b.date.isoformat(), **meta},
     )
 
 
@@ -458,7 +463,7 @@ def update_booking(
         busy = _booked_work(db, company.id, set(data.guard_ids), [data.date], {b.id})
         window = _window(data.date, data.shift_start, data.shift_end)
         hits = [(gid, _clash(busy, gid, window)) for gid in data.guard_ids]
-        conflicts = [_conflict(gid, guards, data.title, data.date, hit, b.id) for gid, hit in hits if hit]
+        conflicts = [_conflict(gid, guards, data.title or "Booking", data.date, hit, b.id) for gid, hit in hits if hit]
         if conflicts:
             _raise_conflicts(conflicts)
     b.client_id = data.client_id
@@ -594,17 +599,17 @@ def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> Up
         last_day = b.date
     for b in bookings:
         if b.cancelled_at:
-            raise HTTPException(status_code=409, detail=f"“{b.title}” is cancelled.")
+            raise HTTPException(status_code=409, detail=f"“{_name(b)}” is cancelled.")
         if b.date.isoformat() not in days:
             raise HTTPException(
-                status_code=400, detail=f"“{b.title}” on {b.date.isoformat()} is outside this rota’s dates."
+                status_code=400, detail=f"“{_name(b)}” on {b.date.isoformat()} is outside this rota’s dates."
             )
         if b.site_id is None:
             raise HTTPException(
-                status_code=400, detail=f"“{b.title}” has no site yet. Edit the booking and pick a site first."
+                status_code=400, detail=f"“{_name(b)}” has no site yet. Edit the booking and pick a site first."
             )
         if b.site is None or b.site.deleted_at is not None:
-            raise HTTPException(status_code=409, detail=f"The site for “{b.title}” is archived. Restore it first.")
+            raise HTTPException(status_code=409, detail=f"The site for “{_name(b)}” is archived. Restore it first.")
 
     placed = _slots_on_rotas(db, company.id)
     guards_by_id, rates_by_guard = _load_rate_lookups(db, company.id)
@@ -624,7 +629,7 @@ def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> Up
             if place:
                 # Already on a rota: nothing to add, but that officer is taken for it.
                 if window and place.emp_id.isdigit():
-                    busy.append(_Busy(int(place.emp_id), *window, f"booking “{b.title}”", b.id))
+                    busy.append(_Busy(int(place.emp_id), *window, f"booking “{_name(b)}”", b.id))
                 continue
             gid = officers[n] if n < len(officers) else None
             guard = guards_by_id.get(gid) if gid is not None else None
@@ -633,14 +638,14 @@ def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> Up
                 continue
             hit = _clash(busy, gid, window)
             if hit:
-                conflicts.append(_conflict(gid, guards_by_id, b.title, b.date, hit, b.id))
+                conflicts.append(_conflict(gid, guards_by_id, _name(b), b.date, hit, b.id))
                 if data.on_conflict == "skip":
                     left += 1
                     continue
                 work.append((b, n, None))
                 continue
             if window:
-                busy.append(_Busy(gid, *window, f"booking “{b.title}”", b.id))
+                busy.append(_Busy(gid, *window, f"booking “{_name(b)}”", b.id))
             work.append((b, n, gid))
     if conflicts and data.on_conflict is None:
         db.rollback()

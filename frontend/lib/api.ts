@@ -431,6 +431,9 @@ export const api = {
       if (data.exclude_id != null) q.append('exclude_id', String(data.exclude_id));
       return request<{ field: 'email' | 'phone'; message: string }[]>(`/guards/check-duplicate?${q.toString()}`);
     },
+    /** Staff with only a name, for AI Rota; returns the existing person if already in Staff. */
+    createByName: (full_name: string): Promise<Guard> =>
+      request<Guard>('/guards/by-name', { method: 'POST', body: JSON.stringify({ full_name }) }),
     create: (data: Omit<Guard, 'id' | 'company_id' | 'created_at'>): Promise<Guard> => {
       const sanitized = Object.fromEntries(
         Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? sanitizeInput(v) : v])

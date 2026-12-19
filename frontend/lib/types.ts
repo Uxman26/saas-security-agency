@@ -3550,6 +3550,8 @@ export type RotaAiRow = {
   instruction: number;
   source: string;
   typed_name: string;
+  /** "An unallocated shift": goes on the Open shifts row, with nobody on it. */
+  vacant?: boolean;
   guard_id: number | null;
   guard_name: string | null;
   /** Close matches to pick from when the name fits more than one person, or none. */

@@ -181,6 +181,13 @@ def _who_and_where(text: str) -> tuple[Optional[str], Optional[str], str]:
     return who, site.strip(" ,.") or None, rest[cut:]
 
 
+# "Create an unallocated shift at …": a shift with nobody on it yet, not somebody's name.
+_OPEN_RE = re.compile(
+    r"(?:an?\s+|the\s+)?(?:unallocated|unassigned|vacant|open|unfilled|nobody|no\s+one)(?:\s+(?:shifts?|staff|guards?|officers?))?",
+    re.I,
+)
+
+
 def _people(who: str) -> list[str]:
     parts = re.split(r"\s*(?:,|&|\band\b|\bplus\b)\s*", who or "", flags=re.I)
     return [p.strip() for p in parts if p.strip()]
@@ -353,6 +360,7 @@ def parse_for_rota(db: Session, user_id: int, plan_id: int, message: str) -> dic
             continue
         for person in _people(who):
             g_cands, g = _best(guard_opts, person, 60)
+            vacant = g is None and _OPEN_RE.fullmatch(person) is not None
             for when, start, end in pairs:
                 if len(rows) >= MAX_ROWS:
                     break
@@ -371,7 +379,8 @@ def parse_for_rota(db: Session, user_id: int, plan_id: int, message: str) -> dic
                         "typed_name": person,
                         "guard_id": g["id"] if g else None,
                         "guard_name": g["name"] if g else None,
-                        "guard_options": [{"id": c["id"], "name": c["name"]} for c in g_cands],
+                        "guard_options": [] if vacant else [{"id": c["id"], "name": c["name"]} for c in g_cands],
+                        "vacant": vacant,
                         "typed_site": where,
                         "site_id": site["id"] if site else None,
                         "site_name": site["name"] if site else None,

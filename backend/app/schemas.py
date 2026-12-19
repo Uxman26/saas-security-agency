@@ -873,6 +873,15 @@ class GuardBase(BaseModel):
                 raise ValueError("Per job rate cannot be negative")
         return self
 
+class GuardByName(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def _tidy(cls, v):
+        return " ".join(v.split()) if isinstance(v, str) else v
+
+
 class GuardCreate(GuardBase):
     # Opt-in portal login created alongside the staff record. When set, `email` becomes
     # the login username, so it is required too (enforced in create_guard). Declared here

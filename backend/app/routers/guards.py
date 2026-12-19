@@ -10,6 +10,7 @@ from app.schemas import (
     EmergencyContactBase,
     EmergencyContactResponse,
     EmployeeHubResponse,
+    GuardByName,
     GuardCreate,
     GuardResponse,
     PortalLoginCreate,
@@ -30,6 +31,17 @@ def create_guard(guard: GuardCreate, db: Session = Depends(get_db), current_user
     require_on_create(guard.phone, "Mobile number")
     require_on_create(guard.email, "Email address")
     return guard_service.create_guard(db, guard, current_user.id)
+
+
+@router.post("/by-name", response_model=GuardResponse)
+def create_guard_by_name(
+    data: GuardByName,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("guards", "create")),
+):
+    """Staff named in an AI Rota request. Mobile and email are filled in later, under Staff."""
+    return guard_service.create_guard_by_name(db, data.full_name, current_user.id)
+
 
 @router.get("", response_model=List[GuardResponse])
 def get_guards(

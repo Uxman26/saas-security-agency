@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from fastapi import HTTPException
 from typing import List, Any, Optional
 from app.models import Guard
@@ -140,6 +140,31 @@ def create_guard(db: Session, guard: GuardCreate, user_id: int) -> Guard:
     db.refresh(db_guard)
     db_guard.portal_login_linked_existing = bool(getattr(login, "linked_existing_login", False))
     return db_guard
+
+
+def create_guard_by_name(db: Session, full_name: str, user_id: int) -> Guard:
+    """A staff record with only a name; the existing person when that name is already in Staff."""
+    company = get_company_by_user_id(db, user_id)
+    found = (
+        db.query(Guard)
+        .filter(
+            Guard.company_id == company.id,
+            Guard.deleted_at.is_(None),
+            func.lower(Guard.full_name) == full_name.lower(),
+        )
+        .order_by(Guard.id)
+        .first()
+    )
+    if found:
+        return found
+    first, *rest = full_name.split()
+    data = GuardCreate(
+        full_name=full_name,
+        first_name=first,
+        middle_name=" ".join(rest[:-1]) or None,
+        last_name=rest[-1] if rest else None,
+    )
+    return create_guard(db, data, user_id)
 
 
 def _create_staff_login(db: Session, db_guard: Guard, company_id: int, data: GuardCreate) -> "User":

@@ -120,6 +120,8 @@ type Ctx = {
   refreshPool: () => Promise<EmployeeRec[]>;
   /** Add employee records to pool + rota (avoids stale pool after create). */
   addEmployeeRecords: (emps: EmployeeRec[]) => void;
+  /** The row that holds shifts with nobody on them. */
+  addOpenShiftsRow: () => void;
   removeEmployee: (id: string) => void;
   removeEmployees: (ids: string[]) => void;
   reorderEmployees: (ids: string[]) => void;
@@ -817,6 +819,18 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       const add = emps.filter((e) => !have.has(e.id));
       return add.length ? { ...s, employees: [...s.employees, ...add] } : s;
     });
+  }, []);
+
+  const addOpenShiftsRow = useCallback(() => {
+    setState((s) =>
+      s.employees.some((e) => e.id === OPEN_EMP_ID)
+        ? s
+        : {
+            ...s,
+            // Matches OPEN_EMP on the server.
+            employees: [...s.employees, { id: OPEN_EMP_ID, name: 'Open shifts', role: 'Unassigned', avatarColor: '#94a3b8' }],
+          }
+    );
   }, []);
 
   const removeEmployee = useCallback((id: string) => {
@@ -1561,6 +1575,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       addEmployeesById,
       refreshPool,
       addEmployeeRecords,
+      addOpenShiftsRow,
       removeEmployee,
       removeEmployees,
       reorderEmployees,
@@ -1630,6 +1645,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       addEmployeesById,
       refreshPool,
       addEmployeeRecords,
+      addOpenShiftsRow,
       removeEmployee,
       removeEmployees,
       reorderEmployees,

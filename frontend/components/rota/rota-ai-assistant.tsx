@@ -1,19 +1,20 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Popover } from 'radix-ui';
 import {
   AlertTriangle,
   Bot,
   CalendarRange,
   CheckCircle2,
-  ClipboardList,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Lightbulb,
   Loader2,
   RotateCcw,
   Settings2,
   Sparkles,
-  Trash2,
   User,
   Users,
   X,
@@ -26,7 +27,8 @@ import { toast, toastMutationError } from '@/lib/toast';
 import type { RotaAiRow } from '@/lib/types';
 import { cn } from '@/lib/utils';
 
-export type RotaAiApplyRow = RotaAiRow & { guard_id: number; site_id: number; shift_start: string; shift_end: string };
+/** `guard_id` is null only for a vacant shift. */
+export type RotaAiApplyRow = RotaAiRow & { site_id: number; shift_start: string; shift_end: string };
 
 export type RotaAiOptions = {
   /** Leave rows unticked when they clash with this rota or another published one. */
@@ -34,9 +36,15 @@ export type RotaAiOptions = {
   /** Put people who are not on this rota yet onto it; otherwise their rows are skipped. */
   addMissingStaff: boolean;
   showHours: boolean;
+  /** People named in the request who are not in Staff are created there, then put on the rota. */
+  createStaff: boolean;
 };
 
 type Props = {
+  /** Whether this user may add people to Staff. */
+  canCreateStaff: boolean;
+  /** Creates one staff record from a typed name and returns it. */
+  onCreateStaff: (name: string) => Promise<{ id: number; name: string }>;
   planId: number | null;
   rotaDays: string[];
   staff: { id: string; name: string }[];
@@ -81,24 +89,68 @@ function hoursOf(start: string | null, end: string | null) {
   return m / 60;
 }
 
+const NEW_STAFF = '__new__';
+const nameKey = (n: string) => n.trim().toLowerCase().replace(/\s+/g, ' ');
+
 const fmtHours = (h: number) => `${Math.floor(h)}h${Math.round((h % 1) * 60) ? ` ${Math.round((h % 1) * 60)}m` : ''}`;
 
-export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onApply, onClose }: Props) {
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <Popover.Portal>
+      <Popover.Content
+        align="end"
+        sideOffset={6}
+        collisionPadding={8}
+        className="rota-density z-[90] w-[min(26rem,calc(100vw-1rem))] rounded-xl border bg-popover p-4 text-popover-foreground shadow-md"
+      >
+        <h3 className="mb-3 text-sm font-semibold">{title}</h3>
+        {children}
+      </Popover.Content>
+    </Popover.Portal>
+  );
+}
+
+export function RotaAiAssistant({ canCreateStaff, onCreateStaff, planId, rotaDays, staff, sites, rotaClash, onApply, onClose }: Props) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<RotaAiRow[] | null>(null);
   const [notes, setNotes] = useState<string[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [opts, setOpts] = useState<RotaAiOptions>({ checkClashes: true, addMissingStaff: true, showHours: true });
+  const [opts, setOpts] = useState<RotaAiOptions>({
+    checkClashes: true,
+    addMissingStaff: true,
+    showHours: true,
+    createStaff: true,
+  });
+  const [adding, setAdding] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  /** Rows marked by hand as somebody new, though similar names exist in Staff. */
+  const [markedNew, setMarkedNew] = useState<Set<string>>(new Set());
 
   const siteById = useMemo(() => new Map(sites.map((s) => [s.id, s])), [sites]);
   const staffOptions = useMemo(() => staff.map((s) => ({ value: s.id, label: s.name })), [staff]);
   const siteOptions = useMemo(() => sites.map((s) => ({ value: String(s.id), label: s.name })), [sites]);
 
+  const OPTIONS = [
+    ['checkClashes', 'Check for scheduling clashes'],
+    ['addMissingStaff', 'Add staff not on this rota yet'],
+    ...(canCreateStaff ? [['createStaff', 'Create people who are not in Staff yet'] as const] : []),
+    ['showHours', 'Show total hours summary'],
+  ] as const;
+
+  /** A name with nobody like it in Staff is taken as new; one with near matches is asked about. */
+  const isNew = (r: RotaAiRow) =>
+    canCreateStaff &&
+    opts.createStaff &&
+    opts.addMissingStaff &&
+    !r.guard_id &&
+    !r.vacant &&
+    (!r.guard_options.length || markedNew.has(r.typed_name));
+
   /** What stops a row being added, worst first; empty when it is ready. */
   const problems = (r: RotaAiRow) => {
     const out: { tone: 'block' | 'clash'; text: string }[] = [];
-    if (!r.guard_id) {
+    if (!r.guard_id && !r.vacant && !isNew(r)) {
       out.push({
         tone: 'block',
         text: r.guard_options.length ? `Pick who “${r.typed_name}” is` : `No staff called “${r.typed_name}”`,
@@ -137,15 +189,18 @@ export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onA
       const res = await api.rotaPlans.aiParse(planId, text);
       setRows(res.rows);
       setNotes(res.notes);
+      setMarkedNew(new Set());
+      setCollapsed(false);
       // Ready rows start ticked; anything with a problem waits for the user.
       const fresh = res.rows.filter((r) => {
-        if (!r.guard_id || !r.site_id || r.issues.length) return false;
+        if (!(r.guard_id || r.vacant || (!r.guard_options.length && canCreateStaff && opts.createStaff && opts.addMissingStaff))) return false;
+        if (!r.site_id || r.issues.length) return false;
         if (!opts.checkClashes) return true;
         if (r.clashes.length) return false;
-        return !(r.shift_start && r.shift_end && rotaClash(String(r.guard_id), r.date, r.shift_start, r.shift_end));
+        return !(r.guard_id && r.shift_start && r.shift_end && rotaClash(String(r.guard_id), r.date, r.shift_start, r.shift_end));
       });
       setPicked(new Set(fresh.map((r) => r.key)));
-      if (!res.rows.length) toast.warning('No shifts found in that request. See the examples below.');
+      if (!res.rows.length) toast.warning('No shifts found in that request. Try one of the Examples.');
     } catch (err) {
       toastMutationError(err);
     } finally {
@@ -157,10 +212,23 @@ export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onA
     setRows(null);
     setNotes([]);
     setPicked(new Set());
+    setMarkedNew(new Set());
   };
 
   /** A pick applies to every row from the same typed name (or site) in the same line. */
   const pickGuard = (row: RotaAiRow, id: string) => {
+    if (id === NEW_STAFF) {
+      setMarkedNew((m) => new Set(m).add(row.typed_name));
+      setRows((rs) =>
+        rs ? rs.map((r) => (r.typed_name === row.typed_name ? { ...r, guard_id: null, guard_name: null, clashes: [] } : r)) : rs
+      );
+      return;
+    }
+    setMarkedNew((m) => {
+      const next = new Set(m);
+      next.delete(row.typed_name);
+      return next;
+    });
     const name = staff.find((s) => s.id === id)?.name ?? null;
     setRows((rs) =>
       rs
@@ -190,120 +258,207 @@ export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onA
   const readyCount = (rows || []).filter(isReady).length;
   const attention = (rows || []).length - readyCount;
 
-  const apply = () => {
-    const ok = chosen.filter(
-      (r): r is RotaAiApplyRow => !!(r.guard_id && r.site_id && r.shift_start && r.shift_end)
-    );
-    if (!ok.length) {
+  const apply = async () => {
+    const valid = chosen.filter((r) => r.site_id && r.shift_start && r.shift_end && (r.guard_id || r.vacant || isNew(r)));
+    if (!valid.length) {
       toast.warning('Tick at least one shift to add.');
       return;
     }
+    setAdding(true);
+    const made = new Map<string, { id: number; name: string }>();
+    let failed: unknown = null;
+    try {
+      for (const name of new Set(valid.filter(isNew).map((r) => r.typed_name))) {
+        made.set(nameKey(name), made.get(nameKey(name)) ?? (await onCreateStaff(name)));
+      }
+    } catch (err) {
+      failed = err;
+    }
+    const withStaff = (r: RotaAiRow): RotaAiRow => {
+      const g = r.guard_id || r.vacant ? undefined : made.get(nameKey(r.typed_name));
+      return g ? { ...r, guard_id: g.id, guard_name: g.name } : r;
+    };
+    // Anyone created stays matched, so trying again never makes them twice.
+    if (made.size) setRows((rs) => (rs ? rs.map(withStaff) : rs));
+    setAdding(false);
+    if (failed) {
+      toastMutationError(failed);
+      return;
+    }
+    const ok = valid.map(withStaff).filter((r): r is RotaAiApplyRow => !!(r.guard_id || r.vacant));
     const { added, skipped } = onApply(ok, opts);
     if (added) {
       toast.success(
-        `${added} shift${added === 1 ? '' : 's'} added to the rota as drafts${skipped ? ` · ${skipped} skipped` : ''}. Publish when ready.`,
+        `${added} shift${added === 1 ? '' : 's'} added to the rota as drafts${made.size ? ` · ${made.size} new staff created` : ''}${skipped ? ` · ${skipped} skipped` : ''}. Publish when ready.`,
         { duration: 6000 }
       );
       const done = new Set(ok.map((r) => r.key));
-      setRows((rs) => (rs ? rs.filter((r) => !done.has(r.key)) : rs));
+      setRows((rs) => {
+        const left = rs ? rs.filter((r) => !done.has(r.key)) : [];
+        return left.length ? left : null;
+      });
       setPicked(new Set());
     } else {
       toast.warning('Nothing was added.');
     }
   };
+  const newNames = new Set(chosen.filter(isNew).map((r) => nameKey(r.typed_name)));
 
-  const card = 'rounded-xl border bg-card p-4 shadow-xs';
   const cardTitle = 'flex items-center gap-2 text-sm font-semibold';
 
   return (
-    <section className="rounded-2xl border bg-gradient-to-br from-orange-50/80 via-background to-background p-4 dark:from-orange-950/20 sm:p-5">
-      <header className="mb-4 flex items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-          <Bot className="size-5" />
+    <section className="rounded-xl border bg-card px-3 py-2.5 shadow-xs sm:px-4">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+          <Bot className="size-4" />
         </span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-bold leading-tight">AI Rota Assistant</h2>
-          <p className="text-sm text-muted-foreground">
-            Create rota shifts using simple language. Nothing is saved until you add them, and they stay drafts until you
-            publish.
-          </p>
+        <h2 className="text-base font-bold leading-tight">AI Rota Assistant</h2>
+        <p className="hidden border-l pl-3 text-sm text-muted-foreground lg:block">Generate draft shifts from a prompt</p>
+        <div className="ml-auto flex items-center gap-1.5">
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button type="button" variant="outline" size="sm" title="How to use">
+                <Lightbulb className="size-3.5 text-primary" />
+                <span className="sr-only sm:not-sr-only">How to use</span>
+              </Button>
+            </Popover.Trigger>
+            <Panel title="How to use">
+              <ol className="space-y-2 text-sm">
+                {STEPS.map((step, i) => (
+                  <li key={i} className="flex gap-2.5">
+                    <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                      {i + 1}
+                    </span>
+                    <span className="text-muted-foreground">{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </Panel>
+          </Popover.Root>
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button type="button" variant="outline" size="sm" title="Examples">
+                <Sparkles className="size-3.5 text-primary" />
+                <span className="sr-only sm:not-sr-only">Examples</span>
+              </Button>
+            </Popover.Trigger>
+            <Panel title="Example prompts">
+              <ul className="space-y-2">
+                {EXAMPLES.map(({ icon: Icon, title, text: ex }) => (
+                  <li key={title}>
+                    <Popover.Close asChild>
+                      <button
+                        type="button"
+                        className="flex w-full items-start gap-2.5 rounded-lg border p-2.5 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                        title="Use this example"
+                        onClick={() => {
+                          setCollapsed(false);
+                          setText((t) => (t.trim() ? `${t.trimEnd()}\n${ex}` : ex));
+                        }}
+                      >
+                        <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-xs font-semibold text-primary">{title}</span>
+                          <span className="block text-xs text-muted-foreground">{ex}</span>
+                        </span>
+                        <Copy className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+                      </button>
+                    </Popover.Close>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Replace the sample names with people and sites from your company.
+              </p>
+            </Panel>
+          </Popover.Root>
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <Button type="button" variant="outline" size="sm" title="Options">
+                <Settings2 className="size-3.5 text-primary" />
+                <span className="sr-only sm:not-sr-only">Options</span>
+              </Button>
+            </Popover.Trigger>
+            <Panel title="Rota options">
+              <div className="space-y-2.5 text-sm">
+                {OPTIONS.map(([k, label]) => (
+                  <label key={k} className="flex cursor-pointer items-center gap-2.5">
+                    <input
+                      type="checkbox"
+                      className="size-4 accent-[var(--primary)]"
+                      checked={opts[k]}
+                      onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))}
+                    />
+                    {label}
+                  </label>
+                ))}
+                <p className="pt-1 text-xs text-muted-foreground">
+                  Overnight shifts (e.g. 20:00-08:00) and several dates per line always work.
+                  {rotaDays.length === 2 ? ` This rota runs ${fmtShortDate(rotaDays[0])} to ${fmtShortDate(rotaDays[1])}.` : ''}
+                </p>
+              </div>
+            </Panel>
+          </Popover.Root>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => setCollapsed((v) => !v)}
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand AI Rota' : 'Collapse AI Rota'}
+            title={collapsed ? 'Expand' : 'Collapse'}
+          >
+            {collapsed ? <ChevronDown className="size-4" /> : <ChevronUp className="size-4" />}
+          </Button>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={onClose} aria-label="Hide AI Rota" title="Hide. Your request is kept.">
+            <X className="size-4" />
+          </Button>
         </div>
-        <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close AI Rota">
-          <X className="size-4" />
-        </Button>
       </header>
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-        <div className={card}>
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className={cardTitle}>
-              <ClipboardList className="size-4 text-primary" />
-              Your request
-            </h3>
-            <Button type="button" variant="outline" size="sm" onClick={() => setText('')} disabled={!text || busy}>
-              <Trash2 className="size-3.5" />
-              Clear
-            </Button>
-          </div>
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void generate();
+      {collapsed ? null : (
+      <>
+      <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-start">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void generate();
+          }}
+          rows={text.includes('\n') ? 4 : 2}
+          aria-label="Your request"
+          placeholder="Create a shift for Alex at North Gate tomorrow 08:00-16:00. Paste as many lines as you like."
+          className="max-h-[30vh] min-h-10 w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-1"
+        />
+        <div className="flex shrink-0 gap-2">
+          <Button type="button" onClick={() => void generate()} disabled={busy || !text.trim()}>
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+            {busy ? 'Reading…' : 'Generate Rota'}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              reset();
+              setText('');
             }}
-            rows={6}
-            placeholder={
-              'e.g. Create a shift for Alex at North Gate tomorrow 08:00-16:00\n' +
-              'Paste as many lines as you like: one per person and site, with every date and time.'
-            }
-            className="w-full resize-y rounded-lg border border-input bg-background px-3 py-2 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          />
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button type="button" onClick={() => void generate()} disabled={busy || !text.trim()}>
-              {busy ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-              {busy ? 'Reading…' : 'Generate Rota'}
-            </Button>
-            <Button type="button" variant="outline" onClick={reset} disabled={busy || !rows}>
-              <RotateCcw className="size-4" />
-              Reset
-            </Button>
-            <span className="text-xs text-muted-foreground">Ctrl / ⌘ + Enter to generate</span>
-          </div>
+            disabled={busy || (!rows && !text)}
+          >
+            <RotateCcw className="size-4" />
+            Reset
+          </Button>
         </div>
-
-        <div className={card}>
-          <h3 className={cn(cardTitle, 'mb-3')}>
-            <Settings2 className="size-4 text-primary" />
-            Rota options
-          </h3>
-          <div className="space-y-2.5 text-sm">
-            {(
-              [
-                ['checkClashes', 'Check for scheduling clashes'],
-                ['addMissingStaff', 'Add staff not on this rota yet'],
-                ['showHours', 'Show total hours summary'],
-              ] as const
-            ).map(([k, label]) => (
-              <label key={k} className="flex cursor-pointer items-center gap-2.5">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-[var(--primary)]"
-                  checked={opts[k]}
-                  onChange={(e) => setOpts((o) => ({ ...o, [k]: e.target.checked }))}
-                />
-                {label}
-              </label>
-            ))}
-            <p className="pt-1 text-xs text-muted-foreground">
-              Overnight shifts (e.g. 20:00-08:00) and several dates per line always work.
-              {rotaDays.length === 2 ? ` This rota runs ${fmtShortDate(rotaDays[0])} to ${fmtShortDate(rotaDays[1])}.` : ''}
-            </p>
-          </div>
-        </div>
+      </div>
+      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>Ctrl / ⌘ + Enter to generate · Draft shifts only</span>
+        <span className="flex items-center gap-1.5">
+          <CheckCircle2 className="size-3.5" />
+          {OPTIONS.filter(([k]) => opts[k]).length} options enabled
+        </span>
       </div>
 
       {rows ? (
-        <div className={cn(card, 'mt-4')}>
+        <div className="mt-2 border-t pt-2.5">
           <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1">
             <h3 className={cardTitle}>
               <CheckCircle2 className="size-4 text-primary" />
@@ -311,6 +466,7 @@ export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onA
             </h3>
             <span className="text-sm text-muted-foreground">
               {rows.length} found · <span className="text-emerald-700 dark:text-emerald-400">{readyCount} ready</span>
+              {newNames.size ? <span className="text-sky-700 dark:text-sky-400"> · {newNames.size} new staff</span> : null}
               {attention ? <span className="text-amber-700 dark:text-amber-400"> · {attention} need attention</span> : null}
             </span>
           </div>
@@ -325,7 +481,7 @@ export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onA
             </ul>
           ) : null}
           {rows.length ? (
-            <div className="max-h-[45vh] overflow-auto rounded-lg border">
+            <div className="max-h-[34vh] overflow-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="sticky top-0 z-10 bg-muted/90 text-left text-xs text-muted-foreground backdrop-blur">
                   <tr>
@@ -369,12 +525,19 @@ export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onA
                           />
                         </td>
                         <td className="min-w-[180px] p-2">
-                          {r.guard_id && r.guard_options.length <= 1 ? (
+                          {r.vacant ? (
+                            <span className="text-muted-foreground">Open shift (nobody yet)</span>
+                          ) : r.guard_id && r.guard_options.length <= 1 ? (
                             <span className="font-medium">{r.guard_name}</span>
                           ) : (
                             <SearchableSelect
-                              value={r.guard_id ? String(r.guard_id) : ''}
+                              value={r.guard_id ? String(r.guard_id) : isNew(r) ? NEW_STAFF : ''}
                               onChange={(v) => pickGuard(r, v)}
+                              noneOption={
+                                canCreateStaff && opts.createStaff && opts.addMissingStaff
+                                  ? { value: NEW_STAFF, label: `${r.typed_name} (new staff)` }
+                                  : undefined
+                              }
                               options={
                                 r.guard_options.length
                                   ? [
@@ -444,7 +607,7 @@ export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onA
                           ) : (
                             <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-400">
                               <CheckCircle2 className="size-3.5" />
-                              Ready
+                              {isNew(r) ? 'Ready. Will be created in Staff' : 'Ready'}
                             </span>
                           )}
                         </td>
@@ -455,73 +618,29 @@ export function RotaAiAssistant({ planId, rotaDays, staff, sites, rotaClash, onA
               </table>
             </div>
           ) : (
-            <p className="py-6 text-center text-sm text-muted-foreground">No shifts found. See the examples below.</p>
+            <p className="py-6 text-center text-sm text-muted-foreground">No shifts found. Try one of the Examples.</p>
           )}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
               {chosen.length} shift{chosen.length === 1 ? '' : 's'} ticked
               {opts.showHours && chosen.length ? ` · ${fmtHours(totalHours)} in total` : ''}. Rows with a clash can still
               be ticked; rows with a problem need it fixing first.
+              {newNames.size ? ' New staff are created with a name only; add their mobile and email under Staff.' : ''}
             </p>
             <div className="flex gap-2">
               <Button type="button" variant="outline" onClick={reset}>
                 Cancel
               </Button>
-              <Button type="button" onClick={apply} disabled={!chosen.length}>
-                Add {chosen.length || ''} shift{chosen.length === 1 ? '' : 's'} to rota
+              <Button type="button" onClick={() => void apply()} disabled={!chosen.length || adding}>
+                {adding ? <Loader2 className="size-4 animate-spin" /> : null}
+                Add {chosen.length || ''} shift{chosen.length === 1 ? '' : 's'} to rota{newNames.size ? `, create ${newNames.size} staff` : ''}
               </Button>
             </div>
           </div>
         </div>
       ) : null}
-
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <div className={card}>
-          <h3 className={cn(cardTitle, 'mb-3')}>
-            <Lightbulb className="size-4 text-primary" />
-            How to use
-          </h3>
-          <ol className="space-y-2 text-sm">
-            {STEPS.map((s, i) => (
-              <li key={i} className="flex gap-2.5">
-                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                  {i + 1}
-                </span>
-                <span className="text-muted-foreground">{s}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-        <div className={card}>
-          <h3 className={cn(cardTitle, 'mb-3')}>
-            <Sparkles className="size-4 text-primary" />
-            Example prompts
-          </h3>
-          <ul className="space-y-2">
-            {EXAMPLES.map(({ icon: Icon, title, text: ex }) => (
-              <li key={title} className="flex items-start gap-2.5 rounded-lg border bg-background p-2.5">
-                <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-primary">{title}</div>
-                  <div className="text-xs text-muted-foreground">{ex}</div>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-7 shrink-0"
-                  aria-label={`Use the ${title} example`}
-                  title="Use this example"
-                  onClick={() => setText((t) => (t.trim() ? `${t.trimEnd()}\n${ex}` : ex))}
-                >
-                  <Copy className="size-3.5" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-muted-foreground">Replace the sample names with people and sites from your company.</p>
-        </div>
-      </div>
+      </>
+      )}
     </section>
   );
 }

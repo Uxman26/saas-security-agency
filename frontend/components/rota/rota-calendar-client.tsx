@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { createPortal, flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { api } from '@/lib/api';
@@ -81,6 +82,7 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { addDays } from 'date-fns';
+import { guardsToEmployees } from '@/lib/rota-guards-pool';
 import { MoveAllShiftsDialog } from '@/components/rota/move-all-shifts-dialog';
 import { RotaAiAssistant, type RotaAiApplyRow, type RotaAiOptions } from '@/components/rota/rota-ai-assistant';
 
@@ -406,6 +408,9 @@ export function RotaCalendarClient() {
   const canCreateStaff = !portal && canModule(user, 'guards', 'create');
   const canViewStaff = canModule(user, 'guards', 'view');
   const [showAi, setShowAi] = useState(false);
+  const [aiOpened, setAiOpened] = useState(false);
+  const createdStaffRef = useRef(new Map<string, EmployeeRec>());
+  const queryClient = useQueryClient();
   /** Payable money is a separate permission — the column collapses entirely without it. */
   const showPayable = canModule(user, 'rota_payable', 'view');
   const payColW = showPayable ? ROTA_PAY_COL_W + ROTA_CHARGE_COL_W : 0;
@@ -467,6 +472,8 @@ export function RotaCalendarClient() {
     copyShiftToTargets,
     addEmployeesById,
     moveAllShiftsToEmployee,
+    addEmployeeRecords,
+    addOpenShiftsRow,
     refreshPool,
     removeEmployee,
     removeEmployees,
@@ -2825,7 +2832,10 @@ export function RotaCalendarClient() {
         size="sm"
         type="button"
         className="shrink-0"
-        onClick={() => setShowAi((v) => !v)}
+        onClick={() => {
+          setAiOpened(true);
+          setShowAi((v) => !v);
+        }}
         aria-pressed={showAi}
         title={showAi ? 'Hide AI' : 'AI Rota'}
       >
@@ -2862,21 +2872,35 @@ export function RotaCalendarClient() {
     return null;
   };
 
+  /** New staff named in an AI Rota request: a name is enough, the rest is filled in under Staff. */
+  const createStaffByName = async (name: string) => {
+    const made = await api.guards.createByName(name);
+    const [emp] = guardsToEmployees([made]);
+    createdStaffRef.current.set(emp.id, emp);
+    addEmployeeRecords([emp]);
+    void queryClient.invalidateQueries({ queryKey: ['guards'] });
+    return { id: made.id, name: made.full_name };
+  };
+
   /** Put the AI Rota rows on this rota as draft shifts, adding missing staff rows first. */
   const applyAiRows = (rows: RotaAiApplyRow[], opts: RotaAiOptions) => {
     const onRota = new Set(state.employees.map((e) => e.id));
-    const inPool = new Set(pool.map((p) => p.id));
-    const missing = [...new Set(rows.map((r) => String(r.guard_id)))].filter((id) => !onRota.has(id));
+    // Staff created a moment ago are not in this render's pool yet.
+    const inPool = new Set([...pool.map((p) => p.id), ...createdStaffRef.current.keys()]);
+    const rowId = (r: RotaAiApplyRow) => (r.vacant ? OPEN_EMP_ID : String(r.guard_id));
+    const missing = [...new Set(rows.map(rowId))].filter((id) => !onRota.has(id));
     const usable = rows.filter((r) => {
-      const id = String(r.guard_id);
+      const id = rowId(r);
       if (!state.days.includes(r.date)) return false;
+      if (r.vacant) return true;
       return onRota.has(id) || (opts.addMissingStaff && inPool.has(id));
     });
     if (!usable.length) return { added: 0, skipped: rows.length };
     beginUndoAction(`AI Rota: ${usable.length} shift${usable.length === 1 ? '' : 's'}`);
     if (opts.addMissingStaff && missing.length) addEmployeesById(missing.filter((id) => inPool.has(id)));
+    if (missing.includes(OPEN_EMP_ID) && usable.some((r) => r.vacant)) addOpenShiftsRow();
     for (const r of usable) {
-      addShift(String(r.guard_id), r.date, {
+      addShift(rowId(r), r.date, {
         start: r.shift_start,
         end: r.shift_end,
         site: r.site_name || '',
@@ -2900,9 +2924,13 @@ export function RotaCalendarClient() {
       {headerSlot ? createPortal(heading, headerSlot) : null}
       <div className={cn('flex shrink-0', headerSlot && 'xl:hidden')}>{heading}</div>
 
-      {showAi ? (
-        <div className="shrink-0">
+      {/* Hidden, not removed, so a request being read or reviewed is still there on return. */}
+      {aiOpened ? (
+        <div className={cn('shrink-0', !showAi && 'hidden')}>
           <RotaAiAssistant
+            key={rotaPlanId ?? 'new'}
+            canCreateStaff={canCreateStaff}
+            onCreateStaff={createStaffByName}
             planId={rotaPlanId}
             rotaDays={state.days.length ? [state.days[0], state.days[state.days.length - 1]] : []}
             staff={pool.map((p) => ({ id: p.id, name: p.name }))}

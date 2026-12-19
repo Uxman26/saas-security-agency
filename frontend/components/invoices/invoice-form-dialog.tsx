@@ -1032,13 +1032,8 @@ export function InvoiceFormDialog({
   };
 
   const ukDate = (iso: string) => (iso ? iso.slice(0, 10).split('-').reverse().join('/') : '');
-  // A rota-generated invoice whose period was changed here can rebuild its lines from the rota.
-  const periodChanged =
-    isEdit &&
-    !!original?.rota_generated &&
-    !!periodStart &&
-    !!periodEnd &&
-    (periodStart !== (original.period_start ?? '').slice(0, 10) || periodEnd !== (original.period_end ?? '').slice(0, 10));
+  // Always offered on a rota-generated invoice: the rota can change while the period does not.
+  const canRegenerate = isEdit && !!original?.rota_generated;
 
   const regenerate = async () => {
     if (!original) return;
@@ -1343,13 +1338,14 @@ export function InvoiceFormDialog({
                 <Eye className="size-4 mr-2" />
                 Preview Invoice
               </Button>
-              {periodChanged ? (
+              {canRegenerate ? (
                 <Button
                   type="button"
                   variant="outline"
                   className="h-11 border-primary text-base text-primary shadow-sm hover:text-primary sm:w-56"
                   onClick={() => setAskRegen(true)}
-                  disabled={loadingInvoice || regenerating || saving}
+                  disabled={loadingInvoice || regenerating || saving || !periodStart || !periodEnd}
+                  title={periodStart && periodEnd ? 'Rebuild the rota lines from the published shifts' : 'Set the invoice period first'}
                 >
                   <RefreshCw className={`size-4 mr-2 ${regenerating ? 'animate-spin' : ''}`} />
                   Re-generate

@@ -178,7 +178,7 @@ const ROTA_STICKY_PUBLISH_BG = {
 // planner stores them as separate statuses.
 /** Toolbar filters shrink together so they stay on one line. */
 const filterCls =
-  'h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-1.5 text-xs max-sm:h-9 max-sm:w-full sm:max-w-[150px]';
+  'h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-1.5 text-xs max-sm:h-9 max-sm:w-full sm:max-w-[190px]';
 /** Marks a filter dropdown that is narrowing the grid, so a leftover filter is easy to spot. */
 const FILTER_ACTIVE_CLS = 'border-primary bg-primary/10 font-semibold text-primary';
 
@@ -2841,7 +2841,6 @@ export function RotaCalendarClient() {
     </div>
   );
 
-  /** Icon only until the toolbar is wide enough to spell the actions out on one line. */
   /** A shift already on this rota that the proposed one would overlap, as text, or null. */
   const aiRotaClash = (empId: string, dk: string, start: string, end: string): string | null => {
     const span = (d: string, s: string, e: string) => {
@@ -2892,7 +2891,8 @@ export function RotaCalendarClient() {
     return { added: usable.length, skipped: rows.length - usable.length };
   };
 
-  const toolLabel = 'sr-only @min-[1400px]:not-sr-only';
+  /** Icon only until the toolbar is wide enough to spell the actions out on one line. */
+  const toolLabel = 'sr-only @min-[1060px]:not-sr-only';
   const hasMoreMenu = canUnpublishRota || canEditRota;
 
   return (
@@ -2921,7 +2921,7 @@ export function RotaCalendarClient() {
       )}
 
       <div className="@container shrink-0">
-        <div className="flex flex-wrap items-center gap-1.5 @min-[1080px]:flex-nowrap">
+        <div className="flex flex-wrap items-center gap-1.5 @min-[1780px]:flex-nowrap">
           {canEditRota && (
             <Button size="sm" type="button" className="shrink-0" onClick={() => setPickOpen(true)}>
               <UserPlus className="size-3.5" />
@@ -3057,10 +3057,10 @@ export function RotaCalendarClient() {
             <SlidersHorizontal className="size-3.5" />
             Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
           </Button>
-          {/* Filters share the row when it is wide enough, otherwise take one of their own. */}
+          {/* Filters share the row only when every label still fits; otherwise they take a second row. */}
           <div
             className={cn(
-              'order-last grid w-full grid-cols-2 gap-1.5 sm:flex @min-[1080px]:order-none @min-[1080px]:w-auto @min-[1080px]:min-w-0 @min-[1080px]:flex-1 @min-[1080px]:justify-end',
+              'order-last grid w-full grid-cols-2 gap-1.5 sm:flex @min-[1780px]:order-none @min-[1780px]:w-auto @min-[1780px]:min-w-0 @min-[1780px]:flex-1 @min-[1780px]:justify-end',
               !mobileFiltersOpen && 'max-sm:hidden'
             )}
           >
@@ -3159,7 +3159,7 @@ export function RotaCalendarClient() {
             </select>
             ) : null}
           </div>
-          <div className="ml-auto flex shrink-0 items-center gap-1.5 @min-[1080px]:ml-0">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 @min-[1780px]:ml-0">
             {canPublishRota ? (
               <Button size="sm" type="button" onClick={publish} disabled={publishing || unpublishing} title="Publish the whole rota">
                 {publishing ? 'Publishing…' : 'Publish'}

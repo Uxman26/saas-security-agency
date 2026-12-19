@@ -98,7 +98,7 @@ const ROTA_CHARGE_COL_W = 68;
 const ROTA_HOURS_COL_W = 66;
 const ROTA_PUBLISH_COL_W = 96;
 const ROTA_EMP_COL_W = 184;
-const ROTA_DAY_COL_W = 98;
+const ROTA_DAY_COL_W = 158;
 /** Column widths as CSS vars so the media query in globals.css can override them. */
 const COL_VAR = {
   emp: 'var(--rota-emp-w)',

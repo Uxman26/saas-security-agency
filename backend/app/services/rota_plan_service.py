@@ -872,8 +872,13 @@ def _planner_data_with_recorded_attendance(db: Session, plan: RotaPlan) -> Optio
     payload = _parse_planner(plan.planner_data)
     if not payload:
         return plan.planner_data
+    cleaned = False
+    if '"bookingSlot"' in plan.planner_data:
+        from app.services.upcoming_booking_service import clear_booking_text
+
+        cleaned = clear_booking_text(db, plan.company_id, payload)
     merged = _overlay_recorded_attendance(db, plan, payload)
-    if merged is payload or merged.get("attendance") == payload.get("attendance"):
+    if not cleaned and (merged is payload or merged.get("attendance") == payload.get("attendance")):
         return plan.planner_data
     plan.planner_data = json.dumps(merged)
     db.commit()

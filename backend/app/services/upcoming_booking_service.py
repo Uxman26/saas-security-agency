@@ -514,12 +514,32 @@ def delete_booking(db: Session, user_id: int, booking_id: int) -> None:
 # --- adding to a rota ------------------------------------------------------------------
 
 
-def _shift_notes(b: UpcomingBooking) -> str:
-    head = " · ".join(
-        x for x in (b.title, b.role, f"Ref {b.client_reference}" if b.client_reference else "") if x
-    )
-    # 500 is what the rota's own shift form allows.
-    return (f"{head}\n{b.notes}" if b.notes else head)[:500]
+def clear_booking_text(db: Session, company_id: int, planner: dict) -> bool:
+    """Blank the booking's own wording on shifts that were added before it stopped being copied.
+
+    Only text that is still exactly what was copied goes; anything typed on the shift stays.
+    """
+    blocks = [sh for _emp, _dk, sh in _iter_shifts(planner) if sh.get("bookingSlot") and (sh.get("notes") or sh.get("label"))]
+    ids = {int(n) for n in (str(sh["bookingSlot"]).split(":")[0] for sh in blocks) if n.isdigit()}
+    if not ids:
+        return False
+    rows = db.query(UpcomingBooking).filter(UpcomingBooking.company_id == company_id, UpcomingBooking.id.in_(ids)).all()
+    by_id = {str(b.id): b for b in rows}
+    changed = False
+    for sh in blocks:
+        b = by_id.get(str(sh["bookingSlot"]).split(":")[0])
+        if not b:
+            continue
+        head = " · ".join(
+            x for x in (b.title, b.role, f"Ref {b.client_reference}" if b.client_reference else "") if x
+        )
+        if sh.get("notes") and sh["notes"] == (f"{head}\n{b.notes}" if b.notes else head)[:500]:
+            sh["notes"] = ""
+            changed = True
+        if sh.get("label") and sh["label"] == (b.title or "")[:20]:
+            sh["label"] = ""
+            changed = True
+    return changed
 
 
 def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> UpcomingBookingImportResult:
@@ -656,11 +676,12 @@ def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> Up
             "start": b.shift_start,
             "end": b.shift_end,
             "site": b.site.name,
-            "notes": _shift_notes(b),
+            # The booking's notes stay on the booking; the shift starts with none of its own.
+            "notes": "",
             "breakH": (b.break_minutes or 0) // 60,
             "breakM": (b.break_minutes or 0) % 60,
             "color": b.site.color or SHIFT_COLOR,
-            "label": b.title[:20],
+            "label": "",
             "bookingSlot": _slot_key(b.id, n),
             "awaitingPublish": True,
         }

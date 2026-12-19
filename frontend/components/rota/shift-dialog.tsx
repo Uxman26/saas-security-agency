@@ -33,7 +33,7 @@ import {
 import { useCreateSite, useSites } from '@/hooks/use-sites';
 import { useDirectoryContractorsList } from '@/hooks/use-directory-contractors';
 import { DEFAULT_SITE_COLOR, SiteColorPicker } from '@/components/site-color-picker';
-import { AlertTriangle, Plus } from 'lucide-react';
+import { AlertTriangle, Plus, Search } from 'lucide-react';
 import { useAuth } from '@/contexts/auth-context';
 import { EMPTY_ADDRESS, STD_ADDRESS_KEYS, writeAddress, type AddressValue } from '@/lib/address';
 import { DEFAULT_COUNTRY } from '@/lib/countries';
@@ -125,6 +125,11 @@ export function ShiftDialog({
     [shift.site, siteNames]
   );
   const [assignees, setAssignees] = useState<string[]>([defaultEmpId]);
+  const [staffSearch, setStaffSearch] = useState('');
+  const shownStaff = useMemo(() => {
+    const words = staffSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return employees.filter((e) => words.every((w) => `${e.name} ${e.role}`.toLowerCase().includes(w)));
+  }, [employees, staffSearch]);
   /** Once the rate box is edited we show it verbatim, so it can be cleared back to empty. */
   const [rateTouched, setRateTouched] = useState(false);
   /** Once a job type is picked it sticks; until then it follows the first assignee's profile. */
@@ -153,6 +158,7 @@ export function ShiftDialog({
   useEffect(() => {
     if (!open) return;
     setDk(defaultDk);
+    setStaffSearch('');
     setRateTouched(false);
     setPayTypeTouched(false);
     if (edit) {
@@ -607,9 +613,28 @@ export function ShiftDialog({
               </p>
             </div>
             <div className="space-y-2">
-              <Label>Assign to employees</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="shift-staff-search">Assign to employees</Label>
+                <span className="text-xs text-muted-foreground tabular-nums">{assignees.length} selected</span>
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="shift-staff-search"
+                  value={staffSearch}
+                  onChange={(e) => setStaffSearch(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
+                  placeholder="Search staff…"
+                  className="pl-8"
+                />
+              </div>
               <div className="max-h-36 overflow-y-auto rounded-md border p-2 space-y-1.5">
-                {employees.map((e) => (
+                {shownStaff.length === 0 ? (
+                  <p className="py-1 text-sm text-muted-foreground">
+                    No matching staff on this rota. Use Add Staff on the rota to bring someone in.
+                  </p>
+                ) : null}
+                {shownStaff.map((e) => (
                   <label key={e.id} className="flex items-center gap-2 text-sm cursor-pointer">
                     <input type="checkbox" checked={assignees.includes(e.id)} onChange={() => toggleAsg(e.id)} />
                     <span className="truncate">{e.name}</span>

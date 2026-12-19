@@ -139,6 +139,8 @@ type Ctx = {
   copyShiftToTargets: (fromId: string, dk: string, idx: number, empIds: string[], dates: string[]) => void;
   copyAllShiftsBetweenEmployees: (fromId: string, toId: string) => void;
   moveShiftToEmployee: (fromId: string, dk: string, idx: number, toId: string) => void;
+  /** Hand a whole row (shifts and attendance) to someone else and take the old row off. */
+  moveAllShiftsToEmployee: (fromId: string, toId: string) => void;
   moveShiftToDay: (empId: string, fromDk: string, idx: number, toDk: string, toEmpId?: string) => void;
   clearEmployeeShifts: (empId: string) => void;
   setAttendance: (key: string, a: AttendanceRec) => void;
@@ -1137,6 +1139,34 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
     });
   }, [withStaffRate, pushUndoSnapshot]);
 
+  const moveAllShiftsToEmployee = useCallback((fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    pushUndoSnapshot('Move all shifts');
+    setState((s) => {
+      const target = s.employees.find((e) => e.id === toId) ?? pool.find((e) => e.id === toId);
+      if (!target) return s;
+      const toEmp = { ...(s.shifts[toId] || {}) } as Record<string, ShiftRec[]>;
+      const attendance = { ...s.attendance };
+      for (const [dk, blocks] of Object.entries(s.shifts[fromId] || {})) {
+        const list = [...(toEmp[dk] || [])];
+        (blocks || []).forEach((b, idx) => {
+          const rec = s.attendance[attKey(fromId, dk, idx)];
+          if (rec) attendance[attKey(toId, dk, list.length)] = { ...rec, empId: toId, si: list.length };
+          list.push(withStaffRate(s, b, toId));
+        });
+        toEmp[dk] = list;
+      }
+      for (const k of Object.keys(attendance)) if (k.startsWith(`${fromId}:`)) delete attendance[k];
+      const shifts = { ...s.shifts, [toId]: toEmp };
+      delete shifts[fromId];
+      const onRota = s.employees.some((e) => e.id === toId);
+      const employees = onRota
+        ? s.employees.filter((e) => e.id !== fromId)
+        : s.employees.map((e) => (e.id === fromId ? target : e));
+      return { ...s, employees, shifts, attendance };
+    });
+  }, [pool, withStaffRate, pushUndoSnapshot]);
+
   const moveShiftToDay = useCallback((empId: string, fromDk: string, idx: number, toDk: string, toEmpId?: string) => {
     const destEmp = toEmpId || empId;
     if (empId === destEmp && fromDk === toDk) return;
@@ -1544,6 +1574,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       copyShiftToTargets,
       copyAllShiftsBetweenEmployees,
       moveShiftToEmployee,
+      moveAllShiftsToEmployee,
       moveShiftToDay,
       clearEmployeeShifts,
       setAttendance,
@@ -1612,6 +1643,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       copyShiftToTargets,
       copyAllShiftsBetweenEmployees,
       moveShiftToEmployee,
+      moveAllShiftsToEmployee,
       moveShiftToDay,
       clearEmployeeShifts,
       setAttendance,

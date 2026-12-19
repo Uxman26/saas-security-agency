@@ -81,13 +81,14 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { addDays } from 'date-fns';
+import { MoveAllShiftsDialog } from '@/components/rota/move-all-shifts-dialog';
 import { RotaAiAssistant, type RotaAiApplyRow, type RotaAiOptions } from '@/components/rota/rota-ai-assistant';
 
 /* Rough rendered heights, used only to decide whether a menu opens down or up.
    Keep these close to reality: overestimating makes menus flip away from the
    cursor when there was actually room below. */
 const SHIFT_MENU_H = 520;
-const EMP_MENU_H = 348;
+const EMP_MENU_H = 390;
 /* Desktop grid column widths. The same numbers are mirrored as CSS custom properties
    on `.rota-grid-table` in globals.css, which narrows them below `sm` so a phone can
    reach every column in fewer swipes. These constants stay the desktop values and are
@@ -216,6 +217,8 @@ function EmployeeAvatar({ emp, className }: { emp: EmployeeRec; className?: stri
 
 /** Per-staff publish state + actions. Independent of the whole-rota toolbar buttons. */
 function EmployeePublishCell({
+  missing,
+  onMoveShifts,
   published,
   busy,
   disabled,
@@ -225,6 +228,9 @@ function EmployeePublishCell({
   onPublish,
   onUnpublish,
 }: {
+  /** Deleted from Staff: nothing here can be published until the shifts move to someone else. */
+  missing?: boolean;
+  onMoveShifts?: () => void;
   published: boolean;
   busy: boolean;
   disabled: boolean;
@@ -256,6 +262,23 @@ function EmployeePublishCell({
       {busy ? 'Saving…' : published ? 'Published' : 'Draft'}
     </>
   );
+  if (missing) {
+    return (
+      <button
+        type="button"
+        disabled={!onMoveShifts || disabled}
+        onClick={onMoveShifts}
+        className="flex w-full flex-col items-center gap-1 rounded-md bg-rose-100 px-1 py-1.5 text-[10px] leading-none font-semibold text-rose-800 hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:bg-rose-950 dark:text-rose-200"
+        title={`${name} has been deleted from Staff, so these shifts cannot be published. Move them to someone else.`}
+      >
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <AlertTriangle className="size-3 shrink-0" aria-hidden />
+          Not in Staff
+        </span>
+        {onMoveShifts ? <span className="underline">Move shifts</span> : null}
+      </button>
+    );
+  }
   // Only offer what this user may do from the current state; otherwise it is just a badge.
   if (published ? !canUnpublish : !canPublish) return <span className={pill}>{label}</span>;
   return (
@@ -443,6 +466,7 @@ export function RotaCalendarClient() {
     applyShiftChange,
     copyShiftToTargets,
     addEmployeesById,
+    moveAllShiftsToEmployee,
     refreshPool,
     removeEmployee,
     removeEmployees,
@@ -488,6 +512,8 @@ export function RotaCalendarClient() {
   const [siblingPlans, setSiblingPlans] = useState<RotaPlanListItem[]>([]);
   const [switchingPlan, setSwitchingPlan] = useState<'prev' | 'next' | null>(null);
   const [previewEmpId, setPreviewEmpId] = useState<string | null>(null);
+  const [missingStaffIds, setMissingStaffIds] = useState<Set<string>>(new Set());
+  const [moveAllFrom, setMoveAllFrom] = useState<string | null>(null);
   const [ratePreviewEmpId, setRatePreviewEmpId] = useState<string | null>(null);
   const [breakdown, setBreakdown] = useState<{ empId: string; focus: BreakdownFocus | null } | null>(null);
   const previewEmployee = useMemo(() => {
@@ -526,6 +552,7 @@ export function RotaCalendarClient() {
       .then((plan) => {
         if (cancelled || seq !== planLoadSeqRef.current) return;
         setPublishedGuardIds(plan.published_guard_ids || []);
+        setMissingStaffIds(new Set((plan.missing_staff_ids || []).map(String)));
         const bootstrap = params.get('bootstrap') === '1';
         if (bootstrap && !bootstrappedRef.current) {
           bootstrappedRef.current = true;
@@ -2357,6 +2384,7 @@ export function RotaCalendarClient() {
     return pool.filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q));
   }, [pool, pickSearch]);
 
+  const moveAllEmp = moveAllFrom ? state.employees.find((e) => e.id === moveAllFrom) : undefined;
   const viewShiftsEmp = viewShiftsEmpId ? state.employees.find((e) => e.id === viewShiftsEmpId) : null;
 
   const viewShiftsList = useMemo(() => {
@@ -3690,6 +3718,8 @@ export function RotaCalendarClient() {
                     style={{ ...ROTA_STICKY_PUBLISH_BG }}
                   >
                     <EmployeePublishCell
+                      missing={missingStaffIds.has(emp.id)}
+                      onMoveShifts={canEditRota ? () => setMoveAllFrom(emp.id) : undefined}
                       published={isEmployeePublished(emp.id)}
                       busy={publishingEmpId === emp.id}
                       disabled={publishingEmpId === emp.id || publishing || unpublishing}
@@ -5402,6 +5432,18 @@ export function RotaCalendarClient() {
               Copy shifts to another employee
             </button>
           ) : null}
+          {canEditRota && empMenu !== OPEN_EMP_ID ? (
+            <button
+              type="button"
+              className="w-full text-left px-4 py-2.5 text-sky-600 hover:bg-muted font-medium"
+              onClick={() => {
+                setMoveAllFrom(empMenu);
+                closeEmpMenu();
+              }}
+            >
+              Move all shifts to another employee
+            </button>
+          ) : null}
           <button type="button" className="w-full text-left px-4 py-2.5 text-sky-600 hover:bg-muted font-medium" onClick={() => openViewShifts(empMenu)}>
             Edit/view employee shifts
           </button>
@@ -5469,6 +5511,20 @@ export function RotaCalendarClient() {
         document.body
       )}
 
+      {moveAllEmp ? (
+        <MoveAllShiftsDialog
+          from={moveAllEmp}
+          shiftCount={Object.values(state.shifts[moveAllEmp.id] || {}).reduce((n, l) => n + (l?.length || 0), 0)}
+          deleted={missingStaffIds.has(moveAllEmp.id)}
+          staff={pool}
+          onClose={() => setMoveAllFrom(null)}
+          onMove={(to) => {
+            moveAllShiftsToEmployee(moveAllEmp.id, to.id);
+            setMoveAllFrom(null);
+            toast.success(`Shifts moved to ${to.name}. Publish the rota to send them.`);
+          }}
+        />
+      ) : null}
       <ShiftPreviewDialog
         open={!!previewEmpId}
         onOpenChange={(o) => !o && setPreviewEmpId(null)}

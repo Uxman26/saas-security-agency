@@ -825,6 +825,19 @@ def _published_guard_ids(db: Session, plan_id: int) -> List[int]:
     return sorted({int(r[0]) for r in rows if r[0] is not None})
 
 
+def _missing_staff_ids(db: Session, plan: RotaPlan) -> List[int]:
+    """Staff on the planner whose record no longer exists (deleted for good, not archived)."""
+    ids = {
+        int(str(e.get("id")))
+        for e in (_parse_planner(plan.planner_data) or {}).get("employees") or []
+        if isinstance(e, dict) and str(e.get("id")).isdigit()
+    }
+    if not ids:
+        return []
+    found = {r[0] for r in db.query(Guard.id).filter(Guard.company_id == plan.company_id, Guard.id.in_(ids))}
+    return sorted(ids - found)
+
+
 def get_rota_plan(db: Session, user_id: int, plan_id: int) -> RotaPlanDetail:
     company = get_company_by_user_id(db, user_id)
     plan = db.query(RotaPlan).filter(RotaPlan.id == plan_id, RotaPlan.company_id == company.id).first()
@@ -843,6 +856,7 @@ def get_rota_plan(db: Session, user_id: int, plan_id: int) -> RotaPlanDetail:
         # keeps asking to be marked.
         planner_data=_planner_data_with_recorded_attendance(db, plan),
         published_guard_ids=_published_guard_ids(db, plan.id),
+        missing_staff_ids=_missing_staff_ids(db, plan),
     )
 
 
@@ -1908,7 +1922,11 @@ def _publish_guards(
 
     guards_by_id, rates_by_guard = _load_rate_lookups(db, company.id)
     if guard_ids is not None and not set(guard_ids) <= set(guards_by_id):
-        raise HTTPException(status_code=404, detail="Staff not found")
+        raise HTTPException(
+            status_code=404,
+            detail="This person has been deleted from Staff, so their shifts cannot be published. "
+            "Move the shifts to someone else first.",
+        )
     # The rota-notify and attendance helpers take one guard or all of them.
     only_guard = next(iter(guard_ids)) if guard_ids is not None and len(guard_ids) == 1 else None
     if include_awaiting and _clear_awaiting_publish(data, guard_ids):
@@ -1972,6 +1990,9 @@ def _publish_guards(
     shifts = data.get("shifts") or {}
 
     guard_ids_in_company = set(guards_by_id.keys())
+    planner_names = {
+        str(e.get("id")): str(e.get("name") or "").strip() for e in data.get("employees") or [] if isinstance(e, dict)
+    }
     rate_cache: dict[tuple[int, date, str], Optional[float]] = {}
     from app.services import shift_adjustment_service
     from app.services.rate_service import profile_pay_type
@@ -1988,8 +2009,14 @@ def _publish_guards(
         if guard_ids is not None and emp_guard_id not in guard_ids:
             continue
         if emp_guard_id not in guard_ids_in_company:
-            skipped += 1
-            errors.append(f"Staff {emp_id} not found")
+            lost = sum(len(blocks or []) for blocks in (by_d or {}).values())
+            if lost:
+                skipped += lost
+                who = planner_names.get(str(emp_id)) or f"Staff {emp_id}"
+                errors.append(
+                    f"{who} has been deleted from Staff, so their {lost} shift{'' if lost == 1 else 's'} "
+                    "could not be published. Use Move shifts on their row to give them to someone else."
+                )
             continue
         for dk, day_shifts in (by_d or {}).items():
             for idx, sh in enumerate(day_shifts or []):

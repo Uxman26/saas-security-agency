@@ -1175,6 +1175,8 @@ export interface RotaPlanListItem {
 export interface RotaPlanDetail extends RotaPlanListItem {
   planner_data?: string | null;
   published_guard_ids?: number[];
+  /** Rows whose staff record was deleted for good; their shifts cannot be published. */
+  missing_staff_ids?: number[];
 }
 
 export interface RotaPlanPublishResult {

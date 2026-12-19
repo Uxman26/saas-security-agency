@@ -1117,6 +1117,8 @@ class RotaPlanListItem(BaseModel):
 class RotaPlanDetail(RotaPlanListItem):
     planner_data: Optional[str] = None
     published_guard_ids: List[int] = Field(default_factory=list)
+    # Rows whose staff record was permanently deleted: their shifts cannot be published.
+    missing_staff_ids: List[int] = Field(default_factory=list)
 
 class RotaPlanPublishResult(BaseModel):
     created: int

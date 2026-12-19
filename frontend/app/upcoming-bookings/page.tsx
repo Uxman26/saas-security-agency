@@ -10,6 +10,7 @@ import {
   CalendarPlus,
   ClipboardList,
   List,
+  MapPin,
   Pencil,
   Plus,
   RefreshCw,
@@ -24,6 +25,7 @@ import { AddToRotaDialog } from '@/components/bookings/add-to-rota-dialog';
 import { BookingFormDialog } from '@/components/bookings/booking-form-dialog';
 import { ALLOCATION, BookingButtons, RotaLinks, TRANSFER, type BookingHandlers } from '@/components/bookings/booking-parts';
 import { BookingsByDate } from '@/components/bookings/bookings-by-date';
+import { BookingsBySite } from '@/components/bookings/bookings-by-site';
 import { BookingsCalendar } from '@/components/bookings/bookings-calendar';
 import { FilterField, PerPageSelect, Pill, type RowAction } from '@/components/module-dashboard';
 import { ProtectedRoute } from '@/components/protected-route';
@@ -49,13 +51,14 @@ const ALL = 'all';
 
 const VIEWS = [
   { id: 'list', label: 'List', icon: List },
+  { id: 'site', label: 'By site', icon: MapPin },
   { id: 'date', label: 'By date', icon: CalendarDays },
   { id: 'calendar', label: 'Calendar', icon: Calendar },
 ] as const;
 type View = (typeof VIEWS)[number]['id'];
 const VIEW_KEY = 'upcoming-bookings-view';
 
-/** By date draws whole days, this many bookings at a time. */
+/** By date and By site draw whole groups, this many bookings at a time. */
 const GROUP_STEP = 60;
 
 function savedView(): View {
@@ -181,9 +184,13 @@ export default function UpcomingBookingsPage() {
     const found = rows
       .filter((b) => !q || searchText(b).toLowerCase().includes(q))
       .sort((a, b) => `${a.date} ${a.shift_start}`.localeCompare(`${b.date} ${b.shift_start}`));
+    if (view === 'site') {
+      found.sort((a, b) => Number(!a.site_id) - Number(!b.site_id) || a.site_name.localeCompare(b.site_name) || (a.site_id ?? 0) - (b.site_id ?? 0));
+    }
     if (view === 'calendar') return { groups: found, groupTotal: found.length };
+    const keyOf = (b: UpcomingBooking) => (view === 'site' ? b.site_id : b.date);
     let end = Math.min(groupLimit, found.length);
-    while (end > 0 && end < found.length && found[end].date === found[end - 1].date) end++;
+    while (end > 0 && end < found.length && keyOf(found[end]) === keyOf(found[end - 1])) end++;
     return { groups: found.slice(0, end), groupTotal: found.length };
   }, [rows, search, searchText, view, groupLimit]);
   const shownTotal = view === 'list' ? total : groupTotal;
@@ -437,7 +444,11 @@ export default function UpcomingBookingsPage() {
                 </div>
               ) : view !== 'list' ? (
                 <>
-                  <BookingsByDate rows={groups} handlers={handlers} />
+                  {view === 'site' ? (
+                    <BookingsBySite rows={groups} handlers={handlers} />
+                  ) : (
+                    <BookingsByDate rows={groups} handlers={handlers} />
+                  )}
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
                     <span>
                       Showing {groups.length} of {groupTotal} booking{groupTotal === 1 ? '' : 's'}

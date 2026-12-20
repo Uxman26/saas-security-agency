@@ -705,6 +705,7 @@ export function RotaCalendarClient() {
   const [copyEmpSearch, setCopyEmpSearch] = useState('');
   const [xferOpen, setXferOpen] = useState(false);
   const [xferFrom, setXferFrom] = useState<string | null>(null);
+  const [xferSearch, setXferSearch] = useState('');
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveCtx, setMoveCtx] = useState<{ empId: string; dk: string; idx: number } | null>(null);
   const [moveEmpSearch, setMoveEmpSearch] = useState('');
@@ -1527,6 +1528,14 @@ export function RotaCalendarClient() {
       .filter((e) => e.id !== moveCtx.empId)
       .filter((e) => !q || e.name.toLowerCase().includes(q) || (e.role || '').toLowerCase().includes(q));
   }, [moveCtx, moveEmpSearch, state.employees]);
+
+  const xferTargets = useMemo(() => {
+    if (!xferFrom) return [] as EmployeeRec[];
+    const q = xferSearch.trim().toLowerCase();
+    return state.employees
+      .filter((e) => e.id !== xferFrom)
+      .filter((e) => !q || e.name.toLowerCase().includes(q) || (e.role || '').toLowerCase().includes(q));
+  }, [xferFrom, xferSearch, state.employees]);
 
   const startMove = (empId: string, dk: string, idx: number) => {
     closeShiftMenu();
@@ -4771,37 +4780,56 @@ export function RotaCalendarClient() {
         onDeleteAll={handleDeleteAllShifts}
       />
 
-      <Dialog open={xferOpen} onOpenChange={setXferOpen}>
+      <Dialog
+        open={xferOpen}
+        onOpenChange={(o) => {
+          setXferOpen(o);
+          if (!o) setXferSearch('');
+        }}
+      >
         <DialogContent showCloseButton className="rota-density sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Copy shifts to another employee</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-2 max-h-64 overflow-y-auto">
-            {xferFrom
-              ? state.employees
-                  .filter((e) => e.id !== xferFrom)
-                  .map((e) => (
-                    <Button
-                      key={e.id}
-                      type="button"
-                      variant="outline"
-                      className="justify-start h-auto py-2"
-                      onClick={() => {
-                        copyAllShiftsBetweenEmployees(xferFrom, e.id);
-                        setXferOpen(false);
-                        setXferFrom(null);
-                      }}
-                    >
-                      <span className="size-8 rounded-full mr-2 flex items-center justify-center text-[10px] text-white font-semibold shrink-0" style={{ backgroundColor: e.avatarColor }}>
-                        {initials(e.name)}
-                      </span>
-                      <span className="text-left">
-                        <span className="font-medium block">{e.name}</span>
-                        <span className="text-xs text-muted-foreground">{e.role}</span>
-                      </span>
-                    </Button>
-                  ))
-              : null}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={xferSearch}
+              onChange={(e) => setXferSearch(e.target.value)}
+              placeholder="Search staff…"
+              className="h-9 pl-8 text-sm"
+              aria-label="Search staff"
+            />
+          </div>
+          <div className="grid gap-2 max-h-64 content-start overflow-y-auto">
+            {xferTargets.length === 0 ? (
+              <p className="px-1 py-2 text-sm text-muted-foreground">
+                {xferSearch.trim() ? 'No staff match that search.' : 'No other staff on this rota.'}
+              </p>
+            ) : (
+              xferTargets.map((e) => (
+                <Button
+                  key={e.id}
+                  type="button"
+                  variant="outline"
+                  className="justify-start h-auto py-2"
+                  onClick={() => {
+                    if (xferFrom) copyAllShiftsBetweenEmployees(xferFrom, e.id);
+                    setXferOpen(false);
+                    setXferFrom(null);
+                    setXferSearch('');
+                  }}
+                >
+                  <span className="size-8 rounded-full mr-2 flex items-center justify-center text-[10px] text-white font-semibold shrink-0" style={{ backgroundColor: e.avatarColor }}>
+                    {initials(e.name)}
+                  </span>
+                  <span className="min-w-0 text-left">
+                    <span className="font-medium block truncate">{e.name}</span>
+                    <span className="text-xs text-muted-foreground">{e.role}</span>
+                  </span>
+                </Button>
+              ))
+            )}
           </div>
         </DialogContent>
       </Dialog>

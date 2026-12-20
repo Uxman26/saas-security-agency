@@ -1,10 +1,10 @@
 'use client';
 import { InlineKpiTableSkeleton } from '@/components/skeletons';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,23 +13,35 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { BulkActionBar, BulkDeleteButton, RowCheckbox, SelectAllCheckbox, useBulkSelection } from '@/components/bulk-select';
-import type { Expense, ExpenseDashboard, ExpenseMeta, ExpenseReport, VatReport, Vendor } from '@/lib/types';
-import { SortableHead, TablePaginationBar } from '@/components/table-controls';
-import { DEFAULT_TABLE_PAGE_SIZE, useTableList, useTableSort } from '@/lib/use-table-list';
+import type { Expense, ExpenseDashboard, ExpenseMeta, Vendor } from '@/lib/types';
+import { SortableHead } from '@/components/table-controls';
+import { DEFAULT_TABLE_PAGE_SIZE, TABLE_PAGE_SIZES, useTableList, useTableSort } from '@/lib/use-table-list';
 import { ModulePage, ModuleTabs } from '@/components/module-layout';
+import { DashboardHeader, Pill, SURFACE } from '@/components/module-dashboard';
+import { ExpenseStats, IconTile, Panel, type ExpenseStat } from '@/components/expenses/expense-parts';
+import { ExpenseReportsTab } from '@/components/expenses/expense-reports-tab';
+import { ExpenseVatTab } from '@/components/expenses/expense-vat-tab';
+import { CAT_LABELS, expenseDay, gbp } from '@/lib/expense-format';
+import { downloadCsv } from '@/lib/csv';
 import {
-  DashboardHeader,
-  FilterBar,
-  FilterField,
-  Pill,
-  QuickLinks,
-  ResultsCard,
-  ShowingCount,
-  StatCards,
-  type StatCardSpec,
-} from '@/components/module-dashboard';
-import { StatusBarChart } from '@/components/charts/status-chart';
-import { Download, Pencil, Plus, Receipt, ReceiptText, Send, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
+  Activity,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Download,
+  FileText,
+  Pencil,
+  Plus,
+  ReceiptText,
+  Search,
+  Send,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  Users,
+  X,
+} from 'lucide-react';
+import Link from 'next/link';
 import { downloadBlob } from '@/lib/download-blob';
 import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
 import { toast } from '@/lib/toast';
@@ -41,17 +53,6 @@ import { storageGet } from '@/lib/safe-storage';
 
 const VAT_RATE = 0.2;
 const MAX_DOC_BYTES = 300 * 1024;
-
-const CAT_LABELS: Record<string, string> = {
-  fuel: 'Fuel',
-  electricity: 'Electricity',
-  rent: 'Rent',
-  internet: 'Internet',
-  office_supplies: 'Office Supplies',
-  maintenance: 'Maintenance',
-  travel: 'Travel',
-  other: 'Other',
-};
 
 const METHOD_LABELS: Record<string, string> = {
   bank_transfer: 'Bank Transfer',
@@ -68,17 +69,6 @@ const STATUS_LABELS: Record<string, string> = {
   overdue: 'Overdue',
   cancelled: 'Cancelled',
 };
-
-const STATUS_STYLES: Record<string, string> = {
-  pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-400',
-  paid: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-  overdue: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-  cancelled: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400',
-};
-
-function fmt(n: number) {
-  return `£${n.toFixed(2)}`;
-}
 
 function calcVat(ex: number, exempt = false) {
   const amount = Math.max(0, ex);
@@ -105,6 +95,13 @@ function currentQuarter() {
 
 type Tab = 'expenses' | 'reports' | 'vat';
 
+const QUICK_LINKS = [
+  { title: 'Vendors', description: 'Vendor contact details, and the payments made to each one.', href: '/vendors', icon: Users },
+  { title: 'Invoices', description: 'The VAT you charged, which nets off against expense VAT.', href: '/invoices', icon: FileText },
+  { title: 'Payments', description: 'Money received against those invoices.', href: '/payments', icon: Coins },
+  { title: 'Reports', description: 'Cost and revenue reporting across any period.', href: '/reports', icon: TrendingUp },
+];
+
 const emptyForm = () => ({
   expense_date: localDateKey(),
   category: 'other',
@@ -126,12 +123,9 @@ export default function ExpensesPage() {
   const [meta, setMeta] = useState<ExpenseMeta | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [dashboard, setDashboard] = useState<ExpenseDashboard | null>(null);
-  const [report, setReport] = useState<ExpenseReport | null>(null);
-  const [vatReport, setVatReport] = useState<VatReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [startDate, setStartDate] = useState(currentQuarter().start);
   const [endDate, setEndDate] = useState(currentQuarter().end);
-  const [groupBy, setGroupBy] = useState('category');
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -171,27 +165,28 @@ export default function ExpensesPage() {
     return calcVat(n, form.vat_exempt);
   }, [form.amount_ex_vat, form.vat_exempt]);
 
+  // Changing the dates quickly overlaps two loads; only the newest one may fill the page.
+  const loadSeq = useRef(0);
   const loadAll = useCallback(async () => {
+    if (!startDate || !endDate) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
     try {
-      const [list, dash, rep, vat, vend] = await Promise.all([
+      const [list, dash, vend] = await Promise.all([
         api.expenses.list({ start_date: startDate, end_date: endDate }),
         api.expenses.dashboard(startDate, endDate),
-        api.expenses.expenseReport(startDate, endDate, groupBy),
-        api.expenses.vatReport(startDate, endDate),
         api.vendors.list().catch(() => [] as Vendor[]),
       ]);
+      if (seq !== loadSeq.current) return;
       setExpenses(list);
       setDashboard(dash);
-      setReport(rep);
-      setVatReport(vat);
       setVendors(vend);
     } catch {
-      toast.error('Failed to load expenses');
+      if (seq === loadSeq.current) toast.error('Failed to load expenses');
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
-  }, [startDate, endDate, groupBy]);
+  }, [startDate, endDate]);
 
   useEffect(() => {
     api.expenses.meta().then(setMeta).catch(() => {});
@@ -200,12 +195,6 @@ export default function ExpensesPage() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
-
-  useEffect(() => {
-    if (tab === 'reports') {
-      api.expenses.expenseReport(startDate, endDate, groupBy).then(setReport).catch(() => {});
-    }
-  }, [groupBy, startDate, endDate, tab]);
 
   const resetForm = () => {
     setForm(emptyForm());
@@ -502,11 +491,11 @@ export default function ExpensesPage() {
       </div>
       <div>
         <Label>VAT (20%)</Label>
-        <Input readOnly value={form.vat_exempt ? '£0.00' : fmt(vatPreview.vat)} className="bg-muted" />
+        <Input readOnly value={gbp(form.vat_exempt ? 0 : vatPreview.vat)} className="bg-muted" />
       </div>
       <div>
         <Label>Total (inc VAT)</Label>
-        <Input readOnly value={fmt(vatPreview.total)} className="bg-muted" />
+        <Input readOnly value={gbp(vatPreview.total)} className="bg-muted" />
       </div>
       <div>
         <Label>Payment method</Label>
@@ -548,46 +537,57 @@ export default function ExpensesPage() {
     </div>
   );
 
-  /** The cards along the top, in the shape every module dashboard uses. */
-  const statCards: StatCardSpec[] = dashboard
+  const netPayable = (dashboard?.net_vat_payable ?? 0) >= 0;
+  const stats: ExpenseStat[] = dashboard
     ? [
         {
-          key: 'total',
           label: 'Total expenses',
-          value: fmt(dashboard.total_expenses_inc_vat),
-          icon: Receipt,
-          tone: 'neutral',
-          caption: `Ex VAT ${fmt(dashboard.total_expenses_ex_vat)}`,
+          value: gbp(dashboard.total_expenses_inc_vat),
+          icon: FileText,
+          tone: 'blue',
+          caption: `Ex VAT ${gbp(dashboard.total_expenses_ex_vat)}`,
         },
+        { label: 'Expense VAT', value: gbp(dashboard.total_expense_vat), icon: Activity, tone: 'amber', accent: 'text-warning' },
         {
-          key: 'expense_vat',
-          label: 'Expense VAT',
-          value: fmt(dashboard.total_expense_vat),
-          icon: TrendingDown,
-          tone: 'warning',
-          caption: 'VAT paid on expenses',
-        },
-        {
-          key: 'invoice_vat',
           label: 'Invoice VAT',
-          value: fmt(dashboard.total_invoice_vat),
+          value: gbp(dashboard.total_invoice_vat),
           icon: TrendingUp,
-          tone: 'info',
-          caption:
-            (dashboard.issued_invoice_count ?? 0) === 0
-              ? 'No issued invoices in this period'
-              : `on ${dashboard.issued_invoice_count} issued invoice${dashboard.issued_invoice_count === 1 ? '' : 's'}`,
+          tone: 'indigo',
+          caption: `${dashboard.issued_invoice_count ?? 0} invoice${dashboard.issued_invoice_count === 1 ? '' : 's'}`,
         },
         {
-          key: 'net_vat',
-          label: dashboard.net_vat_payable >= 0 ? 'Net VAT payable' : 'Net VAT reclaimable',
-          value: fmt(Math.abs(dashboard.net_vat_payable)),
-          icon: dashboard.net_vat_payable >= 0 ? TrendingUp : TrendingDown,
-          tone: dashboard.net_vat_payable >= 0 ? 'danger' : 'positive',
-          caption: 'invoice VAT less expense VAT',
+          label: netPayable ? 'Net VAT payable' : 'Net VAT reclaimable',
+          value: gbp(Math.abs(dashboard.net_vat_payable)),
+          icon: netPayable ? TrendingUp : TrendingDown,
+          tone: netPayable ? 'red' : 'green',
+          accent: netPayable ? 'text-primary' : 'text-success',
         },
       ]
     : [];
+
+  const clearFilters = () => {
+    setSearch('');
+    setCategoryFilter('all');
+    setStatusFilter('all');
+  };
+
+  const exportExpenses = () =>
+    downloadCsv(
+      `expenses-${startDate}-to-${endDate}.csv`,
+      ['Date', 'Category', 'Vendor', 'Reference', 'Description', 'Ex VAT', 'VAT', 'Total', 'Payment method', 'Status'],
+      filteredRows.map((e) => [
+        e.expense_date,
+        CAT_LABELS[e.category] || e.category,
+        e.vendor_name,
+        e.reference_number,
+        e.description,
+        e.amount_ex_vat.toFixed(2),
+        e.vat_amount.toFixed(2),
+        e.total_amount.toFixed(2),
+        e.payment_method ? METHOD_LABELS[e.payment_method] || e.payment_method : '',
+        STATUS_LABELS[e.payment_status] || e.payment_status,
+      ])
+    );
 
   const canBulk = canDelete;
   const bulkAllIds = useMemo(() => filteredRows.map((e) => e.id), [filteredRows]);
@@ -629,39 +629,41 @@ export default function ExpensesPage() {
             }
           />
 
-          <Card>
-            <CardContent className="pt-6">
-              <div className="flex flex-wrap items-end gap-3">
-                <div>
-                  <Label className="text-xs">From</Label>
-                  <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-40" />
-                </div>
-                <div>
-                  <Label className="text-xs">To</Label>
-                  <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-40" />
-                </div>
-                <div className="flex flex-wrap gap-1">
-                  {[1, 2, 3, 4].map((q) => {
-                    const yr = new Date().getFullYear();
-                    const { start, end } = quarterRange(yr, q);
-                    return (
-                      <Button
-                        key={q}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => { setStartDate(start); setEndDate(end); }}
-                      >
-                        Q{q} {yr}
-                      </Button>
-                    );
-                  })}
-                </div>
+          <Card className={cn(SURFACE, 'flex flex-row flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3')}>
+            <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:items-center sm:gap-4">
+              <div className="min-w-0 sm:flex sm:items-center sm:gap-2.5">
+                <Label htmlFor="exp-from" className="text-sm max-sm:mb-1">From</Label>
+                <Input id="exp-from" type="date" value={startDate} max={endDate || undefined} onChange={(e) => setStartDate(e.target.value)} className="w-full sm:w-40" />
               </div>
-            </CardContent>
+              <div className="min-w-0 sm:flex sm:items-center sm:gap-2.5">
+                <Label htmlFor="exp-to" className="text-sm max-sm:mb-1">To</Label>
+                <Input id="exp-to" type="date" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} className="w-full sm:w-40" />
+              </div>
+            </div>
+            <span aria-hidden className="h-7 w-px bg-border max-lg:hidden" />
+            <div role="group" aria-label="Quarter" className="grid w-full grid-cols-4 gap-2 sm:flex sm:w-auto">
+              {[1, 2, 3, 4].map((q) => {
+                const yr = new Date().getFullYear();
+                const { start, end } = quarterRange(yr, q);
+                const active = start === startDate && end === endDate;
+                return (
+                  <Button
+                    key={q}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-pressed={active}
+                    className={cn('max-sm:px-1', active && 'border-primary bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary dark:border-primary dark:bg-primary/15')}
+                    onClick={() => { setStartDate(start); setEndDate(end); }}
+                  >
+                    Q{q} {yr}
+                  </Button>
+                );
+              })}
+            </div>
           </Card>
 
-          <StatCards cards={statCards} />
+          {tab === 'expenses' && stats.length ? <ExpenseStats stats={stats} /> : null}
 
           <ModuleTabs
             tabs={[
@@ -675,61 +677,75 @@ export default function ExpensesPage() {
 
           {tab === 'expenses' && (
             <>
-              {dashboard && dashboard.category_summary.length > 0 && (
-                <Card>
-                  <CardHeader><CardTitle className="text-base">Category summary</CardTitle></CardHeader>
-                  <CardContent>
-                    <div className="flex flex-wrap gap-2">
-                      {dashboard.category_summary.map((c) => (
-                        <div key={c.category} className="rounded-lg border px-3 py-2 text-sm">
-                          <span className="font-medium">{CAT_LABELS[c.category] || c.category}</span>
-                          <span className="text-muted-foreground ml-2">{fmt(c.total_inc_vat)} ({c.count})</span>
-                        </div>
-                      ))}
+              <Card className={cn(SURFACE, 'min-w-0 overflow-hidden')}>
+                <div className="flex flex-wrap items-end gap-3 border-b border-hairline p-4">
+                  <div className="flex min-w-0 flex-wrap items-center gap-2 self-center max-xl:w-full">
+                    <h2 className="mr-1 text-[15px] font-semibold tracking-tight">Category summary</h2>
+                    {dashboard?.category_summary.map((c) => {
+                      const on = categoryFilter === c.category;
+                      return (
+                        <button
+                          key={c.category}
+                          type="button"
+                          aria-pressed={on}
+                          title={on ? 'Show every category' : `Show only ${CAT_LABELS[c.category] || c.category}`}
+                          onClick={() => setCategoryFilter(on ? 'all' : c.category)}
+                          className={cn(
+                            'rounded-lg border px-2.5 py-1 text-sm transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                            on && 'border-primary bg-primary/10'
+                          )}
+                        >
+                          <span className="font-medium">{CAT_LABELS[c.category] || c.category}</span>{' '}
+                          <span className="tabular-nums text-muted-foreground">
+                            {gbp(c.total_inc_vat)} ({c.count})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="grid w-full min-w-0 grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap xl:ml-auto xl:w-auto xl:flex-1 xl:flex-nowrap xl:justify-end">
+                    <div className="relative min-w-0 max-sm:col-span-2 sm:basis-full xl:flex-1 xl:basis-0 xl:max-w-sm xl:min-w-56">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input className="pl-9" aria-label="Search expenses" placeholder="Vendor, reference or description…" value={search} onChange={(e) => setSearch(e.target.value)} />
                     </div>
-                  </CardContent>
-                </Card>
-              )}
-
-              <FilterBar
-                onClear={() => {
-                  setSearch('');
-                  setCategoryFilter('all');
-                  setStatusFilter('all');
-                }}
-              >
-                <FilterField label="Search" className="min-w-[220px] flex-1">
-                  <Input placeholder="Vendor, reference or description…" value={search} onChange={(e) => setSearch(e.target.value)} />
-                </FilterField>
-                <FilterField label="Category">
-                  <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                    <SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All categories</SelectItem>
-                      {categories.map((c) => <SelectItem key={c} value={c}>{CAT_LABELS[c] || c}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </FilterField>
-                <FilterField label="Status">
-                  <Select value={statusFilter} onValueChange={setStatusFilter}>
-                    <SelectTrigger><SelectValue placeholder="Status" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All statuses</SelectItem>
-                      {(meta?.payment_statuses || Object.keys(STATUS_LABELS)).map((s) => (
-                        <SelectItem key={s} value={s}>{STATUS_LABELS[s] || s}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </FilterField>
-              </FilterBar>
-
-              <ResultsCard title="Expense records" count={total}>
-                <div className="p-4">
+                    <div className="min-w-0 space-y-1 sm:w-40">
+                      <Label className="text-xs text-muted-foreground">Category</Label>
+                      <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                        <SelectTrigger className="w-full" aria-label="Category"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All categories</SelectItem>
+                          {categories.map((c) => <SelectItem key={c} value={c}>{CAT_LABELS[c] || c}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="min-w-0 space-y-1 sm:w-36">
+                      <Label className="text-xs text-muted-foreground">Status</Label>
+                      <Select value={statusFilter} onValueChange={setStatusFilter}>
+                        <SelectTrigger className="w-full" aria-label="Status"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All statuses</SelectItem>
+                          {(meta?.payment_statuses || Object.keys(STATUS_LABELS)).map((s) => (
+                            <SelectItem key={s} value={s}>{STATUS_LABELS[s] || s}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button variant="outline" onClick={clearFilters}>
+                      <X className="mr-1.5 size-4" />
+                      Clear
+                    </Button>
+                    <Button variant="outline" onClick={exportExpenses} disabled={total === 0}>
+                      <Download className="mr-1.5 size-4" />
+                      Export
+                    </Button>
+                  </div>
+                </div>
+                <div className="px-4 pb-4 pt-1">
                   {loading ? (
                     <InlineKpiTableSkeleton />
                   ) : pageRows.length === 0 ? (
                     <div className="text-center py-8 text-muted-foreground">
-                      {search ? 'No expenses match your search.' : 'No expenses in this period.'}
+                      {expenses.length ? 'No expenses match your search and filters.' : 'No expenses in this period.'}
                     </div>
                   ) : (
                     <>
@@ -756,11 +772,11 @@ export default function ExpensesPage() {
                             <SortableHead label="Category" colKey="category" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                             <SortableHead label="Vendor" colKey="vendor" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                             <TableHead>Reference</TableHead>
-                            <SortableHead label="Ex VAT" colKey="ex_vat" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-                            <SortableHead label="VAT" colKey="vat" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-                            <SortableHead label="Total" colKey="total" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                            <SortableHead label="Ex VAT" colKey="ex_vat" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="text-right" />
+                            <SortableHead label="VAT" colKey="vat" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="text-right" />
+                            <SortableHead label="Total" colKey="total" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} className="text-right" />
                             <SortableHead label="Status" colKey="status" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-                            <TableHead className="w-44">Actions</TableHead>
+                            <TableHead className="w-44 text-right">Actions</TableHead>
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -771,13 +787,13 @@ export default function ExpensesPage() {
                                   <RowCheckbox selection={selection} id={e.id} label={`Select expense ${e.id}`} />
                                 </TableCell>
                               ) : null}
-                              <TableCell>{e.expense_date}</TableCell>
+                              <TableCell>{expenseDay(e.expense_date)}</TableCell>
                               <TableCell>{CAT_LABELS[e.category] || e.category}</TableCell>
                               <TableCell className="max-w-[12rem] truncate" title={e.vendor_name || undefined}>{e.vendor_name || '—'}</TableCell>
                               <TableCell className="max-w-[120px] truncate">{e.reference_number || '—'}</TableCell>
-                              <TableCell>{fmt(e.amount_ex_vat)}</TableCell>
-                              <TableCell>{fmt(e.vat_amount)}</TableCell>
-                              <TableCell className="font-medium">{fmt(e.total_amount)}</TableCell>
+                              <TableCell className="text-right tabular-nums">{gbp(e.amount_ex_vat)}</TableCell>
+                              <TableCell className="text-right tabular-nums">{gbp(e.vat_amount)}</TableCell>
+                              <TableCell className="text-right font-semibold tabular-nums">{gbp(e.total_amount)}</TableCell>
                               <TableCell>
                                 <Pill
                                   dot
@@ -795,7 +811,7 @@ export default function ExpensesPage() {
                                 </Pill>
                               </TableCell>
                               <TableCell>
-                                <div className="flex gap-1">
+                                <div className="flex justify-end gap-1">
                                   {e.payment_status === 'paid' && e.vendor_name ? (
                                     <Button type="button" variant="ghost" size="icon" onClick={() => void downloadRemittance(e)} title="Download remittance advice">
                                       <ReceiptText className="size-4" />
@@ -840,222 +856,99 @@ export default function ExpensesPage() {
                           ))}
                         </TableBody>
                       </Table>
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-                        <ShowingCount rangeStart={rangeStart} rangeEnd={rangeEnd} total={total} noun="expenses" />
-                        <TablePaginationBar
-                          safePage={safePage}
-                          pageCount={pageCount}
-                          total={total}
-                          pageSize={pageSize}
-                          rangeStart={rangeStart}
-                          rangeEnd={rangeEnd}
-                          onPageChange={setPage}
-                          onPageSizeChange={setPageSize}
-                        />
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-3 text-sm">
+                        <p className="text-muted-foreground tabular-nums">
+                          {pageCount > 1
+                            ? `Showing ${rangeStart}–${rangeEnd} of ${total} expenses`
+                            : `Showing ${total} expense${total === 1 ? '' : 's'}`}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <span className="text-muted-foreground">Rows</span>
+                          <Select value={String(pageSize)} onValueChange={(v) => { setPageSize(Number(v)); setPage(1); }}>
+                            <SelectTrigger className="w-[76px]" aria-label="Rows per page"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              {TABLE_PAGE_SIZES.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                          <Button variant="outline" size="icon" className="ml-2" aria-label="Previous page" disabled={safePage <= 1} onClick={() => setPage(safePage - 1)}>
+                            <ChevronLeft className="size-4" />
+                          </Button>
+                          <span className="min-w-10 text-center tabular-nums">{safePage} / {pageCount}</span>
+                          <Button variant="outline" size="icon" aria-label="Next page" disabled={safePage >= pageCount} onClick={() => setPage(safePage + 1)}>
+                            <ChevronRight className="size-4" />
+                          </Button>
+                        </div>
                       </div>
                     </>
                   )}
                 </div>
-              </ResultsCard>
+              </Card>
 
               <SendDocumentDialog request={sendRequest} onClose={() => setSendRequest(null)} />
 
-              <QuickLinks
-                links={[
-                  {
-                    key: 'vendors',
-                    title: 'Vendors',
-                    description: 'Vendor contact details, and the payments made to each one.',
-                    icon: Receipt,
-                    tone: 'neutral',
-                    action: { label: 'View vendors', href: '/vendors' },
-                  },
-                  {
-                    key: 'invoices',
-                    title: 'Invoices',
-                    description: 'The VAT you charged, which nets off against expense VAT.',
-                    icon: Receipt,
-                    tone: 'neutral',
-                    action: { label: 'View invoices', href: '/invoices' },
-                  },
-                  {
-                    key: 'payments',
-                    title: 'Payments',
-                    description: 'Money received against those invoices.',
-                    icon: TrendingUp,
-                    tone: 'positive',
-                    action: { label: 'View payments', href: '/payments' },
-                  },
-                  {
-                    key: 'reports',
-                    title: 'Reports',
-                    description: 'Cost and revenue reporting across any period.',
-                    icon: TrendingDown,
-                    tone: 'info',
-                    action: { label: 'View reports', href: '/reports' },
-                  },
-                ]}
-              />
-
-              {dashboard && dashboard.recent_expenses.length > 0 && (
-                <Card>
-                  <CardHeader><CardTitle className="text-base">Recent expenses</CardTitle></CardHeader>
-                  <CardContent>
-                    <div className="space-y-2">
-                      {dashboard.recent_expenses.map((e) => (
-                        <div key={e.id} className="flex items-center justify-between text-sm border-b pb-2 last:border-0">
-                          <div>
-                            <span className="font-medium">{CAT_LABELS[e.category] || e.category}</span>
-                            {e.vendor_name && <span className="text-muted-foreground ml-2 max-w-[14rem] truncate inline-block align-bottom" title={e.vendor_name}>{e.vendor_name}</span>}
-                            <span className="text-muted-foreground ml-2">{e.expense_date}</span>
-                          </div>
-                          <span className="font-medium">{fmt(e.total_amount)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-            </>
-          )}
-
-          {tab === 'reports' && report && (
-            <Card>
-              <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <CardTitle>Expense report</CardTitle>
-                <Select value={groupBy} onValueChange={setGroupBy}>
-                  <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="category">By category</SelectItem>
-                    <SelectItem value="vendor">By vendor</SelectItem>
-                    <SelectItem value="month">By month</SelectItem>
-                  </SelectContent>
-                </Select>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total ex VAT</p><p className="text-lg font-bold">{fmt(report.totals.total_ex_vat)}</p></div>
-                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total VAT</p><p className="text-lg font-bold">{fmt(report.totals.total_vat)}</p></div>
-                  <div className="rounded-lg border p-3"><p className="text-xs text-muted-foreground">Total inc VAT</p><p className="text-lg font-bold">{fmt(report.totals.total_inc_vat)}</p></div>
-                </div>
-                <StatusBarChart
-                  data={report.breakdown.map((row) => ({
-                    name: groupBy === 'category' ? (CAT_LABELS[row.key] || row.key) : row.key,
-                    value: row.total_inc_vat,
-                  }))}
-                  title="Expense breakdown"
-                />
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{groupBy === 'vendor' ? 'Vendor' : groupBy === 'month' ? 'Month' : 'Category'}</TableHead>
-                      <TableHead>Count</TableHead>
-                      <TableHead>Ex VAT</TableHead>
-                      <TableHead>VAT</TableHead>
-                      <TableHead>Inc VAT</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {report.breakdown.map((row) => (
-                      <TableRow key={row.key}>
-                        <TableCell>{groupBy === 'category' ? (CAT_LABELS[row.key] || row.key) : row.key}</TableCell>
-                        <TableCell>{row.count}</TableCell>
-                        <TableCell>{fmt(row.total_ex_vat)}</TableCell>
-                        <TableCell>{fmt(row.total_vat)}</TableCell>
-                        <TableCell className="font-medium">{fmt(row.total_inc_vat)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </CardContent>
-            </Card>
-          )}
-
-          {tab === 'vat' && vatReport && (
-            <div className="space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Card>
-                  <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Expense VAT total</CardTitle></CardHeader>
-                  <CardContent><p className="text-2xl font-bold text-amber-600">{fmt(vatReport.expense_vat_total)}</p></CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Invoice VAT total</CardTitle></CardHeader>
-                  <CardContent>
-                    <p className="text-2xl font-bold text-blue-600">{fmt(vatReport.invoice_vat_total)}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {(vatReport.issued_invoice_count ?? 0) === 0
-                        ? 'No issued invoices in this period'
-                        : `From ${vatReport.issued_invoice_count} issued invoice${vatReport.issued_invoice_count === 1 ? '' : 's'}`}
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Net VAT summary</CardTitle></CardHeader>
-                  <CardContent>
-                    <p className={cn('text-2xl font-bold', vatReport.net_vat_summary >= 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400')}>
-                      {fmt(vatReport.net_vat_summary)}
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Expenses inc VAT</CardTitle></CardHeader>
-                  <CardContent><p className="text-2xl font-bold">{fmt(vatReport.expense_totals.total_inc_vat)}</p></CardContent>
-                </Card>
-              </div>
-
-              <Card>
-                <CardHeader><CardTitle>Total VAT report</CardTitle></CardHeader>
-                <CardContent>
-                  <Table>
-                    <TableBody>
-                      <TableRow>
-                        <TableCell>VAT collected on invoices</TableCell>
-                        <TableCell className="text-right font-medium">{fmt(vatReport.total_vat_report.collected_on_invoices)}</TableCell>
-                      </TableRow>
-                      <TableRow>
-                        <TableCell>VAT paid on expenses</TableCell>
-                        <TableCell className="text-right font-medium">{fmt(vatReport.total_vat_report.paid_on_expenses)}</TableCell>
-                      </TableRow>
-                      <TableRow>
-                        <TableCell className="font-semibold">Net payable / refundable</TableCell>
-                        <TableCell className={cn('text-right font-bold', vatReport.net_vat_summary >= 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400')}>
-                          {fmt(vatReport.total_vat_report.net_payable_or_refundable)}
-                        </TableCell>
-                      </TableRow>
-                    </TableBody>
-                  </Table>
-                </CardContent>
-              </Card>
-
-              {dashboard && (
-                <Card>
-                  <CardHeader><CardTitle>Quarterly VAT summary ({new Date().getFullYear()})</CardTitle></CardHeader>
-                  <CardContent>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,4fr)]">
+                <Panel title="Recent expenses">
+                  {dashboard?.recent_expenses.length ? (
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>Quarter</TableHead>
-                          <TableHead>Expense VAT</TableHead>
-                          <TableHead>Invoice VAT</TableHead>
-                          <TableHead>Net VAT</TableHead>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Vendor</TableHead>
+                          <TableHead>Category</TableHead>
+                          <TableHead className="text-right">Total</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {dashboard.quarterly_vat.map((q) => (
-                          <TableRow key={q.quarter}>
-                            <TableCell>{q.quarter}</TableCell>
-                            <TableCell>{fmt(q.expense_vat)}</TableCell>
-                            <TableCell>{fmt(q.invoice_vat)}</TableCell>
-                            <TableCell className={cn('font-medium', q.net_vat >= 0 ? 'text-red-600 dark:text-red-400' : 'text-green-600 dark:text-green-400')}>{fmt(q.net_vat)}</TableCell>
+                        {dashboard.recent_expenses.slice(0, 6).map((e) => (
+                          <TableRow key={e.id}>
+                            <TableCell>{expenseDay(e.expense_date)}</TableCell>
+                            <TableCell className="max-w-[12rem] truncate" title={e.vendor_name || undefined}>{e.vendor_name || '—'}</TableCell>
+                            <TableCell>{CAT_LABELS[e.category] || e.category}</TableCell>
+                            <TableCell className="text-right font-semibold tabular-nums">{gbp(e.total_amount)}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
+                  ) : (
+                    <p className="py-6 text-center text-sm text-muted-foreground">{loading ? 'Loading…' : 'No expenses recorded yet.'}</p>
+                  )}
+                </Panel>
+                <Panel title="Quick links">
+                  <ul className="divide-y divide-hairline">
+                    {QUICK_LINKS.map((l) => (
+                      <li key={l.href}>
+                        <Link href={l.href} className="group flex items-center gap-3.5 rounded-md py-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <IconTile icon={l.icon} tone="orange" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-semibold group-hover:text-primary">{l.title}</span>
+                            <span className="block text-xs text-muted-foreground">{l.description}</span>
+                          </span>
+                          <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              </div>
+            </>
           )}
+
+          {tab === 'reports' && dashboard ? (
+            <ExpenseReportsTab expenses={expenses} startDate={startDate} endDate={endDate} />
+          ) : null}
+
+          {tab === 'vat' && dashboard ? (
+            <ExpenseVatTab
+              expenses={expenses}
+              dashboard={dashboard}
+              startDate={startDate}
+              endDate={endDate}
+              onReview={() => {
+                clearFilters();
+                setTab('expenses');
+              }}
+            />
+          ) : null}
         </ModulePage>
         )}
       </AppShell>

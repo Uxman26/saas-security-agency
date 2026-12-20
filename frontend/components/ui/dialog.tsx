@@ -76,7 +76,7 @@ function DialogContent({
           // max-h + overflow-y-auto keep a tall form reachable on short/phone screens:
           // without them the footer buttons render past the bottom edge with no way to
           // scroll to them. Callers passing their own max-h/overflow still win via cn().
-          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-[100] grid grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[calc(100%-1.5rem)] max-w-full translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain rounded-lg border p-4 shadow-lg duration-200 outline-none [-webkit-overflow-scrolling:touch] sm:max-w-lg sm:p-6",
+          "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-[100] grid grid-cols-[minmax(0,1fr)] max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-[calc(100%-1.5rem)] max-w-full translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto overscroll-contain rounded-lg border p-(--dialog-pad) [--dialog-pad:1rem] sm:[--dialog-pad:1.5rem] shadow-lg duration-200 outline-none [-webkit-overflow-scrolling:touch] sm:max-w-lg",
           className
         )}
         {...props}

@@ -27,6 +27,7 @@ import {
 import { format } from 'date-fns';
 import { Building2, CalendarDays, Clock, Download, MapPin, MessageCircle, Moon, Sun, Sunrise, Sunset, User } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { stackTable } from '@/lib/stacked-table';
 
 type Props = {
   open: boolean;
@@ -296,7 +297,7 @@ export function ShiftPreviewDialog({ open, onOpenChange, employee, state, rotaNa
             </p>
           ) : (
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[720px] border-collapse text-sm">
+              <table ref={stackTable} className="w-full min-w-[720px] border-collapse text-sm">
                 <thead>
                   <tr className="bg-header-dark text-header-dark-foreground">
                     {['Date', 'Shift time', 'Shift type', 'Site', 'Site address', 'Hours'].map((h) => (

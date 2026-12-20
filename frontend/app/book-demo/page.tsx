@@ -73,10 +73,10 @@ export default function BookDemoPage() {
           className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[100svh]"
           style={{ background: 'linear-gradient(to bottom, color-mix(in oklab, var(--background) 20%, transparent), color-mix(in oklab, var(--background) 65%, transparent) 55%, var(--background))' }}
         />
-        <div className="mx-auto grid max-w-7xl gap-12 px-6 pb-24 pt-32 md:px-10 md:pt-40 lg:grid-cols-[1fr_minmax(0,32rem)] lg:gap-20">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-12 px-6 pb-24 pt-32 md:px-10 md:pt-40 lg:grid-cols-[1fr_minmax(0,32rem)] lg:gap-20">
           <div className="lg:sticky lg:top-32 lg:self-start">
             <FxKicker>{t('badge')}</FxKicker>
-            <h1 className="text-[clamp(2.1rem,4.6vw,4rem)]">{t('title')}</h1>
+            <h1 className="text-[clamp(1.6rem,8vw,2.1rem)] sm:text-[clamp(2.1rem,4.6vw,4rem)]">{t('title')}</h1>
             <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted-foreground">{t('intro')}</p>
             <h2 className="mt-14 font-mono !text-xs !normal-case tracking-[0.26em] text-primary rtl:!font-sans">{fx('stepsTitle')}</h2>
             <ol className="mt-6 space-y-5">

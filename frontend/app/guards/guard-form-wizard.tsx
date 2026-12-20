@@ -1479,7 +1479,7 @@ export function GuardFormWizard({
       </div>
 
       {/* Footer stays in view while the dialog body scrolls */}
-      <div className="sticky bottom-0 z-10 -mx-6 -mb-6 mt-5 flex items-center justify-between gap-3 border-t bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+      <div className="sticky -bottom-6 z-10 -mx-6 -mb-6 mt-5 flex items-center justify-between gap-3 border-t bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <Button type="button" variant="outline" disabled={step === 0} onClick={() => setStep((s) => s - 1)}>
           <ChevronLeft className="size-4" />
           Back

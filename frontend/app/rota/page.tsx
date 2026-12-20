@@ -794,7 +794,7 @@ function RotaHubPage() {
             {tabUnmarked.rotas > 0 ? (
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200">
                 <Clock className="size-4 shrink-0" />
-                <p className="flex-1">
+                <p className="flex-1 max-sm:basis-[75%]">
                   <span className="font-semibold">
                     {tabUnmarked.rotas} rota{tabUnmarked.rotas === 1 ? '' : 's'} still need{tabUnmarked.rotas === 1 ? 's' : ''} attendance marking
                   </span>{' '}

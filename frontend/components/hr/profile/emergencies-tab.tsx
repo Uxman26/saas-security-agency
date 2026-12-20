@@ -142,7 +142,7 @@ export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit:
           Add at least one emergency contact in case something unexpected happens.
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {contacts.map((c) => (
             <Card key={c.id}>
               <CardContent className="space-y-2 p-4">
@@ -224,7 +224,7 @@ export function EmergenciesTab({ guardId, canEdit }: { guardId: number; canEdit:
           <DialogHeader>
             <DialogTitle>{editing === 'new' ? 'Add emergency contact' : 'Edit emergency contact'}</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {FIELDS.map((f) => (
               <div key={String(f.key)} className="space-y-1">
                 <Label>

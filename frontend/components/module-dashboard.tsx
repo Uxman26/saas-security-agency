@@ -14,8 +14,8 @@
  */
 
 import { DropdownMenu, Tooltip } from 'radix-ui';
-import { useCallback } from 'react';
-import { ArrowUpRight, Info, LayoutGrid, List as ListIcon, MoreHorizontal, Search, X } from 'lucide-react';
+import { Children, useCallback, useState } from 'react';
+import { ArrowUpRight, Info, LayoutGrid, List as ListIcon, MoreHorizontal, Search, SlidersHorizontal, X } from 'lucide-react';
 import { CountUp } from '@/components/dashboard/kit/count-up';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -41,8 +41,8 @@ export function DashboardHeader({
 }) {
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div className={cn('min-w-0', Icon && 'grid grid-cols-[auto_1fr] items-center gap-x-3.5')}>
-        {Icon ? <Icon className="row-span-2 size-10 text-primary" /> : null}
+      <div className={cn('min-w-0', Icon && 'sm:grid sm:grid-cols-[auto_1fr] sm:items-center sm:gap-x-3.5')}>
+        {Icon ? <Icon className="row-span-2 size-10 text-primary max-sm:hidden" /> : null}
         <h1 className="flex items-center gap-2 text-[1.625rem] font-semibold leading-tight tracking-[-0.02em] text-foreground sm:text-[1.875rem]">
           {title}
           {hint ? (
@@ -181,7 +181,9 @@ export function StatCards({ cards, className }: { cards: StatCardSpec[]; classNa
   return (
     <div
       className={cn(
-        'grid gap-4 sm:grid-cols-2 lg:grid-cols-3',
+        'grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3',
+        // An odd last tile fills its row rather than leaving a hole beside it.
+        'max-sm:[&>*:last-child:nth-child(odd)]:col-span-2',
         cards.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4',
         className
       )}
@@ -195,7 +197,8 @@ export function StatCards({ cards, className }: { cards: StatCardSpec[]; classNa
           <div
             key={c.key}
             className={cn(
-              'dash-card group/stat relative flex min-w-0 flex-col overflow-hidden p-5 transition-[transform,box-shadow] duration-300 ease-out',
+              'dash-card group/stat relative flex min-w-0 flex-col overflow-hidden p-3.5 transition-[transform,box-shadow] duration-300 ease-out sm:p-5',
+              c.body && 'max-sm:col-span-2',
               c.action && 'hover:-translate-y-0.5 hover:shadow-card-hover'
             )}
           >
@@ -206,19 +209,19 @@ export function StatCards({ cards, className }: { cards: StatCardSpec[]; classNa
               <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg ring-1', tone.tile)}>
                 <Icon className="size-4" />
               </span>
-              {c.body ? null : <p className="min-w-0 truncate text-[13px] font-medium text-muted-foreground" title={c.label}>{c.label}</p>}
+              {c.body ? null : <p className="min-w-0 text-[13px] leading-tight font-medium text-muted-foreground max-sm:line-clamp-2 sm:truncate" title={c.label}>{c.label}</p>}
             </div>
             {c.body ? (
               <div className="mt-3 min-w-0">{c.body}</div>
             ) : (
-              <div className="mt-3.5 flex min-w-0 flex-1 flex-col">
-                <p className={cn('break-words text-[1.625rem] font-semibold leading-none tracking-tight tabular-nums text-foreground', tone.value)}>
+              <div className="mt-2.5 flex min-w-0 flex-1 flex-col sm:mt-3.5">
+                <p className={cn('break-words text-[1.3125rem] sm:text-[1.625rem] font-semibold leading-none tracking-tight tabular-nums text-foreground', tone.value)}>
                   <AnimatedValue value={c.value} />
                 </p>
                 {c.progress ? <ProgressBar className="mt-2.5" value={c.progress.value} tone={c.progress.tone ?? c.tone} /> : null}
                 {c.caption || c.action ? (
                   <div className="mt-auto flex items-center justify-between gap-2 pt-2">
-                    <p className="min-w-0 truncate text-xs text-muted-foreground">{c.caption}</p>
+                    <p className="min-w-0 text-xs text-muted-foreground max-sm:line-clamp-2 sm:truncate">{c.caption}</p>
                     {c.action ? (
                       <button
                         type="button"
@@ -260,11 +263,25 @@ export function FilterBar({
   searching?: boolean;
   showClear?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  // Phones show the first field and tuck the rest away, so the results are not a screen further down.
+  const collapsible = Children.toArray(children).length > 2;
   return (
     <Card className={SURFACE}>
-      <CardContent className="flex flex-wrap items-end gap-3 p-4 sm:p-5">
+      <CardContent
+        className={cn(
+          'flex flex-wrap items-end gap-3 p-4 max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:w-full! max-sm:[&>*]:min-w-0! max-sm:[&>*:first-child]:col-span-2 max-sm:[&>*:nth-child(even):nth-last-child(2)]:col-span-2 sm:p-5',
+          collapsible && !open && 'max-sm:[&>*:not(:first-child):not([data-filter-actions])]:hidden'
+        )}
+      >
         {children}
-        <div className="ml-auto flex items-end gap-2">
+        <div data-filter-actions className="ml-auto flex items-end gap-2 max-sm:col-span-2 max-sm:flex-wrap max-sm:[&>*]:flex-1">
+          {collapsible ? (
+            <Button type="button" variant="outline" className="sm:hidden" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+              <SlidersHorizontal className="mr-1.5 size-4" />
+              {open ? 'Fewer filters' : 'More filters'}
+            </Button>
+          ) : null}
           {onSearch ? (
             <Button onClick={onSearch} disabled={searching}>
               <Search className="mr-1.5 size-4" />
@@ -394,7 +411,7 @@ export function ResultsCard({
   const hasRight = toolbar || (pageSize != null && onPageSizeChange) || (view && onViewChange);
   return (
     <Card className={cn(SURFACE, 'min-w-0 overflow-hidden')}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-4 py-3.5 sm:px-5">
         <h2 className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
           {title}
           {count != null ? (

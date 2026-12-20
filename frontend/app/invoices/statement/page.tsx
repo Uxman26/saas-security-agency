@@ -17,6 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { formatMoney } from '@/lib/rota-shifts-utils';
 import { formatDateUK, localDateKey } from '@/lib/date-format';
 import { storageGet } from '@/lib/safe-storage';
+import { stackTable } from '@/lib/stacked-table';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 /** ControlOps brand orange — matches globals.css --primary (not invoice red). */
@@ -343,7 +344,7 @@ export default function InvoiceStatementPage() {
                   <div>
                     <h3 className="font-semibold mb-3 text-foreground print:text-slate-900">Account activity</h3>
                     <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
+                      <table ref={stackTable} className="w-full text-sm">
                         <thead>
                           <tr className="text-left text-white" style={{ backgroundColor: BRAND_ORANGE }}>
                             <th className="px-3 py-2 font-semibold">Date</th>

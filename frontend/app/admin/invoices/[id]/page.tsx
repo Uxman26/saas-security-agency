@@ -15,6 +15,7 @@ import { ArrowLeft, Mail } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { formatDateUK } from '@/lib/date-format';
+import { stackTable } from '@/lib/stacked-table';
 
 const fmt = (n: number) => `£${n.toFixed(2)}`;
 
@@ -90,11 +91,11 @@ export default function AdminSubscriptionInvoicePage() {
     <ProtectedRoute>
       <AppShell>
         <div className="container mx-auto px-4 py-8 max-w-3xl">
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
             <Link href="/admin/invoices">
               <Button variant="outline" size="sm"><ArrowLeft className="size-4 mr-1" />Back</Button>
             </Link>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" onClick={sendEmail}><Mail className="size-4 mr-1" />Send email</Button>
               {inv.status !== 'paid' && <Button size="sm" onClick={markPaid}>Mark paid</Button>}
               {inv.status !== 'disputed' && (
@@ -135,7 +136,7 @@ export default function AdminSubscriptionInvoicePage() {
               </div>
 
               <div className="rounded-lg border overflow-hidden">
-                <table className="w-full text-sm">
+                <table ref={stackTable} className="w-full text-sm">
                   <thead className="bg-muted/50">
                     <tr>
                       <th className="text-left p-3">Description</th>

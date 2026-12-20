@@ -467,7 +467,7 @@ export default function RecurringInvoicesPage() {
 
           <StatCards cards={statCards} />
 
-          <div className="flex flex-wrap gap-2 border-b pb-3">
+          <div className="dash-scroll-x flex gap-2 overflow-x-auto border-b pb-3 [&>*]:shrink-0">
             {(
               [
                 ['all', `All schedules (${counts.all})`],

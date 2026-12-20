@@ -84,7 +84,7 @@ export function KpiCard({
           <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg ring-1', TONE_CHIP[tone])}>
             <Icon className="size-4" aria-hidden />
           </span>
-          <span className="truncate text-[13px] font-medium text-muted-foreground">{label}</span>
+          <span className="text-[13px] font-medium text-muted-foreground max-sm:line-clamp-2 max-sm:leading-tight sm:truncate">{label}</span>
         </div>
         <ArrowUpRight
           className="size-4 shrink-0 text-muted-foreground/0 transition-all duration-300 group-hover/kpi:text-primary rtl:-scale-x-100 group-hover/kpi:translate-x-0.5 group-hover/kpi:-translate-y-0.5"

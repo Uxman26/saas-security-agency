@@ -468,7 +468,7 @@ export default function RotaPage() {
               ) : guardRows.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground">No shifts in this period. Add a shift or widen filters.</div>
               ) : (
-                <Table>
+                <Table stackOnPhone={false}>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="sticky left-0 bg-card z-10 min-w-[140px]">Guard</TableHead>

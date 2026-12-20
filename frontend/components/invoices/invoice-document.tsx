@@ -13,6 +13,7 @@ import {
   formatInvoiceMoney,
   invoiceCurrencyCode,
 } from "@/lib/invoice-currency";
+import { stackTable } from "@/lib/stacked-table";
 import { PoweredByControlOps } from "@/components/invoices/powered-by";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
@@ -246,7 +247,7 @@ export function InvoiceDocument({
       className="mx-auto max-w-4xl overflow-hidden rounded-lg border bg-white text-slate-900 shadow-sm print:max-w-none print:rounded-none print:border-0 print:shadow-none [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
     >
       {/* Header: logo and company details, a divider, then the word INVOICE. */}
-      <div className="flex flex-col gap-6 px-8 pb-6 pt-8 sm:flex-row sm:items-stretch sm:justify-between sm:px-10">
+      <div className="flex flex-col gap-6 px-4 pb-6 pt-8 sm:flex-row sm:items-stretch sm:justify-between sm:px-10">
         <div className="flex min-w-0 items-start gap-5">
           {logoSrc ? (
             <img
@@ -315,8 +316,8 @@ export function InvoiceDocument({
       </div>
 
       {/* Bill to and the invoice facts. */}
-      <div className="grid gap-5 px-8 pb-8 sm:grid-cols-2 sm:px-10">
-        <div className="rounded-xl p-5" style={{ backgroundColor: PANEL }}>
+      <div className="grid grid-cols-1 gap-5 px-4 pb-8 sm:grid-cols-2 sm:px-10">
+        <div className="min-w-0 rounded-xl p-4 sm:p-5" style={{ backgroundColor: PANEL }}>
           <p
             className="mb-2 text-xs font-bold uppercase tracking-wider"
             style={{ color: ACCENT }}
@@ -342,7 +343,7 @@ export function InvoiceDocument({
           {invoice.client_phone || invoice.client_email ? (
             <div className="mt-5 space-y-1.5">
               {invoice.client_phone ? (
-                <p className="flex items-center gap-2.5 text-sm text-slate-700">
+                <p className="flex items-center gap-2.5 text-sm text-slate-700 [overflow-wrap:anywhere]">
                   <Phone
                     className="size-3.5 shrink-0"
                     style={{ color: DARK }}
@@ -351,7 +352,7 @@ export function InvoiceDocument({
                 </p>
               ) : null}
               {invoice.client_email ? (
-                <p className="flex items-center gap-2.5 text-sm text-slate-700">
+                <p className="flex items-center gap-2.5 text-sm text-slate-700 [overflow-wrap:anywhere]">
                   <Mail className="size-3.5 shrink-0" style={{ color: DARK }} />
                   {invoice.client_email}
                 </p>
@@ -368,7 +369,7 @@ export function InvoiceDocument({
           ) : null}
         </div>
 
-        <div className="rounded-xl border border-slate-200 p-5">
+        <div className="min-w-0 rounded-xl border border-slate-200 p-4 sm:p-5">
           <dl>
             {meta.map((m) => (
               <div
@@ -404,14 +405,15 @@ export function InvoiceDocument({
       </div>
 
       {/* Lines: one row per kind of shift per day. */}
-      <div className="px-8 sm:px-10">
+      <div className="px-4 sm:px-10">
         <div className="overflow-x-auto rounded-t-lg">
-          <table className="w-full border-collapse text-sm">
+          <table ref={stackTable} className="w-full border-collapse text-sm">
             <thead>
               <tr style={{ backgroundColor: BRAND }}>
                 {columns.map(([key, label, align]) => (
                   <th
                     key={key}
+                    data-label={label?.trim() || DEFAULT_HEADERS[key]}
                     className={`px-4 py-3 text-xs font-bold uppercase tracking-wider text-white ${align}`}
                   >
                     {editableHeaders && onHeadersChange ? (
@@ -531,7 +533,7 @@ export function InvoiceDocument({
       </div>
 
       {/* Notes (only when there are some) and the totals panel. */}
-      <div className="grid gap-5 px-8 py-6 sm:grid-cols-2 sm:px-10">
+      <div className="grid grid-cols-1 gap-5 px-4 py-6 sm:grid-cols-2 sm:px-10">
         {hasNotes ? (
           <div className="rounded-xl p-4" style={{ backgroundColor: PANEL }}>
             {invoice.notes?.trim() ? (
@@ -628,7 +630,7 @@ export function InvoiceDocument({
       </div>
 
       {showAccountFooter ? (
-        <div className="px-8 pb-6 sm:px-10">
+        <div className="px-4 pb-6 sm:px-10">
           <div
             className="flex flex-col gap-4 rounded-xl p-5 text-white sm:flex-row sm:items-center sm:justify-between"
             style={{ backgroundColor: DARK }}
@@ -681,7 +683,7 @@ export function InvoiceDocument({
 
       {(invoice.credit_notes?.filter((c) => c.status !== "cancelled").length ??
         0) > 0 ? (
-        <div className="px-8 pb-8 sm:px-10">
+        <div className="px-4 pb-8 sm:px-10">
           <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
             Credit notes
           </p>
@@ -728,7 +730,7 @@ export function InvoiceDocument({
         </div>
       ) : null}
 
-      <div className="mx-8 flex flex-col gap-2 border-t border-slate-200 py-5 text-xs text-slate-600 sm:mx-10 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mx-4 flex flex-col gap-2 border-t border-slate-200 py-5 text-xs text-slate-600 sm:mx-10 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-0.5">
           {invoice.company_vat_number ? (
             <p>VAT Registration Number: {invoice.company_vat_number}</p>

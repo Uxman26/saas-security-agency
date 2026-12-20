@@ -122,7 +122,7 @@ export function LeaveCalendar({ staff, refreshKey }: { staff: HolidayStaffRow[];
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr className="bg-muted/50">
-              <th className="sticky left-0 z-10 min-w-44 bg-muted px-3 py-2 text-left font-semibold">Employee</th>
+              <th className="sticky left-0 z-10 min-w-28 sm:min-w-44 bg-muted px-3 py-2 text-left font-semibold">Employee</th>
               {days.map((d) => {
                 const dk = key(d);
                 const emb = embargoFor(dk);

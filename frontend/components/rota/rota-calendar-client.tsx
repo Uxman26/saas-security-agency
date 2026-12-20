@@ -3333,7 +3333,7 @@ export function RotaCalendarClient() {
                     {/* Kept to one line so the header row stays slim; the how-to lives in the tooltip. */}
                     <button
                       type="button"
-                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 max-sm:hidden"
                       onClick={openReorder}
                       title="Employee custom order. You can also drag the ⋮⋮ handle on a row. Publish each staff member in the Status column."
                       aria-label="Employee custom order"
@@ -3476,7 +3476,7 @@ export function RotaCalendarClient() {
                         draggable
                         onDragStart={(e) => onRowReorderDragStart(e, emp.id)}
                         onDragEnd={onDragEnd}
-                        className="shrink-0 rounded py-0.5 text-muted-foreground hover:text-foreground hover:bg-muted cursor-grab active:cursor-grabbing"
+                        className="shrink-0 rounded py-0.5 text-muted-foreground hover:text-foreground hover:bg-muted cursor-grab active:cursor-grabbing max-sm:hidden"
                         aria-label={`Drag to reorder ${emp.name}`}
                         title="Drag to reorder"
                       >
@@ -3500,7 +3500,7 @@ export function RotaCalendarClient() {
                           )}
                           onClick={(e) => toggleEmpMenu(e, emp.id)}
                         >
-                          <EmployeeAvatar emp={emp} className="size-8 text-[11px] shrink-0" />
+                          <EmployeeAvatar emp={emp} className="size-8 text-[11px] shrink-0 max-sm:hidden" />
                           <span className="min-w-0 flex-1">
                             {/* Block (not flex) so a long name wraps across lines and the
                                 warning icon flows inline after it rather than squashing it. */}
@@ -3518,7 +3518,7 @@ export function RotaCalendarClient() {
                               <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Pending</span>
                             ) : null}
                           </span>
-                          <MoreHorizontal className="size-3.5 shrink-0 text-muted-foreground" />
+                          <MoreHorizontal className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
                         </button>
                       </div>
                     </div>

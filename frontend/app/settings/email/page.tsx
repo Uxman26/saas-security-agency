@@ -263,7 +263,7 @@ export default function EmailSettingsPage() {
             <div className="grid gap-4">
               <Card>
                 <CardHeader><CardTitle>SMTP status</CardTitle></CardHeader>
-                <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <CardContent className="grid grid-cols-2 gap-4 max-sm:gap-3 lg:grid-cols-4 [&>*]:min-w-0">
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-muted-foreground">Status</p>
                     <p className={cn('font-medium mt-1', config?.smtp_configured ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400')}>
@@ -272,7 +272,7 @@ export default function EmailSettingsPage() {
                   </div>
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-muted-foreground">From address</p>
-                    <p className="font-medium mt-1 text-sm">{config?.mail_from || '—'}</p>
+                    <p className="font-medium mt-1 text-sm break-all">{config?.mail_from || '—'}</p>
                   </div>
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-muted-foreground">From name</p>

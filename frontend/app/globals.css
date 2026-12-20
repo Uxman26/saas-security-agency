@@ -566,29 +566,21 @@ select:-webkit-autofill {
   border-top: 1px solid var(--border);
 }
 
-/* Mobile rota grid: unfreeze the columns and shrink the grid.
-   On a phone the frozen name column plus the three frozen right-hand columns take
-   well over half the viewport, so the day columns they exist to frame are squeezed
-   into a sliver. Below `sm` every column scrolls with the grid instead, and the
-   narrower widths mean a week is a couple of swipes rather than a dozen.
-
-   Only the horizontal pinning goes. The header keeps its top pin so day names stay
-   in view scrolling down, and the totals row keeps its bottom pin. `!important` is
-   required because the offsets are inline styles on the cells. */
+/* Mobile rota grid: keep a slim name column frozen, let the totals scroll.
+   Without the names pinned there is no telling whose shift a card is once the grid moves
+   sideways. The cell drops its drag handle, avatar and menu dots on phones (the whole name
+   still opens the menu), so it only needs about a quarter of the screen. The three
+   right-hand columns scroll with the days. `!important` is required because the offsets
+   are inline styles on the cells. */
 @media (max-width: 639px) {
   .rota-grid-table {
-    /* The name cell spends ~110px on chrome before the name gets a pixel: 16px
-       padding, the drag handle, the avatar and the row menu. Anything under ~200px
-       leaves so little room that names wrap one character per line. */
-    --rota-emp-w: 200px;
-    --rota-day-w: 150px;
-    --rota-hours-w: 62px;
-    --rota-pay-w: 68px;
-    --rota-charge-w: 68px;
-    --rota-publish-w: 96px;
+    --rota-emp-w: 104px;
+    --rota-day-w: 142px;
+    --rota-hours-w: 66px;
+    --rota-pay-w: 70px;
+    --rota-charge-w: 74px;
+    --rota-publish-w: 104px;
   }
-
-  .rota-grid-table .rota-sticky-emp,
   .rota-grid-table .rota-sticky-hours,
   .rota-grid-table .rota-sticky-pay,
   .rota-grid-table .rota-sticky-publish {
@@ -597,15 +589,12 @@ select:-webkit-autofill {
     /* The edge shadows sold the "frozen" affordance; unpinned they read as grime. */
     box-shadow: none !important;
   }
-
   /* Body cells have no axis left to pin to once the horizontal pin is gone. */
-  .rota-grid-table tbody .rota-sticky-emp,
   .rota-grid-table tbody .rota-sticky-hours,
   .rota-grid-table tbody .rota-sticky-pay,
   .rota-grid-table tbody .rota-sticky-publish {
     position: static !important;
   }
-
   /* Roomier tap targets: a 24px control is below the ~44px comfortable minimum. */
   .rota-grid-table tbody td,
   .rota-grid-table tfoot td {
@@ -1208,8 +1197,8 @@ select:-webkit-autofill {
 }
 
 .fx-btn {
-  display: inline-flex; height: 3rem; align-items: center; justify-content: center; gap: 0.5rem;
-  border-radius: 9999px; padding: 0 1.5rem; font-size: 0.9375rem; font-weight: 600;
+  display: inline-flex; min-height: 3rem; align-items: center; justify-content: center; gap: 0.5rem;
+  border-radius: 9999px; padding: 0.375rem 1.5rem; font-size: 0.9375rem; font-weight: 600;
   transition: transform 0.3s, box-shadow 0.3s, background-color 0.3s, border-color 0.3s, filter 0.3s;
 }
 .fx-btn:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
@@ -1263,3 +1252,198 @@ select:-webkit-autofill {
   pointer-events: auto;
 }
 
+
+/* ───────────── Phones and small tablets: stacked tables ─────────────
+   lib/stacked-table.ts sets `data-stacked` on a table that is too wide for its container and
+   marks each cell; here a row becomes a card of labelled values. Unlayered, so it beats the
+   width, alignment and nowrap utilities the pages put on their cells. */
+@media screen and (max-width: 1023px) {
+  table[data-stacked],
+  table[data-stacked] > tbody,
+  table[data-stacked] > tfoot {
+    display: block;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+  table[data-stacked] > tbody > tr,
+  table[data-stacked] > tfoot > tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem 0.875rem;
+    padding: 0.875rem 0.75rem;
+    border-bottom: 1px solid var(--border);
+  }
+  /* A detail row that spans the table belongs to the row above it. */
+  table[data-stacked] > tbody > tr:has(+ tr > [data-stack="full"]:only-child) {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+  table[data-stacked] > tbody > tr:last-child {
+    border-bottom: 0;
+  }
+  table[data-stacked] > tbody > tr > td,
+  table[data-stacked] > tbody > tr > th,
+  table[data-stacked] > tfoot > tr > td,
+  table[data-stacked] > tfoot > tr > th {
+    position: static;
+    display: block;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: auto;
+    /* Beats inline indents too, such as the account tree's. */
+    padding: 0 !important;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  table[data-stacked] > tbody > tr > td.hidden,
+  table[data-stacked] > tbody > tr > [data-stack="empty"],
+  table[data-stacked] > tfoot > tr > [data-stack="empty"] {
+    display: none;
+  }
+  table[data-stacked] [data-stack] > * {
+    max-width: 100%;
+  }
+  table[data-stacked] [data-stack="field"][data-label]:not([data-label=""])::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.0625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.125rem;
+    color: var(--muted-foreground);
+  }
+  table[data-stacked] > tbody > tr > [data-stack="title"],
+  table[data-stacked] > tbody > tr > [data-stack="full"],
+  table[data-stacked] > tfoot > tr > [data-stack="title"],
+  table[data-stacked] > tfoot > tr > [data-stack="full"] {
+    grid-column: 1 / -1;
+  }
+  /* Emails and references would break mid-word in half a row. */
+  table[data-stacked] > tbody > tr > [data-stack-wide] {
+    grid-column: 1 / -1;
+  }
+  table[data-stacked] > tbody > tr > [data-stack="title"] {
+    font-weight: 600;
+  }
+  table[data-stacked] > tbody > tr > [data-stack="check"] {
+    position: absolute;
+    top: 0.9375rem;
+    inset-inline-start: 0.75rem;
+  }
+  table[data-stacked] > tbody > tr[data-stack-check] > [data-stack="title"] {
+    padding-inline-start: 2rem !important;
+  }
+  table[data-stacked] > tbody > tr > [data-stack="menu"] {
+    position: absolute;
+    top: 0.375rem;
+    inset-inline-end: 0.25rem;
+  }
+  table[data-stacked] > tbody > tr[data-stack-menu] > [data-stack="title"] {
+    padding-inline-end: 2.5rem !important;
+  }
+  table[data-stacked] > tbody > tr > [data-stack="actions"] {
+    grid-column: 1 / -1;
+  }
+  table[data-stacked] > tbody > tr > [data-stack="actions"],
+  table[data-stacked] > tbody > tr > [data-stack="actions"] > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+  }
+  /* The header keeps only what can be used: select-all and the sort buttons, as one swipeable strip. */
+  table[data-stacked] > thead {
+    display: block;
+  }
+  table[data-stacked] > thead > tr {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    overflow-x: auto;
+    padding: 0.5rem 0.75rem;
+    scrollbar-width: none;
+  }
+  table[data-stacked] > thead > tr:not(:has(button, input[type="checkbox"])),
+  table[data-stacked] > thead > tr > td,
+  table[data-stacked] > thead > tr > th:not(:has(button, input[type="checkbox"])) {
+    display: none;
+  }
+  /* Nothing to select or sort in an empty list. */
+  table[data-stacked]:not(:has(> tbody > tr > [data-stack="title"])) > thead {
+    display: none;
+  }
+  table[data-stacked] > thead > tr > th {
+    position: static;
+    display: block;
+    flex-shrink: 0;
+    width: auto !important;
+    min-width: 0 !important;
+    height: auto;
+    padding: 0;
+    background: none;
+  }
+  table[data-stacked] > thead > tr > th[data-select-all] {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-inline-end: 0.5rem;
+  }
+  table[data-stacked] > thead > tr > th[data-select-all]::after {
+    content: attr(data-select-all);
+    font-size: 0.8125rem;
+  }
+  table[data-stacked] > thead > tr > th > button {
+    margin: 0;
+    min-height: 2rem;
+    padding: 0 0.625rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    font-size: 0.8125rem;
+  }
+}
+/* ───────────── Phones: finger-sized controls ─────────────
+   The rota keeps its own dense scale. */
+@media screen and (max-width: 767px) {
+  [data-slot="button"]:not(.rota-density *),
+  [data-slot="input"]:not(.rota-density *),
+  [data-slot="select-trigger"]:not(.rota-density *) {
+    min-height: 2.5rem;
+  }
+  [data-slot="button"][data-size^="icon"]:not(.rota-density *) {
+    min-width: 2.5rem;
+  }
+  [data-slot="button"][data-size="xs"]:not(.rota-density *),
+  [data-slot="button"][data-size="icon-xs"]:not(.rota-density *) {
+    min-height: 2rem;
+    min-width: 2rem;
+  }
+  /* One even gap between a field and its label, and dropdowns as wide as the other fields. */
+  [data-slot="label"]:has(+ [data-slot="input"], + [data-slot="select-trigger"], + [data-slot="textarea"], + button[role="combobox"], + div.relative) {
+    margin-block-end: 0.375rem;
+  }
+  [data-slot="label"] + [data-slot="select-trigger"] {
+    width: 100%;
+  }
+  input[type="checkbox"]:not(.rota-density *),
+  input[type="radio"]:not(.rota-density *) {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+  }
+  /* Room to scroll the last row clear of the floating assistant button. */
+  .app-main-safe::after {
+    content: "";
+    flex-shrink: 0;
+    height: 4.5rem;
+  }
+  .app-main-safe:has(.rota-density)::after {
+    display: none;
+  }
+}

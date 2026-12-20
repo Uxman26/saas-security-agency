@@ -19,6 +19,7 @@ import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { api } from '@/lib/api';
+import { cn } from '@/lib/utils';
 import type {
   Client,
   DirectoryContractorList,
@@ -271,7 +272,7 @@ export function WorkFilterBar({ value, onChange, options, keys = ALL_KEYS, disab
   if (!shown.length) return null;
 
   return (
-    <div className={className ?? 'flex flex-wrap items-center gap-2'}>
+    <div className={cn(className ?? 'flex flex-wrap items-center gap-2', 'max-sm:grid max-sm:grid-cols-2 max-sm:[&>*]:w-full! max-sm:[&>*]:min-w-0')}>
       {shown.map((k) => {
         const c = controls[k];
         return (

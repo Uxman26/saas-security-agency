@@ -68,7 +68,7 @@ export function Field({ label, value }: { label: string; value?: string | number
   return (
     <div className="min-w-0">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn('truncate text-sm', text === 'Not specified' ? 'text-muted-foreground' : 'font-medium')}>
+      <p className={cn('text-sm max-sm:wrap-anywhere sm:truncate', text === 'Not specified' ? 'text-muted-foreground' : 'font-medium')}>
         {text}
       </p>
     </div>
@@ -98,7 +98,7 @@ function EditGrid({
   onChange: (key: keyof Guard, v: string) => void;
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {fields.map((f) => (
         <div key={String(f.key)} className="space-y-1">
           <Label>{f.label}</Label>
@@ -241,7 +241,7 @@ export function PersonalTab({
             {saveBar}
           </>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Account email" value={guard.email} />
             <Field label="Personal email" value={guard.personal_email} />
             <Field label="Home phone" value={guard.home_phone} />
@@ -282,7 +282,7 @@ export function PersonalTab({
             {saveBar}
           </>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="Title" value={guard.title} />
             <Field label="First name" value={guard.first_name} />
             <Field label="Middle name" value={guard.middle_name} />
@@ -305,7 +305,7 @@ export function PersonalTab({
       </ProfileSection>
 
       <ProfileSection title="Medical information">
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="space-y-1">
             <Label>COVID-19 vaccinated?</Label>
             <select

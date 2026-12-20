@@ -271,7 +271,7 @@ export function EmploymentTab({
   };
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <div className="space-y-4">
         <ProfileSection
           title="Contract and annual leave information"
@@ -287,7 +287,7 @@ export function EmploymentTab({
                 </Button>
               ) : null}
             </div>
-            <div className="grid gap-3 p-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 p-3 sm:grid-cols-2">
               <Field
                 label="Employment pay type"
                 value={
@@ -361,7 +361,7 @@ export function EmploymentTab({
 
           <div>
             <p className="text-sm font-semibold">Place of work</p>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="Working location" value={guard.working_location} />
               <Field label="Public holidays for" value={guard.holiday_jurisdiction} />
             </div>
@@ -372,7 +372,7 @@ export function EmploymentTab({
 
           <div>
             <p className="text-sm font-semibold">Annual leave</p>
-            <div className="mt-2 grid gap-3 sm:grid-cols-2">
+            <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
                 label="Annual leave year start"
                 value={
@@ -412,7 +412,7 @@ export function EmploymentTab({
         </ProfileSection>
 
         <ProfileSection title="Employment summary" subtitle="Start date and length of service">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field
               label="Employment start date"
               value={guard.employment_start_date ? formatDateUK(guard.employment_start_date) : null}
@@ -432,7 +432,7 @@ export function EmploymentTab({
 
       <div className="space-y-4">
         <ProfileSection title="Role information" subtitle="Job title, probation and notice period">
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Job title" value={guard.job_title} />
             <Field label="Contract type" value={guard.contract_type} />
             <Field
@@ -520,7 +520,7 @@ export function EmploymentTab({
           </DialogHeader>
           {section ? (
             <>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {section === 'salary' ? (
                   <>
                     <div className="space-y-1 sm:col-span-2">

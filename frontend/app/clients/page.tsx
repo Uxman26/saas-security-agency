@@ -755,7 +755,7 @@ export default function ClientsPage() {
 
           <StatCards cards={statCards} />
 
-          <div className="mb-4 flex flex-wrap gap-2 border-b pb-3">
+          <div className="dash-scroll-x mb-4 flex gap-2 overflow-x-auto border-b pb-3 [&>*]:shrink-0">
             {([
               ['active', 'Active clients'],
               ['archived', `Archived (${archivedClients.length})`],

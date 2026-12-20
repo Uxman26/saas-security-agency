@@ -239,7 +239,7 @@ export default function AdminPackagesPage() {
     <ProtectedRoute>
       <AppShell>
         <div className="mx-auto w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-2 max-sm:[&_.flex]:flex-wrap">
             <div>
               <h1 className="text-3xl font-bold">Subscription packages</h1>
               <p className="mt-1 text-sm text-muted-foreground">

@@ -16,6 +16,7 @@ import { ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { api } from '@/lib/api';
+import { stackTable } from '@/lib/stacked-table';
 
 export default function RotaAttendanceReportPage() {
   const { state } = useRotaShifts();
@@ -272,7 +273,7 @@ export default function RotaAttendanceReportPage() {
               </Link>
             </Button>
             <h1 className="text-2xl font-bold">Attendance report</h1>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3">
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">Missed Clock-Ins</CardTitle>
@@ -292,7 +293,7 @@ export default function RotaAttendanceReportPage() {
                   <CardTitle className="text-base">Missed clock details</CardTitle>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table ref={stackTable} className="w-full text-sm">
                     <thead>
                       <tr className="text-left text-muted-foreground border-b">
                         <th className="py-2 pr-3">Kind</th>
@@ -386,7 +387,7 @@ export default function RotaAttendanceReportPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table ref={stackTable} className="w-full text-sm">
                     <thead>
                       <tr className="border-b text-left text-muted-foreground">
                         <th className="py-2 pr-3">Date</th>

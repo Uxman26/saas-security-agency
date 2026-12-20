@@ -133,7 +133,7 @@ export default function AdminInvoicesPage() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3 mb-6">
+          <div className="grid grid-cols-2 gap-4 max-sm:gap-3 max-sm:[&>*:last-child]:col-span-2 sm:grid-cols-3 mb-6">
             <Card><CardContent className="pt-6"><p className="text-sm text-muted-foreground">Total invoices</p><p className="text-2xl font-bold">{invoices.length}</p></CardContent></Card>
             <Card><CardContent className="pt-6"><p className="text-sm text-muted-foreground">Outstanding</p><p className="text-2xl font-bold text-red-600">{fmt(outstanding)}</p></CardContent></Card>
             <Card><CardContent className="pt-6"><p className="text-sm text-muted-foreground">Collected</p><p className="text-2xl font-bold text-green-600">{fmt(invoices.reduce((s, i) => s + i.amount_paid, 0))}</p></CardContent></Card>

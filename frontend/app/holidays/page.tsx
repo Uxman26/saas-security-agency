@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { AppShell } from '@/components/app-shell';
+import { stackTable } from '@/lib/stacked-table';
 import { DashboardHeader, RecordAvatar } from '@/components/module-dashboard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -208,7 +209,7 @@ export default function HolidaysPage() {
             </div>
           ) : null}
 
-          <div className="flex flex-wrap gap-2 border-b">
+          <div className="dash-scroll-x flex gap-2 overflow-x-auto border-b [&>button]:shrink-0">
             {TABS.map((t) => (
               <button
                 key={t.key}
@@ -284,7 +285,7 @@ export default function HolidaysPage() {
               </div>
 
               <div className="overflow-x-auto rounded-xl border bg-card">
-                <table className="w-full text-sm">
+                <table ref={stackTable} className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-muted/40 text-xs text-muted-foreground">
                       <th className="px-4 py-2.5 text-left font-medium">Employee</th>

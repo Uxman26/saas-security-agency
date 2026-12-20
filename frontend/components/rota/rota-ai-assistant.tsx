@@ -26,6 +26,7 @@ import { fmtShortDate } from '@/lib/rota-shifts-utils';
 import { toast, toastMutationError } from '@/lib/toast';
 import type { RotaAiRow } from '@/lib/types';
 import { cn } from '@/lib/utils';
+import { stackTable } from '@/lib/stacked-table';
 
 /** `guard_id` is null only for a vacant shift. */
 export type RotaAiApplyRow = RotaAiRow & { site_id: number; shift_start: string; shift_end: string };
@@ -482,7 +483,7 @@ export function RotaAiAssistant({ canCreateStaff, onCreateStaff, planId, rotaDay
           ) : null}
           {rows.length ? (
             <div className="max-h-[34vh] overflow-auto rounded-lg border">
-              <table className="w-full text-sm">
+              <table ref={stackTable} className="w-full text-sm">
                 <thead className="sticky top-0 z-10 bg-muted/90 text-left text-xs text-muted-foreground backdrop-blur">
                   <tr>
                     <th className="w-8 p-2">

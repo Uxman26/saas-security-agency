@@ -28,6 +28,7 @@ import {
   shiftSiteLine,
 } from '@/lib/rota-shifts-utils';
 import { cn } from '@/lib/utils';
+import { stackTable } from '@/lib/stacked-table';
 
 export type BreakdownFocus = 'hours' | 'pay' | 'charge';
 
@@ -173,7 +174,7 @@ export function HoursBreakdownDialog({ empId, focus, onClose, showMoney }: Props
         ) : (
           <div className="space-y-3">
             <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full text-xs">
+              <table ref={stackTable} className="w-full text-xs">
                 <thead className="bg-muted/50">
                   <tr>
                     <th className="px-2 py-2 text-left font-semibold">Shift</th>

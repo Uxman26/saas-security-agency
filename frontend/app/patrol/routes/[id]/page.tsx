@@ -159,7 +159,7 @@ export default function PatrolRouteDetailPage() {
             }
             description={`${route.site_name || 'Site'} · ${route.start_time}–${route.end_time} · every ${route.frequency_minutes} mins · reminder ${route.reminder_minutes ?? 10}m · grace ${route.grace_minutes ?? 15}m`}
             actions={
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button variant="outline" asChild>
                   <Link href="/patrol">
                     <ArrowLeft className="size-4 mr-1" />

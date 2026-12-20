@@ -983,7 +983,7 @@ export default function InvoicesPage() {
             hint="Invoices are generated from published rota shifts. Generating by client covers every site assigned to that client."
             description="Raise, track and chase invoices for your clients. Generate from the rota, record payments and export."
             actions={
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button variant="outline" onClick={loadInvoices} disabled={loading}>
                   {loading ? 'Loading...' : 'Refresh'}
                 </Button>
@@ -1259,7 +1259,7 @@ export default function InvoicesPage() {
 
           <StatCards cards={statCards} />
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-4 max-sm:gap-3 max-sm:[&>*:last-child]:col-span-2 sm:grid-cols-3">
             <div className="dash-card px-5 py-4">
               <p className="text-xs text-muted-foreground">Overdue</p>
               <p className="mt-1 text-lg font-semibold tracking-tight tabular-nums">{statMoney(overdueAmount)}</p>
@@ -1289,7 +1289,7 @@ export default function InvoicesPage() {
 
           {pageTab === 'invoices' && (
           <>
-          <div className="flex flex-wrap gap-2 border-b pb-3">
+          <div className="dash-scroll-x flex gap-2 overflow-x-auto border-b pb-3 [&>*]:shrink-0">
             {([
               ['unpaid', `Unpaid (${unpaidCount})`],
               ['draft', `Draft (${draftCount})`],

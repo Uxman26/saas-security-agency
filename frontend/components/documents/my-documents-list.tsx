@@ -55,7 +55,7 @@ export function MyDocumentsList({ compact = false }: { compact?: boolean }) {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2 text-base">
           <FolderOpen className="size-4 text-primary" /> My documents & forms
           {todo.length ? <Pill tone="warning">{todo.length} to do</Pill> : null}
@@ -71,7 +71,7 @@ export function MyDocumentsList({ compact = false }: { compact?: boolean }) {
                 key={f}
                 type="button"
                 onClick={() => setFilter(f)}
-                className={cn('rounded-full border px-3 py-1', filter === f ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}
+                className={cn('whitespace-nowrap rounded-full border px-3 py-1', filter === f ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}
               >
                 {f === 'todo' ? 'To do' : f === 'done' ? 'Completed' : 'All'}
               </button>

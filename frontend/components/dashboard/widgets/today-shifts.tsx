@@ -10,6 +10,7 @@ import { EmptyState } from '../kit/empty-state';
 import { Segmented } from '../kit/segmented';
 import { StatusChip } from './status-chip';
 import { Avatar } from './avatar';
+import { stackTable } from '@/lib/stacked-table';
 
 type Filter = 'all' | 'attention' | 'active';
 const ATTENTION: TodayShiftStatus[] = ['late', 'absent'];
@@ -57,7 +58,7 @@ function TodayShiftsInner({ shifts }: { shifts: DashboardInsights['today_shifts'
         <EmptyState icon={CalendarClock} tone="success" title={t('noneFiltered')} />
       ) : (
         <div className="-mx-2 max-h-[22rem] overflow-auto">
-          <table className="w-full min-w-[30rem] border-separate border-spacing-0 text-[13px]">
+          <table ref={stackTable} className="w-full min-w-[30rem] border-separate border-spacing-0 text-[13px]">
             <caption className="sr-only">{t('title')}</caption>
             <thead className="sticky top-0 z-10 bg-surface">
               <tr className="text-start text-xs text-muted-foreground">

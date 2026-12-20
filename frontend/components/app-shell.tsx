@@ -123,7 +123,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* A page can portal its own heading in here (the rota does); it then replaces the breadcrumb. */}
           <div id="app-header-slot" className="peer hidden min-w-0 flex-1 xl:[&:not(:empty)]:flex" />
           <div className="hidden min-w-0 flex-1 md:flex xl:peer-[:not(:empty)]:hidden">{isSuperAdmin ? null : <PageTitle />}</div>
-          <div className="flex shrink-0 items-center md:w-full md:min-w-[9rem] md:max-w-xs md:shrink @7xl/header:max-w-sm xl:peer-[:not(:empty)]:max-w-44!">
+          <div className="flex shrink-0 items-center md:w-full md:min-w-[6rem] lg:min-w-[9rem] md:max-w-xs md:shrink @7xl/header:max-w-sm xl:peer-[:not(:empty)]:max-w-44!">
             <GlobalSearch className="w-auto md:w-full" />
           </div>
           <div className="flex shrink-0 items-center gap-1 overflow-visible py-1 sm:gap-1.5 md:justify-end @6xl/header:gap-2 [&_button]:transition-colors [&_button:hover]:border-primary/30 [&_button:hover]:bg-primary/10 [&_button:hover]:text-primary">

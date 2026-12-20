@@ -391,6 +391,8 @@ function MatrixTable({
   );
 }
 
+const revealEditor = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'start' });
+
 export default function RolesSettingsPage() {
   const router = useRouter();
   const { user } = useAuth();
@@ -903,7 +905,7 @@ export default function RolesSettingsPage() {
 
               {tab === 'roles' && (
               <Card className="border-border/60">
-                <CardHeader className="flex flex-row items-center justify-between gap-4">
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
                   <div>
                     <CardTitle>Roles</CardTitle>
                     <CardDescription>Admin is fixed. Create custom roles and assign permissions.</CardDescription>
@@ -996,7 +998,12 @@ export default function RolesSettingsPage() {
                   )}
 
                   {editing && (
-                    <div className="space-y-3">
+                    <div
+                      key={editing.id}
+                      // The editor opens under the list, which on a phone is a screen or more away.
+                      ref={revealEditor}
+                      className="space-y-3"
+                    >
                       <div className="flex items-center justify-between gap-4 flex-wrap">
                         <div className="space-y-2">
                           <p className="font-medium">Editing: {editing.name}</p>
@@ -1060,7 +1067,7 @@ export default function RolesSettingsPage() {
 
               {tab === 'modules' && (
               <Card className="border-border/60">
-                <CardHeader className="flex flex-row items-center justify-between gap-4">
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
                   <div>
                     <CardTitle>App modules</CardTitle>
                     <CardDescription>Sidebar modules and permission keys. New modules appear in the role matrix after refresh.</CardDescription>

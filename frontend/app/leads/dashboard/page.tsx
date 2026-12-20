@@ -6,6 +6,7 @@ import { AppShell } from '@/components/app-shell';
 import { InlineDashboardSkeleton } from '@/components/skeletons';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 import { useLeadDashboard } from '@/hooks/use-leads';
 import { ArrowLeft, PoundSterling, Target, TrendingUp, Users } from 'lucide-react';
 import { StatCards } from '@/components/module-dashboard';
@@ -99,7 +100,7 @@ export default function LeadsDashboardPage() {
                         return (
                           <div key={t.date} className="flex-1 flex flex-col items-center gap-1 min-w-0">
                             <div className="w-full bg-primary/80 rounded-t" style={{ height: `${(t.count / max) * 100}%`, minHeight: t.count ? 4 : 0 }} />
-                            <span className="text-xs text-muted-foreground truncate w-full text-center">{t.date.slice(5)}</span>
+                            <span className={cn('text-xs text-muted-foreground truncate w-full text-center', data.trend.length > 8 && 'max-sm:hidden')}>{t.date.slice(5)}</span>
                           </div>
                         );
                       })}

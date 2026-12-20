@@ -337,7 +337,7 @@ export function BookingFormDialog({ booking, onClose }: Props) {
                   onChange={(e) => setGuardSearch(e.target.value)}
                 />
               </div>
-              <div className="grid max-h-44 gap-x-4 overflow-y-auto p-2 sm:grid-cols-2">
+              <div className="grid max-h-44 grid-cols-1 gap-x-4 overflow-y-auto p-2 sm:grid-cols-2">
                 {shownGuards.map((g) => {
                   const on = guardIds.includes(g.id);
                   return (

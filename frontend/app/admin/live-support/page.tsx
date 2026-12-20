@@ -186,7 +186,7 @@ export default function AdminLiveSupportPage() {
             </Button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Open" value={counts.open ?? 0} />
             <Stat label="In progress" value={counts.in_progress ?? 0} />
             <Stat label="Closed" value={counts.closed ?? 0} />
@@ -261,7 +261,7 @@ export default function AdminLiveSupportPage() {
                           return (
                             <div
                               key={d.v}
-                              className="grid grid-cols-[7.5rem_1fr_auto_1fr] items-center gap-2 rounded-md border px-2 py-1.5"
+                              className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-md border px-2 py-1.5 max-sm:[&>label]:col-span-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_auto_minmax(0,1fr)]"
                             >
                               <label className="flex items-center gap-2 text-sm">
                                 <input

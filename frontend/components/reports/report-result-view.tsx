@@ -1,6 +1,7 @@
 'use client';
 
 import type { StaffIndividualReport, StaffMonthlyReport, SubscriptionReportSummary, UsageSummary } from '@/lib/types';
+import { stackTable } from '@/lib/stacked-table';
 
 type Col = { key: string; label: string; fmt?: (v: unknown) => string };
 
@@ -29,7 +30,7 @@ function DataTable({ columns, rows }: { columns: Col[]; rows: Record<string, unk
   if (!rows.length) return <p className="text-sm text-muted-foreground py-2">No records for this period.</p>;
   return (
     <div className="overflow-auto max-h-[min(50vh,420px)] rounded-md border bg-background">
-      <table className="w-full min-w-[640px] text-xs">
+      <table ref={stackTable} className="w-full min-w-[640px] text-xs">
         <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur-sm border-b">
           <tr>
             {columns.map((c) => (

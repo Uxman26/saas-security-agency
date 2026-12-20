@@ -211,7 +211,7 @@ export default function LeadDetailPage({ params }: { params: Promise<{ id: strin
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2 border-b pb-2">
+          <div className="dash-scroll-x flex gap-2 overflow-x-auto border-b pb-2 [&>button]:shrink-0">
             {tabs.map((t) => (
               <button
                 key={t.id}

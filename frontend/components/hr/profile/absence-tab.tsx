@@ -162,16 +162,16 @@ export function AbsenceTab({
             )
           )}
         </div>
-        <div className="flex items-center gap-1 rounded-md border px-1 py-0.5">
+        <div className="flex max-w-full items-center gap-1 rounded-md border px-1 py-0.5 max-sm:w-full">
           <Button variant="ghost" size="icon" className="size-7" onClick={() => shiftRange(-1)} title="Previous year">
             <ChevronLeft className="size-4" />
           </Button>
-          <CalendarDays className="size-3.5 text-muted-foreground" />
+          <CalendarDays className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
           <Input
             type="date"
             value={from}
             onChange={(e) => setFrom(e.target.value)}
-            className="h-7 w-[132px] border-0 px-1 text-xs shadow-none focus-visible:ring-0"
+            className="h-7 w-[132px] min-w-0 border-0 px-1 max-sm:flex-1 text-xs shadow-none focus-visible:ring-0"
             aria-label="Period from"
           />
           <span className="text-xs text-muted-foreground">–</span>
@@ -179,7 +179,7 @@ export function AbsenceTab({
             type="date"
             value={to}
             onChange={(e) => setTo(e.target.value)}
-            className="h-7 w-[132px] border-0 px-1 text-xs shadow-none focus-visible:ring-0"
+            className="h-7 w-[132px] min-w-0 border-0 px-1 max-sm:flex-1 text-xs shadow-none focus-visible:ring-0"
             aria-label="Period to"
           />
           <Button variant="ghost" size="icon" className="size-7" onClick={() => shiftRange(1)} title="Next year">
@@ -188,7 +188,7 @@ export function AbsenceTab({
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {KINDS.map((k) => {
           const cell = summary?.[k.key];
           return (
@@ -503,7 +503,7 @@ function YearGrid({ rows, year }: { rows: AbsenceRecord[]; year: number }) {
   }, [rows, year]);
 
   return (
-    <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-4">
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:grid-cols-4">
       {perMonth.map((m, i) => (
         <div key={i} className="rounded-md border p-3">
           <p className="text-sm font-medium">

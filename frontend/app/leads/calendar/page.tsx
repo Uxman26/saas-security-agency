@@ -79,7 +79,7 @@ export default function LeadsCalendarPage() {
                       {format(d, 'EEE d MMM')}
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="p-3 pt-0 space-y-2 min-h-[120px]">
+                  <CardContent className="p-3 pt-0 space-y-2 md:min-h-[120px]">
                     {items.length === 0 ? (
                       <p className="text-xs text-muted-foreground">No follow-ups</p>
                     ) : (

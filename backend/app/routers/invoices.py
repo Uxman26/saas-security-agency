@@ -542,6 +542,7 @@ def list_invoices(
     ids = [inv.id for inv in rows]
     settlements = batch_invoice_settlements(db, ids)
     last_sent, last_paid = _last_activity(db, ids)
+    receipts_sent = payment_documents.receipts_sent_at(db, ids)
     recipients = _last_recipients(db, ids)
     unpaid_pos = _unpaid_positions(db, rows[0].company_id) if rows else {}
     # The list skips the billed-site lookup; load those sites in one go so a site-billed
@@ -558,6 +559,7 @@ def list_invoices(
             item.client_email = site.contact_email
         item.last_sent_at = last_sent.get(inv.id) or inv.sent_at
         item.last_paid_at = last_paid.get(inv.id)
+        item.receipt_sent_at = receipts_sent.get(inv.id)
         pos = unpaid_pos.get(inv.id)
         if pos:
             item.unpaid_rank, item.unpaid_count = pos
@@ -717,7 +719,9 @@ def get_invoice(
     current_user: User = Depends(require_module("invoices", "view")),
 ):
     inv = invoice_service.get_invoice(db, invoice_id, current_user.id)
-    return _serialize_invoice(inv, True, db)
+    item = _serialize_invoice(inv, True, db)
+    item.receipt_sent_at = payment_documents.receipts_sent_at(db, [inv.id]).get(inv.id)
+    return item
 
 
 @router.post("/{invoice_id}/revert-payments", response_model=InvoiceResponse)

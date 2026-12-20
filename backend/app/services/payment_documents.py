@@ -6,7 +6,7 @@ for, the amount and method, a stamp, and the "Powered by ControlOps" footer.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from io import BytesIO
 from typing import Optional
 from xml.sax.saxutils import escape
@@ -898,6 +898,39 @@ def send_custom_receipt_reminder(db: Session, r, user_id: int, to: Optional[str]
     return recipient
 
 
+def receipts_sent_at(db: Session, invoice_ids: list[int]) -> dict[int, datetime]:
+    """When each invoice's receipt was last emailed, for those the customer already has.
+
+    A payment recorded after the email is not on the receipt the customer has, so that
+    invoice is left out until its receipt is sent again.
+    """
+    from sqlalchemy import func
+
+    if not invoice_ids:
+        return {}
+    # Every receipt email is logged (send_invoice_receipt), so the log says when it last went.
+    sent = dict(
+        db.query(AuditLog.entity_id, func.max(AuditLog.created_at))
+        .filter(
+            AuditLog.entity_type == "invoice",
+            AuditLog.entity_id.in_(invoice_ids),
+            AuditLog.action == "receipt_sent",
+        )
+        .group_by(AuditLog.entity_id)
+        .all()
+    )
+    if not sent:
+        return {}
+    recorded = dict(
+        db.query(Payment.invoice_id, func.max(Payment.created_at))
+        .filter(Payment.invoice_id.in_(list(sent)), Payment.deleted_at.is_(None))
+        .group_by(Payment.invoice_id)
+        .all()
+    )
+    # No payment left (it was reverted): the receipt that went out no longer stands.
+    return {i: at for i, at in sent.items() if recorded.get(i) and recorded[i] <= at}
+
+
 def invoice_receipt_rows(db: Session, company_id: int) -> list[dict]:
     """One row per invoice that has money recorded against it: what its receipt shows."""
     from sqlalchemy import func
@@ -907,7 +940,6 @@ def invoice_receipt_rows(db: Session, company_id: int) -> list[dict]:
             Payment.invoice_id,
             func.sum(Payment.amount).label("received"),
             func.max(Payment.paid_at).label("last_paid"),
-            func.max(Payment.created_at).label("last_recorded"),
             func.count(Payment.id).label("n"),
         )
         .filter(Payment.company_id == company_id, Payment.deleted_at.is_(None))
@@ -915,28 +947,15 @@ def invoice_receipt_rows(db: Session, company_id: int) -> list[dict]:
         .subquery()
     )
     rows = (
-        db.query(Invoice, sums.c.received, sums.c.last_paid, sums.c.last_recorded, sums.c.n)
+        db.query(Invoice, sums.c.received, sums.c.last_paid, sums.c.n)
         .join(sums, sums.c.invoice_id == Invoice.id)
         .filter(Invoice.company_id == company_id, Invoice.deleted_at.is_(None), Invoice.status != "cancelled")
         .all()
     )
-    # Every receipt email is logged (send_invoice_receipt), so the log says when it last went.
-    sent = dict(
-        db.query(AuditLog.entity_id, func.max(AuditLog.created_at))
-        .filter(
-            AuditLog.company_id == company_id,
-            AuditLog.entity_type == "invoice",
-            AuditLog.action == "receipt_sent",
-        )
-        .group_by(AuditLog.entity_id)
-        .all()
-    )
+    sent = receipts_sent_at(db, [r[0].id for r in rows])
     out = []
-    for inv, received, last_paid, last_recorded, n in rows:
-        # A payment recorded after the email is not on the receipt the customer has.
+    for inv, received, last_paid, n in rows:
         sent_at = sent.get(inv.id)
-        if sent_at and last_recorded and last_recorded > sent_at:
-            sent_at = None
         received = round(float(received or 0), 2)
         if received <= 0:
             continue

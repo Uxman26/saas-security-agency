@@ -1993,6 +1993,8 @@ class InvoiceResponse(InvoiceBase):
     # and the latest payment, each None when there has been none.
     last_sent_at: Optional[datetime] = None
     last_paid_at: Optional[datetime] = None
+    # When the receipt was last emailed; None if it never was, or a payment came in since.
+    receipt_sent_at: Optional[datetime] = None
     client_name: Optional[str] = None
     company_name: Optional[str] = None
     company_email: Optional[str] = None

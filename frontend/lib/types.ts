@@ -2036,6 +2036,8 @@ export interface Invoice {
   /** List only: the latest time it was emailed (invoice or reminder), and the latest payment. */
   last_sent_at?: string | null;
   last_paid_at?: string | null;
+  /** When the receipt was last emailed; null if it never was, or a payment came in since. */
+  receipt_sent_at?: string | null;
   due_date?: string | null;
   /** Number typed in by the user; when empty the invoice is shown as "#<id>". */
   invoice_number?: string | null;

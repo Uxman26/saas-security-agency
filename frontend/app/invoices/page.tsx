@@ -1,5 +1,5 @@
 'use client';
-import { invoiceStatusColors } from '@/lib/invoice-status-colors';
+import { invoiceDisplayStatus, invoiceStatusColors } from '@/lib/invoice-status-colors';
 import { InlineKpiTableSkeleton } from '@/components/skeletons';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -672,7 +672,7 @@ export default function InvoicesPage() {
    * a draft has nothing due yet, a cancelled one is £0.00, an open one says when it is due.
    */
   const amountDue = (inv: Invoice, balance: number) => {
-    const sc = invoiceStatusColors(inv.status);
+    const sc = invoiceStatusColors(invoiceDisplayStatus(inv));
     const sentence = (t: string) => (t ? t.charAt(0) + t.slice(1).toLowerCase() : t);
     let main = formatGbp(balance, inv.currency);
     let note: string | null = null;
@@ -691,11 +691,11 @@ export default function InvoicesPage() {
   };
 
   const renderStatus = (inv: Invoice) => {
-    const sc = invoiceStatusColors(inv.status);
+    const sc = invoiceStatusColors(invoiceDisplayStatus(inv));
     const pill = (
       <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium', sc.badge)}>
         <span className={cn('size-1.5 rounded-full', sc.dot)} aria-hidden />
-        {statusLabel(inv.status)}
+        {invoiceDisplayStatus(inv) === 'receipt_sent' ? 'Receipt sent' : statusLabel(inv.status)}
       </span>
     );
     if (!canModule(user, 'invoices', 'status_change')) return pill;
@@ -760,7 +760,7 @@ export default function InvoicesPage() {
   const canRecordPayment = canModule(user, 'payments', 'create');
 
   const openSendReceipt = (inv: Invoice) =>
-    setSendRequest(receiptSendRequest(inv, inv.id));
+    setSendRequest(receiptSendRequest(inv, inv.id, loadInvoices));
 
   const downloadReceipt = async (inv: Invoice) => {
     try {
@@ -809,7 +809,7 @@ export default function InvoicesPage() {
         </Button>
       );
     }
-    // Payment recorded in full: the next step is sending the customer their receipt.
+    // Payment recorded in full: the next step is sending the customer their receipt (or again, once sent).
     if (next === 'paid' && (inv.amount_paid ?? 0) > 0 && canSendReminder) {
       return (
         <Button
@@ -819,7 +819,7 @@ export default function InvoicesPage() {
           onClick={() => openSendReceipt(inv)}
         >
           <ReceiptText className="size-3.5" />
-          Send receipt
+          {inv.receipt_sent_at ? 'Resend receipt' : 'Send receipt'}
         </Button>
       );
     }
@@ -892,7 +892,7 @@ export default function InvoicesPage() {
       disabled: !((inv.amount_paid ?? 0) > 0) || !canModule(user, 'invoices', 'pdf_download'),
     },
     {
-      label: 'Send receipt',
+      label: inv.receipt_sent_at ? 'Resend receipt' : 'Send receipt',
       icon: Send,
       onSelect: () => openSendReceipt(inv),
       disabled: !((inv.amount_paid ?? 0) > 0) || !canSendReminder,
@@ -1399,7 +1399,7 @@ export default function InvoicesPage() {
                     <div
                       key={inv.id}
                       data-row-id={inv.id}
-                      className={cn('rounded-lg border p-4', invoiceStatusColors(inv.status).row, selection.isSelected(inv.id) && 'bg-primary/5 border-primary/40', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
+                      className={cn('rounded-lg border p-4', invoiceStatusColors(invoiceDisplayStatus(inv)).row, selection.isSelected(inv.id) && 'bg-primary/5 border-primary/40', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
                     >
                       <div className="flex items-start justify-between gap-2">
                         {canBulkDelete ? (
@@ -1474,7 +1474,7 @@ export default function InvoicesPage() {
                           href={`/invoices/${inv.id}/view`}
                           data-row-id={inv.id}
                           {...hoverRowProps(inv)}
-                          className={cn(invoiceStatusColors(inv.status).row, selection.isSelected(inv.id) && 'bg-primary/5', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
+                          className={cn(invoiceStatusColors(invoiceDisplayStatus(inv)).row, selection.isSelected(inv.id) && 'bg-primary/5', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
                         >
                           {canBulkDelete ? (
                             <TableCell className="w-8">

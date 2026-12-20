@@ -209,10 +209,10 @@ export default function InvoiceViewPage() {
                         variant="outline"
                         size="sm"
                         onClick={() =>
-                          setSendRequest(receiptSendRequest(inv, inv.id))
+                          setSendRequest(receiptSendRequest(inv, inv.id, reload))
                         }
                       >
-                        <Send className="size-4 mr-1" /> Send receipt
+                        <Send className="size-4 mr-1" /> {inv.receipt_sent_at ? 'Resend receipt' : 'Send receipt'}
                       </Button>
                     ) : null}
                     {canCreateCn && inv.status !== 'draft' && inv.status !== 'cancelled' ? (

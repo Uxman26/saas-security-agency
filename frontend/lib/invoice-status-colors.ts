@@ -64,3 +64,8 @@ const PALETTE: Record<string, InvoiceStatusColors> = {
 export function invoiceStatusColors(status: string): InvoiceStatusColors {
   return PALETTE[status === 'unpaid' ? 'sent' : status] ?? PALETTE.draft;
 }
+
+/** What the Invoices list shows: a paid invoice whose receipt has gone out reads "Receipt sent", as on Receipts. */
+export function invoiceDisplayStatus(inv: { status: string; receipt_sent_at?: string | null }): string {
+  return inv.status === 'paid' && inv.receipt_sent_at ? 'receipt_sent' : inv.status;
+}

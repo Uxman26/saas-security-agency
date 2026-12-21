@@ -26,6 +26,7 @@ import { canSendInvoiceReminder, formatDueCountdown, invoiceFilename, invoiceLab
 import { downloadBlob } from '@/lib/download-blob';
 import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
 import { ReminderPreviewDialog } from '@/components/invoices/reminder-preview-dialog';
+import { ClientInvoicesImageButton } from '@/components/invoices/client-invoices-image-button';
 import { useInvoiceHoverPreview } from '@/components/invoices/invoice-hover-preview';
 import { invoiceSendRequest, receiptSendRequest } from '@/lib/invoice-send';
 import { formatDateUK, localDateKey, localDateOffset } from '@/lib/date-format';
@@ -1368,6 +1369,7 @@ export default function InvoicesPage() {
             count={total}
             view={resultsView}
             onViewChange={setResultsView}
+            toolbar={<ClientInvoicesImageButton rows={filteredRows} customerLabel={customerLabel} />}
             pageSize={pageSize}
             onPageSizeChange={(n) => {
               setPageSize(n);

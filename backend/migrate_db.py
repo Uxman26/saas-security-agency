@@ -272,6 +272,38 @@ def _ensure_notification_cleared_at():
         logging.getLogger(__name__).exception("app_notifications.cleared_at migration failed")
 
 
+def _ensure_notification_push_columns():
+    """Delivery tracking for mobile push (``push_sent_at`` / ``push_attempts``).
+
+    Existing rows are backfilled as already delivered so the retry sweep never replays
+    historical notifications.
+    """
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("app_notifications"):
+            return
+        cols = {c["name"] for c in insp.get_columns("app_notifications")}
+        dialect = engine.dialect.name
+        coltype = "TIMESTAMP WITH TIME ZONE" if dialect == "postgresql" else "DATETIME"
+        with engine.begin() as conn:
+            if "push_sent_at" not in cols:
+                conn.execute(text(f"ALTER TABLE app_notifications ADD COLUMN push_sent_at {coltype}"))
+                conn.execute(
+                    text("UPDATE app_notifications SET push_sent_at = COALESCE(created_at, CURRENT_TIMESTAMP)")
+                )
+            if "push_attempts" not in cols:
+                conn.execute(
+                    text("ALTER TABLE app_notifications ADD COLUMN push_attempts INTEGER NOT NULL DEFAULT 0")
+                )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("app_notifications push columns migration failed")
+
+
 def _restore_scheduled_assignment_times():
     """Put scheduled start/end back on assignments that late/OT/early-finish overwrote."""
     try:
@@ -1105,6 +1137,7 @@ def _run_migrations():
     _ensure_user_notification_sound_muted()
     _ensure_timezone_columns()
     _ensure_notification_cleared_at()
+    _ensure_notification_push_columns()
     _ensure_user_company_memberships()
     _migrate_legacy_day_shift_type()
     _backfill_assignment_shift_types()

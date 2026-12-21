@@ -274,7 +274,11 @@ def _sweep_missed_attendance_sync() -> dict[str, Any]:
             from app.services import missed_attendance_service
 
             result = missed_attendance_service.sweep_missed_attendance(db)
-            if result.get("missed_clock_in_sent") or result.get("missed_clock_out_sent"):
+            if (
+                result.get("missed_clock_in_sent")
+                or result.get("missed_clock_out_sent")
+                or result.get("push_retried")
+            ):
                 logger.info("missed attendance: %s", result)
             return result
         finally:

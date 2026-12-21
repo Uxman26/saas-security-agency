@@ -2126,6 +2126,10 @@ class AppNotification(Base):
     read_at = Column(DateTime(timezone=True))
     cleared_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # Mobile push delivery state. ``push_sent_at`` is set once FCM accepted the message
+    # for at least one device; rows still NULL are retried (see missed_attendance_service).
+    push_sent_at = Column(DateTime(timezone=True))
+    push_attempts = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class PushSubscription(Base):

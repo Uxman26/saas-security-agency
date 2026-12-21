@@ -6,6 +6,7 @@ import uuid
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from app.auth import get_current_user
 from app.database import get_db
 from app.models import User
 from app.rbac import require_module, user_has_permission_db
@@ -156,13 +157,25 @@ def download_attachment(
     incident_id: int,
     attachment_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_module("incidents", "attachments_view")),
+    current_user: User = Depends(get_current_user),
 ):
-    """Serve an incident photo behind the same permission check as the incident itself.
+    """Serve an incident photo to anyone who may open the parent incident.
 
+    Staff/client portal logins often hold ``my_portal.incidents_view`` without the
+    management ``incidents.attachments_view`` tick — gating on the latter alone made
+    every mobile thumbnail 403. Scope is still enforced inside ``attachment_file``.
     AVIF uploads are converted to JPEG so web and Flutter clients can decode them.
     """
     from app.services.image_avif_service import image_file_response
+
+    allowed = (
+        user_has_permission_db(db, current_user, "incidents.attachments_view")
+        or user_has_permission_db(db, current_user, "incidents.view")
+        or user_has_permission_db(db, current_user, "my_portal.incidents_view")
+        or user_has_permission_db(db, current_user, "client_portal.view")
+    )
+    if not allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
 
     path, _mime = incident_service.attachment_file(db, current_user, incident_id, attachment_id)
     return image_file_response(path)

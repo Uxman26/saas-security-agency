@@ -113,4 +113,6 @@ After changing `.env`: `docker compose up -d --build backend worker`
 
 1. Keep the **`worker`** container running — it runs `sweep_shift_reminders` every minute (30 minutes before shift start).
 2. Set Firebase Admin credentials on the backend/worker (see `backend/.env.example` `FIREBASE_*`). Without them, device tokens still register but FCM sends are skipped.
+   Missed Clock-In/Out, shift reminders and other sweeps push **from the worker**, so `FIREBASE_*` must be present for the `worker` service too (it shares `backend/.env`; if you use a credentials *file* path, it must exist inside the container). On start the worker logs `worker: FCM push enabled` or an ERROR saying push is disabled; send failures are logged as `FCM send failed … code=…`.
+   Undelivered missed-attendance pushes are retried every minute (up to 6 h / 10 attempts) until FCM accepts them; delivery state lives in `app_notifications.push_sent_at` / `push_attempts` (added by `migrate_db.py` and Alembic `20261221_notif_push`).
 3. Staff / Controllers / Tenant Admins must open the mobile app once after login so the FCM token is posted to `POST /portal/devices/push-token` and local 4h/30m reminders are scheduled.

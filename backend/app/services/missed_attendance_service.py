@@ -101,51 +101,28 @@ def sweep_missed_attendance(db: Session) -> dict:
             .all()
         )
         for assignment in rows:
-            if not _assignment_is_live(assignment):
-                skipped += 1
+            # One bad assignment must not stop every later missed alert (the sweep used
+            # to abort and roll back, re-sending already-delivered pushes next minute).
+            assignment_id = getattr(assignment, "id", None)
+            try:
+                c_in, c_out, c_skip = _sweep_assignment(
+                    db, company, assignment, guard_zones, now_utc
+                )
+            except Exception:
+                db.rollback()
+                logger.exception("missed attendance failed assignment=%s", assignment_id)
                 continue
-            zone = _guard_zone(db, company, assignment, guard_zones)
-            start_utc = assignment_start_utc(assignment, zone)
-            end_utc = assignment_end_utc(assignment, zone)
-            att = _attendance_for(assignment)
+            clock_in_sent += c_in
+            clock_out_sent += c_out
+            skipped += c_skip
 
-            if (
-                start_utc is not None
-                and should_flag_missed_clock_in(now_utc=now_utc, start_utc=start_utc)
-            ):
-                # Alert only — do not auto-write absent/no_show. Existing late
-                # Clock-In, payroll, and inferred unmarked status stay authoritative.
-                if _is_cancelled(att) or _has_confirmed_absence(att) or (att is not None and att.booked_at):
-                    skipped += 1
-                elif _notify(
-                    db,
-                    company=company,
-                    assignment=assignment,
-                    kind=KIND_CLOCK_IN,
-                    zone=zone,
-                    now_utc=now_utc,
-                    scheduled_label=(assignment.shift_start or "").strip(),
-                    scheduled_utc=start_utc,
-                ):
-                    clock_in_sent += 1
-
-            if (
-                end_utc is not None
-                and should_flag_missed_clock_out(now_utc=now_utc, end_utc=end_utc)
-            ):
-                if _is_cancelled(att) or att is None or not att.booked_at or att.booked_off_at:
-                    skipped += 1
-                elif _notify(
-                    db,
-                    company=company,
-                    assignment=assignment,
-                    kind=KIND_CLOCK_OUT,
-                    zone=zone,
-                    now_utc=now_utc,
-                    scheduled_label=(assignment.shift_end or "").strip(),
-                    scheduled_utc=end_utc,
-                ):
-                    clock_out_sent += 1
+    # Deliver anything whose push could not go out when its inbox row was created.
+    retry = {"retried": 0, "delivered": 0}
+    try:
+        retry = retry_pending_pushes(db, now_utc=now_utc)
+    except Exception:
+        db.rollback()
+        logger.exception("missed attendance push retry failed")
 
     if clock_in_sent or clock_out_sent:
         db.commit()
@@ -153,7 +130,135 @@ def sweep_missed_attendance(db: Session) -> dict:
         "missed_clock_in_sent": clock_in_sent,
         "missed_clock_out_sent": clock_out_sent,
         "skipped": skipped,
+        "push_retried": retry["retried"],
+        "push_retry_delivered": retry["delivered"],
     }
+
+
+def _sweep_assignment(
+    db: Session,
+    company: Company,
+    assignment: Assignment,
+    guard_zones: dict,
+    now_utc: datetime,
+) -> tuple[int, int, int]:
+    """Returns (clock_in_sent, clock_out_sent, skipped) for one assignment."""
+    if not _assignment_is_live(assignment):
+        return 0, 0, 1
+    clock_in_sent = clock_out_sent = skipped = 0
+    zone = _guard_zone(db, company, assignment, guard_zones)
+    start_utc = assignment_start_utc(assignment, zone)
+    end_utc = assignment_end_utc(assignment, zone)
+    att = _attendance_for(assignment)
+
+    if start_utc is not None and should_flag_missed_clock_in(now_utc=now_utc, start_utc=start_utc):
+        # Alert only — do not auto-write absent/no_show. Existing late
+        # Clock-In, payroll, and inferred unmarked status stay authoritative.
+        if _is_cancelled(att) or _has_confirmed_absence(att) or (att is not None and att.booked_at):
+            skipped += 1
+        elif _notify(
+            db,
+            company=company,
+            assignment=assignment,
+            kind=KIND_CLOCK_IN,
+            zone=zone,
+            now_utc=now_utc,
+            scheduled_label=(assignment.shift_start or "").strip(),
+            scheduled_utc=start_utc,
+        ):
+            clock_in_sent += 1
+
+    if end_utc is not None and should_flag_missed_clock_out(now_utc=now_utc, end_utc=end_utc):
+        if _is_cancelled(att) or att is None or not att.booked_at or att.booked_off_at:
+            skipped += 1
+        elif _notify(
+            db,
+            company=company,
+            assignment=assignment,
+            kind=KIND_CLOCK_OUT,
+            zone=zone,
+            now_utc=now_utc,
+            scheduled_label=(assignment.shift_end or "").strip(),
+            scheduled_utc=end_utc,
+        ):
+            clock_out_sent += 1
+    return clock_in_sent, clock_out_sent, skipped
+
+
+# A missed alert is only useful for a while; stop retrying once the notify window closes.
+PUSH_RETRY_WINDOW_HOURS = 6
+PUSH_RETRY_MAX_ATTEMPTS = 10
+PUSH_RETRY_BATCH = 200
+
+
+def retry_pending_pushes(db: Session, *, now_utc: Optional[datetime] = None) -> dict:
+    """Re-send missed Clock-In/Out pushes whose first delivery did not reach any device.
+
+    The inbox row is the dedupe key, so without this a push that failed at creation time
+    (device token registered later, FCM/Firebase briefly unavailable) was lost for good
+    while the in-app item still appeared. A row is retried until FCM accepts it for at
+    least one device, the window closes, or it has been attempted too often; the staff /
+    oversight recipient set is unchanged because each row already belongs to one user.
+    """
+    from app.services import fcm_push_service
+
+    now_utc = now_utc or datetime.now(timezone.utc)
+    since = now_utc - timedelta(hours=PUSH_RETRY_WINDOW_HOURS)
+    pending = (
+        db.query(AppNotification)
+        .filter(
+            AppNotification.kind.in_((KIND_CLOCK_IN, KIND_CLOCK_OUT)),
+            AppNotification.push_sent_at == None,  # noqa: E711
+            AppNotification.cleared_at == None,  # noqa: E711
+            AppNotification.created_at >= since,
+            AppNotification.push_attempts < PUSH_RETRY_MAX_ATTEMPTS,
+        )
+        .order_by(AppNotification.id.asc())
+        .limit(PUSH_RETRY_BATCH)
+        .all()
+    )
+    retried = delivered = 0
+    if not pending:
+        return {"retried": 0, "delivered": 0}
+    if not fcm_push_service.firebase_ready():
+        # Logged (throttled) by the service; rows stay pending for the next tick.
+        return {"retried": 0, "delivered": 0}
+
+    snapshot = [
+        (r.id, r.user_id, r.kind, r.title, r.body or "", r.entity_type, r.entity_id)
+        for r in pending
+    ]
+    for nid, uid, kind, title, body, entity_type, entity_id in snapshot:
+        try:
+            user = db.query(User).filter(User.id == uid).first()
+            muted = bool(getattr(user, "notification_sound_muted", False))
+            outcome = fcm_push_service.notify_after_app_notification(
+                db,
+                user_id=uid,
+                notification_id=nid,
+                kind=kind,
+                title=title,
+                body=body,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                sound=not muted,
+                tag=f"{kind}-{entity_id}",
+                data={
+                    "type": kind,
+                    "missed_event": "clock_in" if kind == KIND_CLOCK_IN else "clock_out",
+                },
+            )
+            db.commit()
+            if outcome.tokens:
+                retried += 1
+            if outcome.success:
+                delivered += 1
+        except Exception:
+            db.rollback()
+            logger.exception("missed attendance push retry failed notification=%s", nid)
+    if retried or delivered:
+        logger.info("missed attendance push retry: retried=%s delivered=%s", retried, delivered)
+    return {"retried": retried, "delivered": delivered}
 
 
 def _assignment_is_live(assignment: Assignment) -> bool:
@@ -267,6 +372,8 @@ def _notify(
         return False
 
     delivered = False
+    assignment_id = assignment.id
+    pending: list[tuple] = []
     for uid in recipients:
         user = db.query(User).filter(User.id == uid).first()
         # The scheduled time is an instant: each recipient reads it in their own zone.
@@ -305,24 +412,20 @@ def _notify(
             body=body[:500],
             entity_type="assignment",
             entity_id=assignment.id,
+            push_attempts=0,
         )
         db.add(row)
         db.flush()
         delivered = True
         muted = bool(getattr(user, "notification_sound_muted", False))
-        try:
-            fcm_push_service.notify_after_app_notification(
-                db,
-                user_id=uid,
-                notification_id=row.id,
-                kind=kind,
-                title=title,
-                body=body[:500],
-                entity_type="assignment",
-                entity_id=assignment.id,
-                sound=not muted,
-                tag=f"{kind}-{assignment.id}",
-                data={
+        pending.append(
+            (
+                row,
+                uid,
+                title,
+                body[:500],
+                not muted,
+                {
                     "type": kind,
                     "shift_date": date_str,
                     "shift_start": start,
@@ -333,8 +436,36 @@ def _notify(
                     "missed_event": "clock_in" if kind == KIND_CLOCK_IN else "clock_out",
                 },
             )
+        )
+
+    if not pending:
+        return delivered
+
+    # Persist the inbox rows BEFORE any push goes out. The row is the dedupe key, so if
+    # anything later in the sweep raised and rolled back, pushes already sent would be
+    # re-sent on the next tick (duplicates) with no row to stop them.
+    ids = [(r.id, uid_, t, b, s, d) for (r, uid_, t, b, s, d) in pending]
+    db.commit()
+
+    for notification_id, uid, push_title, push_body, sound, data in ids:
+        try:
+            fcm_push_service.notify_after_app_notification(
+                db,
+                user_id=uid,
+                notification_id=notification_id,
+                kind=kind,
+                title=push_title,
+                body=push_body,
+                entity_type="assignment",
+                entity_id=assignment_id,
+                sound=sound,
+                tag=f"{kind}-{assignment_id}",
+                data=data,
+            )
+            db.commit()
         except Exception:
-            logger.exception("%s FCM failed assignment=%s user=%s", kind, assignment.id, uid)
+            db.rollback()
+            logger.exception("%s FCM failed assignment=%s user=%s", kind, assignment_id, uid)
     return delivered
 
 

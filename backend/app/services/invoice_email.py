@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Company, Invoice, Site, User
 from app.services.invoice_currency import INVOICE_CURRENCIES
-from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
+from app.services.invoice_ref import invoice_filename, invoice_hash_label, invoice_label, invoice_no
 from app.html_safe import esc_map
 
 LOGO_CID = "company-logo"
@@ -151,6 +151,24 @@ def _insert_note(message: str, note: str, invoice_number: str) -> str:
     return message + block
 
 
+def email_subject(inv: Invoice, kind: str, amount_text: str = "", today: Optional[date] = None) -> str:
+    """Subject line naming the client (reminders) or the sender (invoice).
+
+    invoice:  "Invoice #XTPB01 from X FACILITIES GROUP LIMITED"
+    reminder: "THE HIVE BANQUETING LIMITED's Invoice #XTH01 for £418.50 is now overdue"
+              (or "... Due Gentle Reminder" while it is not yet past its due date)
+    """
+    label = invoice_hash_label(inv)
+    if kind != "reminder":
+        company = ((inv.company.name if inv.company else "") or "").strip()
+        return f"{label} from {company}" if company else label
+    client, _ = _billed_to(inv)
+    who = f"{client}'s {label}" if client else label
+    amount = f" for {amount_text}" if amount_text else ""
+    overdue = bool(inv.due_date and inv.due_date < (today or _today_in_zone()))
+    return f"{who}{amount} is now overdue" if overdue else f"{who}{amount} Due Gentle Reminder"
+
+
 def _row(label: str, value: str, *, bold: bool = False, color: str = INK, top: bool = False) -> str:
     weight = "700" if bold else "400"
     border = f"border-top:1px solid {LINE};" if top else ""
@@ -192,7 +210,7 @@ def render(
     message = _render_message(company, "payment_reminder" if reminder else "invoice_sent", ctx)
     if custom_message and custom_message.strip():
         message = _insert_note(message, custom_message, ctx["invoice_number"])
-    subject = f"Payment reminder — {invoice_label(inv)}" if reminder else invoice_label(inv)
+    subject = email_subject(inv, kind, amount_text, today)
     company_name = escape((company.name or "").strip())
 
     # ── Header: logo, company, badge, amount, due date, invoice number ──

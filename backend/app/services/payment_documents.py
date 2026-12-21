@@ -473,7 +473,10 @@ def send_invoice_receipt(
     from app.services.invoice_email import LOGO_CID, logo_png
 
     logo = logo_png(inv.company)
-    subject = f"Payment receipt — {invoice_label(inv)}"
+    from app.services.invoice_ref import invoice_hash_label
+
+    company_name = ((inv.company.name if inv.company else "") or "").strip()
+    subject = f"Payment Receipt {invoice_hash_label(inv)}" + (f" from {company_name}" if company_name else "")
     body = render_receipt_email_html(
         _invoice_receipt_document(db, inv), subject, message, receipt_filename(inv),
         f"cid:{LOGO_CID}" if logo else None,
@@ -843,7 +846,7 @@ def send_custom_receipt(db: Session, r, user_id: int, to: Optional[str], cc: Opt
     company = r.company or db.query(Company).filter(Company.id == r.company_id).first()
     message = _email_body(company, "custom_receipt", {"receipt_number": label, "amount": _money(custom_receipt_total(r), code)})
     logo = logo_png(company)
-    subject = f"Payment receipt — {label}"
+    subject = f"Payment Receipt {label}" + (f" from {company.name.strip()}" if (company.name or "").strip() else "")
     doc = _custom_receipt_document(db, r)
     body = render_receipt_email_html(doc, subject, message, custom_receipt_filename(r), f"cid:{LOGO_CID}" if logo else None)
     email_config_service.send_tenant_email(
@@ -885,7 +888,12 @@ def send_custom_receipt_reminder(db: Session, r, user_id: int, to: Optional[str]
         },
     )
     logo = logo_png(company)
-    subject = f"Payment reminder — {label}"
+    from app.services.timezone_service import today_in_zone
+
+    customer = (r.customer_name or "").strip()
+    who = f"{customer}'s Receipt {label}" if customer else f"Receipt {label}"
+    tail = "is now overdue" if due and due < today_in_zone(company) else "Due Gentle Reminder"
+    subject = f"{who} for {_money(custom_receipt_balance(r), code)} {tail}"
     doc = _custom_receipt_document(db, r)
     body = render_receipt_email_html(doc, subject, message, custom_receipt_filename(r), f"cid:{LOGO_CID}" if logo else None)
     email_config_service.send_tenant_email(

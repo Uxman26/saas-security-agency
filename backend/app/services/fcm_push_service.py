@@ -160,13 +160,13 @@ def _sound_assets_for_kind(kind: Optional[str]) -> tuple[str, str, str]:
     """
     key = (kind or "").strip().lower()
     if key in {"clock_in", "clock_out", "book_on", "book_off"}:
-        return ("controlops_book_on_off_v1", "book_on_off", "book_on_off.wav")
+        return ("controlops_book_on_off_v2", "book_on_off", "book_on_off.wav")
     if key in {"missed_clock_in", "missed_clock_out", "missed_book_on", "missed_book_off"}:
-        return ("controlops_missed_book_v1", "missed_book", "missed_book.wav")
+        return ("controlops_missed_book_v2", "missed_book", "missed_book.wav")
     if key in {"shift_reminder", "rest_reminder", "patrol_reminder", "rest_remind"}:
-        return ("controlops_rest_reminder_v1", "rest_reminder", "rest_reminder.wav")
-    # Legacy default channel kept for unrelated alerts.
-    return ("controlops_ops_alert", "alert", "alert.wav")
+        return ("controlops_rest_reminder_v2", "rest_reminder", "rest_reminder.wav")
+    # New id: Android ignores sound changes on a channel that already exists.
+    return ("controlops_ops_alert_v3", "alert", "alert.wav")
 
 
 @dataclass

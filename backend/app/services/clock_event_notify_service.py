@@ -109,7 +109,7 @@ def notify_oversight_clock_event(
         time_str = local_event.strftime("%H:%M")
         body = (
             f"{staff_name} {action.lower()}{qualifier} at {site_name} · {date_label} · "
-            f"shift {shift_span} · at {time_str} ({zone_key})"
+            f"shift {shift_span} · at {time_str}"
         )[:500]
         row = AppNotification(
             company_id=company.id,

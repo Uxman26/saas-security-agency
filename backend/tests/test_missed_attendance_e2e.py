@@ -142,7 +142,7 @@ def test_missed_clock_in_pushes_staff_controller_and_admin_once(world):
     assert msg.data["type"] == "missed_clock_in"
     assert msg.data["screen"] == "rota"
     assert msg.notification.title == "Missed Clock-In"
-    assert msg.android.notification.channel_id == "controlops_missed_book_v1"
+    assert msg.android.notification.channel_id == "controlops_missed_book_v2"
     assert msg.android.notification.sound == "missed_book"
     assert msg.apns.payload.aps.sound == "missed_book.wav"
     assert msg.apns.payload.aps.alert.title == "Missed Clock-In"

@@ -247,6 +247,8 @@ def test_clock_event_time_is_shown_in_each_recipients_own_zone(db):
         sent = notify_oversight_clock_event(db, company=company, assignment=assignment, book_off=False, event_at_utc=event)
     assert sent == 2
     bodies = {n.user_id: n.body for n in db.query(AppNotification).all()}
-    assert "at 09:00 (America/New_York)" in bodies[ny.id]
-    assert "at 19:00 (Asia/Karachi)" in bodies[pk.id]
+    assert "at 09:00" in bodies[ny.id]
+    assert "at 19:00" in bodies[pk.id]
+    assert "America/New_York" not in bodies[ny.id]
+    assert "Asia/Karachi" not in bodies[pk.id]
     assert "London" not in bodies[ny.id] + bodies[pk.id]

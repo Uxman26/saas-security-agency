@@ -230,16 +230,17 @@ def _send_one(db: Session, company: Company, assignment: Assignment, start_utc: 
         if _already_sent_to(db, company.id, uid, assignment.id, now_utc):
             continue
         user = db.query(User).filter(User.id == uid).first()
-        # Each recipient is told the start in their own timezone, with that zone named.
+        # Each recipient is told the start on their own clock. The zone name is omitted
+        # from the message; the time itself is already converted.
         rzone = zone if uid == staff_uid else timezone_service.zone_for_user(user, company)
         rlocal = start_utc.astimezone(rzone)
         rkey = getattr(rzone, "key", "local")
         rdate = rlocal.strftime("%d/%m/%Y")
         rtime = rlocal.strftime("%H:%M")
         if uid == staff_uid:
-            body = f"Your shift at {site_name} on {rdate} starts at {rtime} ({rkey})."
+            body = f"Your shift at {site_name} on {rdate} starts at {rtime}."
         else:
-            body = f"{staff_name} at {site_name} on {rdate} starts at {rtime} ({rkey})."
+            body = f"{staff_name} at {site_name} on {rdate} starts at {rtime}."
         row = AppNotification(
             company_id=company.id,
             user_id=uid,

@@ -65,6 +65,16 @@ export function parseApiInstant(iso: string | undefined | null): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+/** Drop IANA zone labels left in older notification text. The clock time stays as stored. */
+export function stripNotificationTimeZoneLabels(text: string | undefined | null): string {
+  if (!text) return '';
+  return String(text)
+    .replace(/\s*\(([A-Za-z_]+\/[A-Za-z0-9_+\-]+)\)/g, '')
+    .replace(/,\s*[A-Za-z_]+\/[A-Za-z0-9_+\-]+(?=\))/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 /** Display date+time as DD/MM/YYYY HH:MM (24h) in the viewer's own timezone. Date-only values stay calendar dates. */
 export function formatDateTimeUK(iso: string | undefined | null): string {
   if (!iso) return '';

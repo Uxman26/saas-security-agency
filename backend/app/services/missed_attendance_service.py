@@ -388,12 +388,12 @@ def _notify(
             body = (
                 f"Missed {event}: you have not clocked "
                 f"{'in' if kind == KIND_CLOCK_IN else 'out'} for {site_name} on {date_label} "
-                f"(scheduled {rwhen}, {rkey})."
+                f"(scheduled {rwhen})."
             )
         else:
             body = (
                 f"Missed {event}: {staff_name} at {site_name} on {date_label} "
-                f"(scheduled {rwhen}, {rkey})."
+                f"(scheduled {rwhen})."
             )
         if _already_sent(
             db,

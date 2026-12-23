@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -110,10 +111,25 @@ def _ensure_app():
         except Exception as e:
             logger.warning("Firebase init from explicit credentials failed: %s", e)
 
-    # ADC / GOOGLE_APPLICATION_CREDENTIALS
+    # ADC / GOOGLE_APPLICATION_CREDENTIALS. ``initialize_app()`` alone "succeeds" even when
+    # there are no credentials and no project, and then every send fails with "Project ID is
+    # required". So only accept ADC when real credentials AND a project id resolve.
     try:
-        _app = firebase_admin.initialize_app()
-        logger.info("Firebase Admin initialised from application default credentials")
+        import google.auth
+
+        adc_creds, adc_project = google.auth.default()
+        project = (
+            (getattr(settings, "firebase_project_id", None) or "").strip()
+            or (adc_project or "")
+            or (os.environ.get("GOOGLE_CLOUD_PROJECT") or "").strip()
+        )
+        if not project:
+            raise RuntimeError(
+                "application default credentials found but no project id "
+                "(set FIREBASE_PROJECT_ID)"
+            )
+        _app = firebase_admin.initialize_app(adc_creds, {"projectId": project})
+        logger.info("Firebase Admin initialised from application default credentials (project=%s)", project)
         return _app
     except Exception as e:
         # Retry after a cool-down instead of caching the failure forever.

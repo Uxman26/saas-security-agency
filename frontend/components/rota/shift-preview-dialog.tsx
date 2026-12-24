@@ -118,8 +118,8 @@ function dateParts(dk: string) {
 }
 
 /**
- * The Shift preview content for one employee, laid out for the image (and the PDF that
- * "Download rota" saves). The dialog shows the same rows.
+ * The Shift preview content for one employee, laid out for the image that "Download rota"
+ * saves. The dialog shows the same rows.
  */
 export function buildShiftImageData(
   employee: EmployeeRec,

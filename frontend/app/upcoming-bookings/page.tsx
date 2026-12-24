@@ -228,7 +228,8 @@ export default function UpcomingBookingsPage() {
         onSelect: () => void run(() => api.upcomingBookings.reopen(b.id), 'Booking reopened'),
       });
     }
-    if (canDelete && offRota) {
+    if (canDelete) {
+      const rotaNames = b.rotas.map((r) => `“${r.name}”`).join(', ');
       out.push({
         label: 'Delete',
         icon: Trash2,
@@ -236,7 +237,9 @@ export default function UpcomingBookingsPage() {
         onSelect: () =>
           toast.confirm(`Delete “${bookingName(b)}” on ${fmtShortDate(b.date)}?`, () => run(() => api.upcomingBookings.delete(b.id), 'Booking deleted'), {
             label: 'Delete',
-            description: 'This cannot be undone.',
+            description: offRota
+              ? 'This cannot be undone.'
+              : `Its shifts stay on ${rotaNames || 'the rota'}; remove them there if they are no longer needed. This cannot be undone.`,
           }),
       });
     }

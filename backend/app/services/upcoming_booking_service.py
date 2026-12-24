@@ -510,7 +510,9 @@ def reopen_booking(db: Session, user_id: int, booking_id: int) -> UpcomingBookin
 def delete_booking(db: Session, user_id: int, booking_id: int) -> None:
     company = get_company_by_user_id(db, user_id)
     b = _get(db, company.id, booking_id)
-    _require_off_rota(db, b, "delete")
+    # A booking already on a rota can still go: its shifts stay on the rota as ordinary
+    # shifts. Their bookingSlot stamps only ever match this booking's id, which is never
+    # reused, so they are harmless once it is gone.
     _log(db, user_id, b, "delete")
     db.delete(b)
     db.commit()

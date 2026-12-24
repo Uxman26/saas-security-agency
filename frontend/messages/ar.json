@@ -97,7 +97,9 @@
     "ends": "ينتهي {date}",
     "viewDashboard": "عرض لوحة التحكم",
     "muteNotifications": "كتم صوت الإشعارات",
-    "unmuteNotifications": "إلغاء كتم صوت الإشعارات"
+    "unmuteNotifications": "إلغاء كتم صوت الإشعارات",
+    "showAll": "عرض الكل ({count})",
+    "showLess": "عرض أقل"
   },
   "app": {
     "openStatus": "مفتوح",

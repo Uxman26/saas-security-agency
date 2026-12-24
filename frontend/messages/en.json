@@ -97,7 +97,9 @@
     "ends": "ends {date}",
     "viewDashboard": "View dashboard",
     "muteNotifications": "Mute Notifications",
-    "unmuteNotifications": "Unmute Notifications"
+    "unmuteNotifications": "Unmute Notifications",
+    "showAll": "Show all ({count})",
+    "showLess": "Show less"
   },
   "app": {
     "openStatus": "Open",

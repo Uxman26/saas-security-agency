@@ -16,7 +16,7 @@ import { TimeHmField, DurationHmField } from '@/components/ui/time-hm-field';
 import { useRotaShifts } from '@/contexts/rota-shifts-context';
 import { attKey, addMinutesToTime, attendanceStatusLine, attStatusLabel, buildDayRange, buildSiteIndex, buildShiftConflictMap, calcHours, clientChargeableHours, countedHoursForAttendance, dateKey, elapsedFromStart, fmtRotaDayParts, fmtShortDate, formatHoursDecimal, formatMoney, initials, isAttendanceMarked, latestShiftAdjustment, minutesBetweenTimes, normalizeAttStatus, orderDaysTodayFirst, parseDateKey, payableHoursForAttendance, payTypeRateSuffix, shiftConflictKey, shiftSiteLine, shiftsInTimeOrder, timeMins } from '@/lib/rota-shifts-utils';
 import { downloadPlannerRotaCsv, downloadPlannerRotaPdf } from '@/lib/rota-planner-export';
-import { renderShiftPreviewPdf } from '@/lib/shift-preview-image';
+import { renderShiftPreviewPng } from '@/lib/shift-preview-image';
 import { downloadBlob } from '@/lib/download-blob';
 import type { AttStatus, AttendanceRec, EmployeeRec, RotaViewMode, ShiftAdjustment, ShiftRec, ShiftType } from '@/lib/rota-shifts-types';
 import { OPEN_EMP_ID, SHIFT_COLOR_OPTS, SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, classifyShiftType, hasAgreedHours, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
@@ -1432,7 +1432,7 @@ export function RotaCalendarClient() {
     }
   }, [state, allSites]);
 
-  /** One employee's own rota as a PDF, from the staff name menu. */
+  /** One employee's own rota as a PNG image, from the staff name menu. */
   const downloadEmployeeRota = useCallback(
     async (empId: string) => {
       const emp = state.employees.find((e) => e.id === empId);
@@ -1443,14 +1443,15 @@ export function RotaCalendarClient() {
       }
       setExporting(true);
       try {
-        // The Shift preview layout (header, totals tiles, shift table), saved as a PDF.
+        // The Shift preview layout (header, totals tiles, shift table), saved as an image
+        // so it can be sent straight to the officer on WhatsApp.
         const data = buildShiftImageData(emp, state, state.rotaName, shiftPreviewSites);
-        const pdf = await renderShiftPreviewPdf(data);
+        const png = await renderShiftPreviewPng(data);
         const safe = (v: string) => v.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
-        downloadBlob(pdf, `${safe(emp.name) || 'staff'}_${safe(state.rotaName || 'rota')}.pdf`);
+        downloadBlob(png, `${safe(emp.name) || 'staff'}_${safe(state.rotaName || 'rota')}.png`);
         toast.snack(`Rota downloaded for ${emp.name}`);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'PDF download failed');
+        toast.error(err instanceof Error ? err.message : 'Image download failed');
       } finally {
         setExporting(false);
       }

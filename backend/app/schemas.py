@@ -1168,7 +1168,12 @@ class RotaDetailResponse(BaseModel):
     client_name: Optional[str] = None
     date: date
     shift_start: Optional[str] = None
+    # Current end: the approved overtime finish when one has been recorded, otherwise
+    # the scheduled end. ``scheduled_end`` keeps the original rota finish for audit.
     shift_end: Optional[str] = None
+    scheduled_end: Optional[str] = None
+    overtime_end: Optional[str] = None
+    has_overtime: bool = False
     break_minutes: int = 0
     shift_type: str = "morning"
     hours: float = 0
@@ -1709,6 +1714,7 @@ class AttendanceResponse(AttendanceBase):
     shift_date: Optional[date] = None
     shift_start: Optional[str] = None
     shift_end: Optional[str] = None
+    scheduled_end: Optional[str] = None
     has_overtime: bool = False
     has_early_finish: bool = False
     overtime_end: Optional[str] = None
@@ -3030,7 +3036,8 @@ class OvertimeRequestApprove(BaseModel):
     # Leave out to approve the time asked for; give another end to amend it.
     approved_end: Optional[str] = None
     bill_client: bool = False
-    note: Optional[str] = None
+    # Required: the approver's reason is kept on the request.
+    note: RequiredShortTextStr
 
 
 class OvertimeRequestReject(BaseModel):

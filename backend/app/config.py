@@ -24,10 +24,11 @@ class Settings(BaseSettings):
     login_max_attempts_per_account: int = 3
     login_max_attempts_per_ip: int = 20
     login_attempt_window_minutes: int = 15
-    login_lockout_minutes: int = 15
-    # Cloudflare Turnstile on browser login / signup / forgot-password. Blank = disabled.
-    # The mobile app (non-browser User-Agent) is not challenged.
+    login_lockout_minutes: int = 5
+    # Cloudflare Turnstile on browser login / signup / forgot-password, and on mobile login.
+    # Blank secret = disabled. The site key is public and is served to the mobile app.
     turnstile_secret_key: str = ""
+    turnstile_site_key: str = ""
     mail_username: str = ""
     mail_password: str = ""
     mail_from: str = "noreply@securityagency.com"

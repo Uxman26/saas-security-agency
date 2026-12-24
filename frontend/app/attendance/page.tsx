@@ -1265,7 +1265,7 @@ export default function AttendancePage() {
                                 {a.shift_start ? (
                                   <span className="text-muted-foreground">
                                     {' '}
-                                    {a.shift_start}–{a.shift_end || '?'}
+                                    {a.shift_start}–{a.overtime_end || a.shift_end || '?'}
                                   </span>
                                 ) : null}
                               </TableCell>

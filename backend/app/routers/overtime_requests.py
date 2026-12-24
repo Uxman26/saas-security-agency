@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User
-from app.rbac import require_module
+from app.rbac import require_module, require_overtime_request_access
 from app.schemas import (
     OvertimeRequestApprove,
     OvertimeRequestCounts,
@@ -39,7 +39,7 @@ def list_requests(
     start_date: Optional[date] = None,
     end_date: Optional[date] = None,
     db: Session = Depends(get_db),
-    user: User = Depends(require_module("rota", "view")),
+    user: User = Depends(require_overtime_request_access()),
 ):
     rows = service.list_requests(
         db,
@@ -68,7 +68,7 @@ def request_counts(
 def create_request(
     body: OvertimeRequestCreate,
     db: Session = Depends(get_db),
-    user: User = Depends(require_module("rota", "view")),
+    user: User = Depends(require_overtime_request_access()),
 ):
     r = service.create_request(db, user.id, body.assignment_id, body.actual_end, body.reason)
     return _one(db, user, r)
@@ -78,7 +78,7 @@ def create_request(
 def cancel_request(
     request_id: int,
     db: Session = Depends(get_db),
-    user: User = Depends(require_module("rota", "view")),
+    user: User = Depends(require_overtime_request_access()),
 ):
     return _one(db, user, service.cancel_request(db, user.id, request_id))
 

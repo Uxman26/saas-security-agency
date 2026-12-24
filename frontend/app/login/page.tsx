@@ -188,7 +188,7 @@ function LoginForm() {
         toast.error(resetReq.message || 'Password reset required.');
         return;
       }
-      toast.error(err instanceof Error ? err.message : 'The email or password is incorrect.');
+      toast.error(err instanceof Error ? err.message : 'Email/phone or password was wrong');
     } finally {
       setLoading(false);
     }

@@ -358,6 +358,8 @@ def list_rota_details(
             agreed_early_client = a.early_chargeable_hours
         if agreed_early is not None:
             payable = agreed_early
+        scheduled_end = a.shift_end
+        overtime_end = ot_log.new_end if ot_log and ot_log.new_end else None
         out.append(
             RotaDetailResponse(
                 id=a.id,
@@ -369,7 +371,12 @@ def list_rota_details(
                 client_name=cli.name if cli else None,
                 date=a.date,
                 shift_start=a.shift_start,
-                shift_end=a.shift_end,
+                # Show the approved finish. The assignment row itself stays on the
+                # original scheduled end so payroll and the request history can audit it.
+                shift_end=overtime_end or scheduled_end,
+                scheduled_end=scheduled_end,
+                overtime_end=overtime_end,
+                has_overtime=bool(overtime_end),
                 break_minutes=a.break_minutes or 0,
                 shift_type=st,
                 hours=round(hrs, 2),
@@ -506,6 +513,10 @@ def _planner_shift_details(
                 for sh in day_shifts or []:
                     start_t = (sh.get("start") or "").strip()
                     end_t = (sh.get("end") or "").strip()
+                    # Fingerprint against the scheduled end so an approved extension,
+                    # which moves planner ``end`` but not the assignment's scheduled end,
+                    # does not list the same shift twice.
+                    scheduled_t = (sh.get("scheduledEnd") or end_t or "").strip()
                     site_name = (sh.get("site") or "").strip()
                     site = site_by_name.get(site_name.lower()) if site_name else None
                     sid = site.id if site else None
@@ -513,7 +524,7 @@ def _planner_shift_details(
                     match_gid = None if is_open else gid
                     if not scope.matches(sid, match_gid):
                         continue
-                    fp = ("open", d, start_t, end_t, sid) if is_open else _shift_fingerprint(gid, d, start_t, end_t, sid)
+                    fp = ("open", d, start_t, scheduled_t, sid) if is_open else _shift_fingerprint(gid, d, start_t, scheduled_t, sid)
                     if fp in seen:
                         continue
                     seen.add(fp)
@@ -533,6 +544,7 @@ def _planner_shift_details(
                             date=d,
                             shift_start=start_t or None,
                             shift_end=end_t or None,
+                            scheduled_end=scheduled_t or None,
                             break_minutes=break_m,
                             shift_type=normalize_shift_type(
                                 sh.get("shiftType") or sh.get("shift_type"),

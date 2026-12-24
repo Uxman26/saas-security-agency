@@ -145,8 +145,11 @@ def test_approval_pays_moves_rota_and_cannot_pay_twice(world):
     w = world
     a, plan = _shift(w)
     r = svc.create_request(w.db, w.staff.id, a.id, "22:45", "Cover")
-    r = svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note=None)
+    with pytest.raises(HTTPException):
+        svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note=None)
+    r = svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note="Client agreed the cover")
     assert r.status == "approved" and r.approved_minutes == 30 and r.overtime_log_id
+    assert r.review_note == "Client agreed the cover" and r.reviewed_by == w.admin.id and r.reviewed_at
     assert _paid_hours(w, a) == 8.75
     sh = _planner_shift(w, plan)
     assert sh["end"] == "22:45" and sh["scheduledEnd"] == "22:15"
@@ -156,7 +159,7 @@ def test_approval_pays_moves_rota_and_cannot_pay_twice(world):
     w.db.refresh(a)
     assert a.shift_end == "22:15"
     with pytest.raises(HTTPException) as e:
-        svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note=None)
+        svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note="Again")
     assert e.value.status_code == 409
     assert w.db.query(ShiftOvertimeLog).count() == 1
     assert w.db.query(AppNotification).filter(
@@ -213,7 +216,7 @@ def test_staff_cannot_decide(world):
     a, _ = _shift(w)
     r = svc.create_request(w.db, w.staff.id, a.id, "22:45", "Cover")
     with pytest.raises(HTTPException) as e:
-        svc.approve_request(w.db, w.staff.id, r.id, approved_end=None, bill_client=False, note=None)
+        svc.approve_request(w.db, w.staff.id, r.id, approved_end=None, bill_client=False, note="No")
     assert e.value.status_code == 403
 
 
@@ -221,7 +224,7 @@ def test_next_request_runs_on_from_approved_end(world):
     w = world
     a, _ = _shift(w)
     r = svc.create_request(w.db, w.staff.id, a.id, "22:45", "Cover")
-    svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note=None)
+    svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note="Agreed")
     with pytest.raises(HTTPException):
         svc.create_request(w.db, w.staff.id, a.id, "22:30", "Overlaps the approved time")
     r2 = svc.create_request(w.db, w.staff.id, a.id, "23:00", "Stayed longer")
@@ -234,7 +237,7 @@ def test_stale_request_cannot_be_approved(world):
     r = svc.create_request(w.db, w.staff.id, a.id, "22:45", "Cover")
     record_overtime(w.db, w.admin.id, a.id, "23:00", "Manager recorded")
     with pytest.raises(HTTPException) as e:
-        svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note=None)
+        svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note="Agreed")
     assert e.value.status_code == 409
 
 
@@ -245,3 +248,37 @@ def test_staff_using_old_mobile_endpoint_gets_a_request(world):
     assert out["status"] == "pending" and out["new_end"] == "22:45"
     assert w.db.query(ShiftOvertimeLog).count() == 0
     assert w.db.query(OvertimeRequest).count() == 1
+
+
+def test_extend_time_while_clocked_in_can_end_later_today(world):
+    w = world
+    now = datetime.now()
+    start_dt = now - timedelta(hours=2)
+    asked = now + timedelta(hours=2, minutes=10)
+    if start_dt.date() != now.date() or asked.date() != now.date():
+        pytest.skip("needs a shift that starts and is extended on the same day")
+    a, _ = _shift(w, start=start_dt.strftime("%H:%M"), end=(now - timedelta(minutes=5)).strftime("%H:%M"), day=now.date())
+    att = w.db.query(Attendance).filter(Attendance.assignment_id == a.id).first()
+    att.booked_off_at = None
+    w.db.commit()
+    r = svc.create_request(w.db, w.staff.id, a.id, asked.strftime("%H:%M"), "Client asked us to stay")
+    assert r.status == "pending"
+    assert r.scheduled_end == a.shift_end
+    assert a.shift_start == r.shift_start
+
+
+def test_approved_extension_is_the_shift_end_on_the_rota(world):
+    from app.services.rota_service import list_rota_details
+
+    w = world
+    a, _ = _shift(w)
+    r = svc.create_request(w.db, w.staff.id, a.id, "22:45", "Cover")
+    svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=False, note="Agreed with the client")
+    rows = list_rota_details(w.db, w.admin.id, YESTERDAY, YESTERDAY, guard_id=w.guard.id)
+    match = [row for row in rows if row.id == a.id]
+    assert len(match) == 1
+    assert match[0].shift_start == "14:00"
+    assert match[0].shift_end == "22:45"
+    assert match[0].scheduled_end == "22:15"
+    w.db.refresh(a)
+    assert a.shift_end == "22:15"

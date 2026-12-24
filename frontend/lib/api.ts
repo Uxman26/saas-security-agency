@@ -723,7 +723,7 @@ export const api = {
       request<OvertimeRequest>('/overtime-requests', { method: 'POST', body: JSON.stringify(data) }),
     cancel: (id: number): Promise<OvertimeRequest> =>
       request<OvertimeRequest>(`/overtime-requests/${id}/cancel`, { method: 'POST' }),
-    approve: (id: number, data: { approved_end?: string; bill_client: boolean; note?: string }): Promise<OvertimeRequest> =>
+    approve: (id: number, data: { approved_end?: string; bill_client: boolean; note: string }): Promise<OvertimeRequest> =>
       request<OvertimeRequest>(`/overtime-requests/${id}/approve`, { method: 'POST', body: JSON.stringify(data) }),
     reject: (id: number, reason: string): Promise<OvertimeRequest> =>
       request<OvertimeRequest>(`/overtime-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),

@@ -1221,6 +1221,9 @@ export interface RotaDetail {
   date: string;
   shift_start?: string;
   shift_end?: string;
+  scheduled_end?: string | null;
+  overtime_end?: string | null;
+  has_overtime?: boolean;
   break_minutes: number;
   shift_type: string;
   hours: number;

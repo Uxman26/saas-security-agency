@@ -394,7 +394,7 @@ export default function MyPortalPage() {
                                       </span>
                                     );
                                   }
-                                  // Only once the shift has started; time not yet worked cannot be claimed.
+                                  // Shown once the shift day has started. A clocked-in guard may ask to finish later today.
                                   if (r.date > today || !r.shift_start || !r.shift_end) return null;
                                   return (
                                     <span className="inline-flex flex-wrap items-center gap-1.5">

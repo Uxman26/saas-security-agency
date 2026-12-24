@@ -7,7 +7,7 @@ from typing import Optional
 from datetime import date
 from app.database import get_db
 from app.models import User
-from app.rbac import require_module
+from app.rbac import require_module, require_overtime_record_access
 from app.services import assignment_service
 from app.services import rota_plan_service
 from app.services import rota_service
@@ -268,7 +268,7 @@ def record_assignment_overtime(
     assignment_id: int,
     body: ShiftOvertimeRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_module("rota", "log_overtime")),
+    current_user: User = Depends(require_overtime_record_access()),
 ):
     return shift_adjustment_service.record_overtime(db, current_user.id, assignment_id, body.new_end, body.reason)
 

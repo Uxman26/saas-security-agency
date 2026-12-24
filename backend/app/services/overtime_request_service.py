@@ -12,7 +12,10 @@ Rules:
     end of overtime already recorded), so approved periods cannot overlap.
   * A request is decided once. Approval takes a row lock and sets ``overtime_log_id``,
     so approving twice cannot pay twice.
-  * Rejection needs a reason, leaves hours alone, and flags the time for payroll review.
+  * Approval and rejection both need a reason, kept on the request with who decided and when.
+  * Rejection leaves hours alone and flags the time for payroll review.
+  * The assignment keeps its original scheduled end. The approved end is the shift's
+    current end everywhere times are shown, and the original start and end stay on the request.
 """
 
 from __future__ import annotations
@@ -324,10 +327,14 @@ def create_request(db: Session, user_id: int, assignment_id: int, actual_end: st
 
     zone = timezone_service.zone_for_company(company)
     now_local = datetime.now(timezone.utc).astimezone(zone).replace(tzinfo=None)
-    if _end_datetime(a.date, start, end) > now_local + FUTURE_TOLERANCE:
+    att = _attendance(db, a)
+    still_on_shift = bool(att and att.booked_at and not att.booked_off_at)
+    shift_started = _end_datetime(a.date, start, start) <= now_local + FUTURE_TOLERANCE
+    # Extend Time is asked for while the guard is still clocked in, so the new finish
+    # is allowed to be later today. After clock-out, only time already worked can be claimed.
+    if _end_datetime(a.date, start, end) > now_local + FUTURE_TOLERANCE and not (still_on_shift and shift_started):
         raise HTTPException(status_code=400, detail="Overtime can only be requested once it has been worked.")
 
-    att = _attendance(db, a)
     r = OvertimeRequest(
         company_id=company.id,
         assignment_id=a.id,
@@ -388,6 +395,9 @@ def approve_request(
     r = _get(db, company.id, request_id, lock=True)
     if r.status != PENDING:
         raise HTTPException(status_code=409, detail=f"This request has already been {r.status}.")
+    note = (note or "").strip()
+    if not note:
+        raise HTTPException(status_code=400, detail="A reason is required to approve overtime")
     a = None
     if r.assignment_id:
         a = db.query(Assignment).options(joinedload(Assignment.site)).filter(Assignment.id == r.assignment_id).first()
@@ -446,7 +456,7 @@ def approve_request(
     r.bill_client = bool(bill_client)
     r.reviewed_by = user.id
     r.reviewed_at = datetime.now(timezone.utc)
-    r.review_note = (note or "").strip()[:1000] or None
+    r.review_note = note[:1000]
     r.overtime_log_id = log.id
     _add_history(
         r,
@@ -724,6 +734,24 @@ def _notify_managers(db: Session, company: Company, r: OvertimeRequest, a: Assig
         f"{r.shift_date.strftime('%d %b %Y')} · shift {r.shift_start}–{r.scheduled_end}, finished {r.requested_end}"
     )
     ids = [uid for uid in _oversight_user_ids(db, company, a.site_id) if uid != r.requested_by]
+    # Anyone who can decide rota changes, including controllers and admins whose role
+    # name does not contain an oversight word, still needs the request.
+    from app.rbac import user_has_permission_db
+    from app.services import membership_service
+    from app.services.portal_access import is_portal_role, pinned_site_ids
+
+    seen = set(ids)
+    for user in membership_service.users_in_company(db, company.id):
+        if user.id in seen or user.id == r.requested_by or getattr(user, "is_active", True) is False:
+            continue
+        if is_portal_role(user):
+            continue
+        pinned = pinned_site_ids(db, user)
+        if pinned is not None and a.site_id not in pinned and user.id != company.admin_id:
+            continue
+        if user.id == company.admin_id or user_has_permission_db(db, user, "rota.edit"):
+            ids.append(user.id)
+            seen.add(user.id)
     try:
         _push(db, company, ids, kind=KIND_REQUESTED, title="New overtime request", body=body, r=r)
     except Exception:

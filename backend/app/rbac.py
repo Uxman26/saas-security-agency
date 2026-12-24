@@ -384,6 +384,53 @@ def require_module(module_key: str, action: str):
     return checker
 
 
+def require_overtime_request_access():
+    """Staff may raise and follow their own overtime requests without rota.view.
+
+    Managers keep the existing rota.view grant. Portal clients are refused in the service.
+    """
+
+    def checker(
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> User:
+        from app.services.plan_enforcement import enforce_module_entitlement
+        from app.services.portal_access import is_staff_portal_user
+
+        if user_has_permission_db(db, user, "rota.view"):
+            enforce_module_entitlement(db, user, "rota")
+            return user
+        # Staff legacy grants use portal.rota.*, not rota.view. The service still
+        # limits them to their own linked guard.
+        if is_staff_portal_user(user):
+            enforce_module_entitlement(db, user, "my_portal")
+            return user
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+
+    return checker
+
+
+def require_overtime_record_access():
+    """Managers record overtime. Staff using the older mobile endpoint may only request it."""
+
+    def checker(
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> User:
+        from app.services.plan_enforcement import enforce_module_entitlement
+        from app.services.portal_access import is_staff_portal_user
+
+        if user_has_permission_db(db, user, "rota.log_overtime"):
+            enforce_module_entitlement(db, user, "rota")
+            return user
+        if is_staff_portal_user(user):
+            enforce_module_entitlement(db, user, "my_portal")
+            return user
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+
+    return checker
+
+
 def require_internal_module(module_key: str, action: str):
     """require_module, plus a hard refusal for the outward-facing portal roles.
 

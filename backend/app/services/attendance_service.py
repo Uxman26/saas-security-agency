@@ -122,6 +122,34 @@ def _site_location_label(site) -> str:
     return ", ".join(p for p in parts if p)
 
 
+def overtime_end_for(db: Session, assignment: Assignment) -> Optional[str]:
+    """Approved or recorded overtime finish for this shift, if any."""
+    if assignment is None:
+        return None
+    log = (
+        db.query(ShiftOvertimeLog)
+        .filter(ShiftOvertimeLog.assignment_id == assignment.id)
+        .order_by(ShiftOvertimeLog.id.desc())
+        .first()
+    )
+    att = (
+        db.query(Attendance)
+        .filter(Attendance.assignment_id == assignment.id, Attendance.guard_id == assignment.guard_id)
+        .first()
+    )
+    ot = recorded_overtime(log, att)
+    return (ot.new_end or "").strip() or None if ot else None
+
+
+def effective_shift_end_dt(db: Session, assignment: Assignment):
+    """Wall-clock end used for clock-out and missed book-off: overtime finish if recorded."""
+    end = _assignment_shift_end_dt(assignment)
+    overtime_end = overtime_end_for(db, assignment)
+    if overtime_end:
+        return _combine_hhmm(assignment.date, overtime_end, after=_assignment_shift_start_dt(assignment)) or end
+    return end
+
+
 def scheduled_shift_hours(assignment) -> Optional[float]:
     start = _assignment_shift_start_dt(assignment)
     end = _assignment_shift_end_dt(assignment)
@@ -474,7 +502,8 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance], company=None) -
                 site_name=(a.site.name if a and a.site else None),
                 shift_date=a.date if a else None,
                 shift_start=a.shift_start if a else None,
-                shift_end=a.shift_end if a else None,
+                shift_end=(ot.new_end if ot and ot.new_end else (a.shift_end if a else None)),
+                scheduled_end=a.shift_end if a else None,
                 has_overtime=bool(ot),
                 has_early_finish=bool(ef),
                 overtime_end=ot.new_end if ot else None,
@@ -657,7 +686,7 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
     shift_dt = _assignment_shift_start_dt(a)
     if data.at_shift_time and not staff_portal:
         # Marked from the office: on time, at the rota'd start or end.
-        at = _assignment_shift_end_dt(a) if data.book_off else shift_dt
+        at = effective_shift_end_dt(db, a) if data.book_off else shift_dt
         if at is not None:
             now = at.replace(tzinfo=None)
             now_utc = now.replace(tzinfo=_company_zone(company)).astimezone(timezone.utc)
@@ -722,7 +751,7 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
             )
 
     reason = (getattr(data, "note", None) or "").strip()
-    shift_end_dt = _assignment_shift_end_dt(a)
+    shift_end_dt = effective_shift_end_dt(db, a)
     is_late_arrival = (
         not data.book_off
         and shift_dt is not None

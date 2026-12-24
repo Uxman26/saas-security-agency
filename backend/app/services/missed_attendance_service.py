@@ -36,8 +36,13 @@ KIND_CLOCK_IN = "missed_clock_in"
 KIND_CLOCK_OUT = "missed_clock_out"
 
 
-def assignment_end_utc(assignment: Assignment, zone) -> Optional[datetime]:
-    end = _assignment_shift_end_dt(assignment)
+def assignment_end_utc(assignment: Assignment, zone, db=None) -> Optional[datetime]:
+    if db is not None:
+        from app.services.attendance_service import effective_shift_end_dt
+
+        end = effective_shift_end_dt(db, assignment)
+    else:
+        end = _assignment_shift_end_dt(assignment)
     if end is None:
         return None
     if end.tzinfo is None:
@@ -148,7 +153,7 @@ def _sweep_assignment(
     clock_in_sent = clock_out_sent = skipped = 0
     zone = _guard_zone(db, company, assignment, guard_zones)
     start_utc = assignment_start_utc(assignment, zone)
-    end_utc = assignment_end_utc(assignment, zone)
+    end_utc = assignment_end_utc(assignment, zone, db)
     att = _attendance_for(assignment)
 
     if start_utc is not None and should_flag_missed_clock_in(now_utc=now_utc, start_utc=start_utc):
@@ -351,7 +356,9 @@ def _notify(
     date_str = shift_date.isoformat() if shift_date else ""
     date_label = shift_date.strftime("%d/%m/%Y") if shift_date else date_str
     start = (assignment.shift_start or "").strip()
-    end = (assignment.shift_end or "").strip()
+    from app.services.attendance_service import overtime_end_for
+
+    end = (overtime_end_for(db, assignment) or assignment.shift_end or "").strip()
     zone_key = getattr(zone, "key", "local")
     event = "Clock-In" if kind == KIND_CLOCK_IN else "Clock-Out"
     title = f"Missed {event}"
@@ -538,7 +545,7 @@ def list_missed_attendance(
             continue
 
         start_utc = assignment_start_utc(assignment, zone)
-        end_utc = assignment_end_utc(assignment, zone)
+        end_utc = assignment_end_utc(assignment, zone, db)
         guard = assignment.guard
         site = assignment.site
         staff_name = (
@@ -557,7 +564,7 @@ def list_missed_attendance(
                 site_name=site_name,
                 date=assignment.date,
                 shift_start=(assignment.shift_start or None),
-                shift_end=(assignment.shift_end or None),
+                shift_end=(overtime_end_for(db, assignment) or assignment.shift_end or None),
                 kind=kind,
                 attendance_id=att.id if att else None,
             )

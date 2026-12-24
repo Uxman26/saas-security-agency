@@ -98,12 +98,16 @@ export function OvertimeReviewDialog({
       toast.warning(`The approved finish must be after ${r.base_end}`);
       return;
     }
+    if (!note.trim()) {
+      toast.warning('Give a reason for approving the overtime');
+      return;
+    }
     setBusy(true);
     try {
       const out = await api.overtimeRequests.approve(r.id, {
         approved_end: amended ? end : undefined,
         bill_client: bill,
-        note: note.trim() || undefined,
+        note: note.trim(),
       });
       toast.success(`Overtime approved: +${otMins(out.approved_minutes)} for ${out.guard_name}`);
       onDone(out);
@@ -241,7 +245,7 @@ export function OvertimeReviewDialog({
               </p>
             )}
             <div className="space-y-1.5">
-              <Label>{rejecting ? 'Reason for rejecting (required)' : 'Management remarks (optional)'}</Label>
+              <Label>{rejecting ? 'Reason for rejecting (required)' : 'Reason for approving (required)'}</Label>
               <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} maxLength={1000} />
             </div>
           </div>
@@ -284,7 +288,7 @@ export function OvertimeReviewDialog({
                 >
                   Reject request
                 </Button>
-                <Button className="bg-emerald-700 text-white hover:bg-emerald-800" onClick={() => void approve()} disabled={busy || mins <= 0}>
+                <Button className="bg-emerald-700 text-white hover:bg-emerald-800" onClick={() => void approve()} disabled={busy || mins <= 0 || !note.trim()}>
                   <Check className="mr-1.5 size-4" />
                   {busy ? 'Approving…' : amended ? 'Approve amended overtime' : 'Approve overtime'}
                 </Button>

@@ -5,7 +5,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.services.turnstile_service import require_turnstile
+from app.services.turnstile_service import require_turnstile, turnstile_public_config
 from app.models import User, Company
 from app.schemas import (
     EmailAvailabilityRequest,
@@ -55,6 +55,12 @@ from app.services.module_service import parse_modules, path_allowed_by_modules
 from app.storage_paths import resolve_storage_path
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get("/turnstile")
+def turnstile_config():
+    """Public Turnstile site key for the mobile login widget. Never returns the secret."""
+    return turnstile_public_config()
 
 
 def _signup_response(db: Session, user: User, receipt, needs_verify: bool, trial: dict) -> SignupResponse:

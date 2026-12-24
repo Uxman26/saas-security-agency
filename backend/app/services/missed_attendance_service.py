@@ -196,14 +196,25 @@ PUSH_RETRY_MAX_ATTEMPTS = 10
 PUSH_RETRY_BATCH = 200
 
 
-def retry_pending_pushes(db: Session, *, now_utc: Optional[datetime] = None) -> dict:
-    """Re-send missed Clock-In/Out pushes whose first delivery did not reach any device.
+OVERTIME_PUSH_KINDS = ("overtime_request", "overtime_approved", "overtime_rejected")
+_OVERTIME_STATUS = {
+    "overtime_request": "pending",
+    "overtime_approved": "approved",
+    "overtime_rejected": "rejected",
+}
 
-    The inbox row is the dedupe key, so without this a push that failed at creation time
-    (device token registered later, FCM/Firebase briefly unavailable) was lost for good
-    while the in-app item still appeared. A row is retried until FCM accepts it for at
-    least one device, the window closes, or it has been attempted too often; the staff /
-    oversight recipient set is unchanged because each row already belongs to one user.
+
+def retry_pending_pushes(db: Session, *, now_utc: Optional[datetime] = None) -> dict:
+    """Re-send pushes whose first delivery did not reach any device.
+
+    Covers missed Clock-In/Out and overtime / extend-time request, approval and
+    rejection alerts. The inbox row is the dedupe key, so without this a push that
+    failed at creation time (device token registered later, FCM/Firebase briefly
+    unavailable) was lost for good while the in-app item still appeared. A row is
+    retried until FCM accepts it for at least one device, the window closes, or it
+    has been attempted too often. The recipient set is unchanged because each row
+    already belongs to one user. The same notification tag is reused so a later
+    success replaces the alert instead of stacking a second one.
     """
     from app.services import fcm_push_service
 
@@ -212,7 +223,7 @@ def retry_pending_pushes(db: Session, *, now_utc: Optional[datetime] = None) -> 
     pending = (
         db.query(AppNotification)
         .filter(
-            AppNotification.kind.in_((KIND_CLOCK_IN, KIND_CLOCK_OUT)),
+            AppNotification.kind.in_((KIND_CLOCK_IN, KIND_CLOCK_OUT, *OVERTIME_PUSH_KINDS)),
             AppNotification.push_sent_at == None,  # noqa: E711
             AppNotification.cleared_at == None,  # noqa: E711
             AppNotification.created_at >= since,
@@ -248,10 +259,7 @@ def retry_pending_pushes(db: Session, *, now_utc: Optional[datetime] = None) -> 
                 entity_id=entity_id,
                 sound=not muted,
                 tag=f"{kind}-{entity_id}",
-                data={
-                    "type": kind,
-                    "missed_event": "clock_in" if kind == KIND_CLOCK_IN else "clock_out",
-                },
+                data=_retry_push_data(kind, entity_id),
             )
             db.commit()
             if outcome.tokens:
@@ -264,6 +272,19 @@ def retry_pending_pushes(db: Session, *, now_utc: Optional[datetime] = None) -> 
     if retried or delivered:
         logger.info("missed attendance push retry: retried=%s delivered=%s", retried, delivered)
     return {"retried": retried, "delivered": delivered}
+
+
+def _retry_push_data(kind: str, entity_id: Optional[int]) -> dict:
+    if kind in _OVERTIME_STATUS:
+        return {
+            "type": kind,
+            "overtime_request_id": str(entity_id) if entity_id is not None else "",
+            "status": _OVERTIME_STATUS[kind],
+        }
+    return {
+        "type": kind,
+        "missed_event": "clock_in" if kind == KIND_CLOCK_IN else "clock_out",
+    }
 
 
 def _assignment_is_live(assignment: Assignment) -> bool:

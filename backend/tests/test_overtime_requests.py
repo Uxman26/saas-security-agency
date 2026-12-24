@@ -128,8 +128,43 @@ def test_request_is_pending_and_changes_nothing(world):
     assert w.db.query(ShiftOvertimeLog).count() == 0
     assert _planner_shift(w, plan)["end"] == "22:15"
     assert _paid_hours(w, a) == 8.25
-    notified = {n.user_id for n in w.db.query(AppNotification).filter(AppNotification.kind == "overtime_request")}
+    rows = w.db.query(AppNotification).filter(AppNotification.kind == "overtime_request").all()
+    notified = {n.user_id for n in rows}
     assert w.admin.id in notified and w.staff.id not in notified
+    assert rows and "Status: pending" in (rows[0].body or "")
+    assert "extend time" in (rows[0].body or "")
+
+
+def test_controller_is_notified_and_rejection_reaches_staff(world):
+    w = world
+    controller = User(
+        email="controller@t.co",
+        full_name="Site Controller",
+        password_hash="x",
+        role="controller",
+        is_active=True,
+        company_id=w.company.id,
+    )
+    w.db.add(controller)
+    w.db.commit()
+    a, _ = _shift(w)
+    r = svc.create_request(w.db, w.staff.id, a.id, "22:45", "Client asked us to stay")
+    notified = {
+        n.user_id
+        for n in w.db.query(AppNotification).filter(AppNotification.kind == "overtime_request")
+    }
+    assert controller.id in notified and w.admin.id in notified
+    svc.reject_request(w.db, controller.id, r.id, "Cover was not agreed")
+    rejected = w.db.query(AppNotification).filter(
+        AppNotification.kind == "overtime_rejected", AppNotification.user_id == w.staff.id
+    ).all()
+    assert len(rejected) == 1
+    assert "Status: rejected" in (rejected[0].body or "")
+    assert "Cover was not agreed" in (rejected[0].body or "")
+    # A second decision must not create another staff alert.
+    with pytest.raises(HTTPException):
+        svc.reject_request(w.db, w.admin.id, r.id, "Again")
+    assert w.db.query(AppNotification).filter(AppNotification.kind == "overtime_rejected").count() == 1
 
 
 def test_duplicate_pending_request_is_refused(world):
@@ -162,9 +197,12 @@ def test_approval_pays_moves_rota_and_cannot_pay_twice(world):
         svc.approve_request(w.db, w.admin.id, r.id, approved_end=None, bill_client=True, note="Again")
     assert e.value.status_code == 409
     assert w.db.query(ShiftOvertimeLog).count() == 1
-    assert w.db.query(AppNotification).filter(
+    approved = w.db.query(AppNotification).filter(
         AppNotification.kind == "overtime_approved", AppNotification.user_id == w.staff.id
-    ).count() == 1
+    ).all()
+    assert len(approved) == 1
+    assert "Status: approved" in (approved[0].body or "")
+    assert "22:45" in (approved[0].body or "")
 
 
 def test_amended_unbilled_approval(world):

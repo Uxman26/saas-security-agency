@@ -235,12 +235,19 @@ def send_to_user_detailed(
     android_sound = android_raw if sound else None
     ios_sound = ios_file if sound else None
 
+    collapse = (tag or "").strip()[:64] or None
+    apns_headers = {"apns-priority": "10", "apns-push-type": "alert"}
+    if collapse:
+        # Same event replaces an earlier banner instead of stacking a duplicate.
+        apns_headers["apns-collapse-id"] = collapse
+
     message = messaging.MulticastMessage(
         notification=messaging.Notification(title=title, body=body),
         data=payload,
         tokens=tokens,
         android=messaging.AndroidConfig(
             priority="high",
+            collapse_key=collapse,
             notification=messaging.AndroidNotification(
                 channel_id=android_channel,
                 sound=android_sound,
@@ -252,7 +259,7 @@ def send_to_user_detailed(
             ),
         ),
         apns=messaging.APNSConfig(
-            headers={"apns-priority": "10", "apns-push-type": "alert"},
+            headers=apns_headers,
             payload=messaging.APNSPayload(
                 aps=messaging.Aps(
                     alert=messaging.ApsAlert(title=title, body=body),

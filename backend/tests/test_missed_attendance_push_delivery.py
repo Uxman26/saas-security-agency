@@ -82,6 +82,27 @@ def test_undelivered_push_is_retried_and_marked_sent(db):
     send.assert_not_called()
 
 
+def test_undelivered_overtime_push_is_retried_once(db):
+    row = _row(db, kind="overtime_approved")
+    row.entity_type = "overtime_request"
+    row.entity_id = 17
+    row.title = "Extend time approved"
+    row.body = "Status: approved. Shift now ends 22:45"
+    db.commit()
+    result, send = _retry(db, SendOutcome(success=1, tokens=1))
+    assert result == {"retried": 1, "delivered": 1}
+    kwargs = send.call_args.kwargs
+    assert kwargs["tag"] == "overtime_approved-17"
+    assert kwargs["data"]["status"] == "approved"
+    assert kwargs["data"]["overtime_request_id"] == "17"
+    db.refresh(row)
+    assert row.push_sent_at is not None
+
+    result, send = _retry(db, SendOutcome(success=1, tokens=1))
+    assert result == {"retried": 0, "delivered": 0}
+    send.assert_not_called()
+
+
 def test_no_device_token_stays_pending_without_burning_attempts(db):
     row = _row(db)
     result, _ = _retry(db, SendOutcome(success=0, tokens=0, reason="no_tokens"))

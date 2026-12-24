@@ -729,10 +729,14 @@ def _notify_managers(db: Session, company: Company, r: OvertimeRequest, a: Assig
 
     staff = (a.guard.full_name if a.guard else "") or "A staff member"
     site = (a.site.name if a.site else "") or "site"
+    reason = (r.reason or "").strip()
     body = (
-        f"{staff} requested {_mins_label(r.requested_minutes)} of overtime · {site} · "
-        f"{r.shift_date.strftime('%d %b %Y')} · shift {r.shift_start}–{r.scheduled_end}, finished {r.requested_end}"
+        f"Status: pending. {staff} requested {_mins_label(r.requested_minutes)} overtime / extend time · "
+        f"{site} · {r.shift_date.strftime('%d %b %Y')} · shift {r.shift_start}–{r.scheduled_end}, "
+        f"requested finish {r.requested_end}"
     )
+    if reason:
+        body += f" · {reason}"
     ids = [uid for uid in _oversight_user_ids(db, company, a.site_id) if uid != r.requested_by]
     # Anyone who can decide rota changes, including controllers and admins whose role
     # name does not contain an oversight word, still needs the request.
@@ -753,7 +757,7 @@ def _notify_managers(db: Session, company: Company, r: OvertimeRequest, a: Assig
             ids.append(user.id)
             seen.add(user.id)
     try:
-        _push(db, company, ids, kind=KIND_REQUESTED, title="New overtime request", body=body, r=r)
+        _push(db, company, ids, kind=KIND_REQUESTED, title="New extend time request", body=body, r=r)
     except Exception:
         logger.exception("could not notify managers of overtime request %s", r.id)
 
@@ -770,14 +774,20 @@ def _notify_staff(db: Session, company: Company, r: OvertimeRequest, *, approved
     site = (r.site.name if r.site else "") or "your shift"
     day = r.shift_date.strftime("%d %b %Y")
     if approved:
-        title = "Overtime approved"
-        body = f"{_mins_label(r.approved_minutes or 0)} of overtime approved · {site} · {day} · shift now ends {r.approved_end}"
+        title = "Extend time approved"
+        body = (
+            f"Status: approved. {_mins_label(r.approved_minutes or 0)} overtime / extend time approved · "
+            f"{site} · {day} · shift now ends {r.approved_end}"
+        )
         if r.review_note:
             body += f" · {r.review_note}"
         kind = KIND_APPROVED
     else:
-        title = "Overtime rejected"
-        body = f"Your overtime request for {site} on {day} was rejected: {r.review_note}"
+        title = "Extend time rejected"
+        body = (
+            f"Status: rejected. Your overtime / extend time request for {site} on {day} "
+            f"was rejected: {r.review_note}"
+        )
         kind = KIND_REJECTED
     try:
         _push(db, company, [uid], kind=kind, title=title, body=body, r=r)

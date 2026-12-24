@@ -955,8 +955,8 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
         captured = data.captured_at.isoformat() if data.captured_at else now_utc.isoformat()
         acc_part = f" ±{float(accuracy):.1f}m" if accuracy is not None else ""
         loc_name = (getattr(data, "location_name", None) or "").strip()
-        if not loc_name:
-            loc_name = _site_location_label(site)
+        # Keep the GPS place name only when the phone resolved this fix. Substituting
+        # the site address would label a distant coordinate as if it were on site.
         if not data.book_off:
             att.latitude = float(lat)
             att.longitude = float(lng)

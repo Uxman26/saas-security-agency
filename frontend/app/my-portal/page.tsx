@@ -23,6 +23,7 @@ import {
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
+import { incidentLocationName } from '@/lib/incident-location';
 import { useAuth } from '@/contexts/auth-context';
 import { can, canModule } from '@/lib/permissions';
 import { localDateKey, localDateOffset } from '@/lib/date-format';
@@ -111,6 +112,7 @@ export default function MyPortalPage() {
   const [patrolToday, setPatrolToday] = useState<PatrolToday | null>(null);
   const [compliance, setCompliance] = useState<PatrolComplianceRow[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [incidentLocations, setIncidentLocations] = useState<Record<number, string>>({});
   const [raiseOpen, setRaiseOpen] = useState(false);
   const [incForm, setIncForm] = useState({ notes: '', site_id: '', latitude: '', longitude: '' });
   const [otRequests, setOtRequests] = useState<OvertimeRequest[]>([]);
@@ -154,6 +156,22 @@ export default function MyPortalPage() {
     () => (siteId == null ? incidents : incidents.filter((i) => i.site_id === siteId)),
     [incidents, siteId]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const next: Record<number, string> = {};
+      for (const inc of incidents) {
+        const name = await incidentLocationName(inc.latitude, inc.longitude);
+        next[inc.id] = name || '';
+        if (cancelled) return;
+      }
+      if (!cancelled) setIncidentLocations(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [incidents]);
 
   useEffect(() => {
     if (!tabs.some((t) => t.id === tab)) setTab((tabs[0]?.id as Tab) ?? 'sites');
@@ -670,6 +688,7 @@ export default function MyPortalPage() {
                     <TableRow>
                       <TableHead>When</TableHead>
                       <TableHead>Site</TableHead>
+                      <TableHead>Location</TableHead>
                       <TableHead>Notes</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
@@ -679,13 +698,23 @@ export default function MyPortalPage() {
                       <TableRow key={inc.id}>
                         <TableCell className="text-xs whitespace-nowrap">{new Date(inc.occurred_at).toLocaleString()}</TableCell>
                         <TableCell>{inc.site_name || '—'}</TableCell>
+                        <TableCell
+                          className="max-w-[14rem] truncate text-xs"
+                          title={incidentLocations[inc.id] || undefined}
+                        >
+                          {inc.latitude != null && inc.longitude != null
+                            ? (incidentLocations[inc.id] === undefined
+                              ? 'Looking up address…'
+                              : incidentLocations[inc.id] || 'Address unavailable')
+                            : '—'}
+                        </TableCell>
                         <TableCell className="max-w-xs truncate">{inc.notes}</TableCell>
                         <TableCell className="capitalize text-xs">{inc.status}</TableCell>
                       </TableRow>
                     ))}
                     {visibleIncidents.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
+                        <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
                           No incidents yet.
                         </TableCell>
                       </TableRow>

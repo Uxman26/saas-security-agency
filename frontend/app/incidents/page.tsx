@@ -26,6 +26,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
+import { incidentLocationName } from '@/lib/incident-location';
 import type { IncidentCatalogue, Incident, Site } from '@/lib/types';
 import { toast } from '@/lib/toast';
 import { SignaturePad } from '@/components/signature-pad';
@@ -108,6 +109,7 @@ export default function IncidentsPage() {
   const canStatusMod = canModule(permUser, 'incidents', 'status_change') || canEditMod;
   const [items, setItems] = useState<Incident[]>([]);
   const [allItems, setAllItems] = useState<Incident[]>([]);
+  const [locations, setLocations] = useState<Record<number, string>>({});
   const [sites, setSites] = useState<Site[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>(() => {
     const q = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('status');
@@ -146,6 +148,22 @@ export default function IncidentsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const next: Record<number, string> = {};
+      for (const inc of items) {
+        const name = await incidentLocationName(inc.latitude, inc.longitude);
+        next[inc.id] = name || '';
+        if (cancelled) return;
+      }
+      if (!cancelled) setLocations(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [items]);
 
   /** The author — or someone with edit access — may change a report until it is reviewed. */
   const canEditRow = (inc: Incident) =>
@@ -457,6 +475,7 @@ export default function IncidentsPage() {
                   <TableRow>
                     <TableHead>When</TableHead>
                     <TableHead>Site</TableHead>
+                    <TableHead>Location</TableHead>
                     <TableHead>Category</TableHead>
                     <TableHead>Reporter</TableHead>
                     <TableHead>Details of Incident</TableHead>
@@ -481,6 +500,16 @@ export default function IncidentsPage() {
                         {new Date(inc.occurred_at).toLocaleString()}
                       </TableCell>
                       <TableCell>{inc.site_name || '—'}</TableCell>
+                      <TableCell
+                        className="max-w-[16rem] truncate text-xs"
+                        title={locations[inc.id] || undefined}
+                      >
+                        {inc.latitude != null && inc.longitude != null
+                          ? (locations[inc.id] === undefined
+                            ? 'Looking up address…'
+                            : locations[inc.id] || 'Address unavailable')
+                          : '—'}
+                      </TableCell>
                       <TableCell className="text-xs">{inc.category_label || '—'}</TableCell>
                       <TableCell>{inc.reported_by_name || inc.reported_by_user_id}</TableCell>
                       <TableCell className="max-w-xs truncate">{inc.notes}</TableCell>
@@ -556,7 +585,7 @@ export default function IncidentsPage() {
                   ))}
                   {items.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={8} className="text-center text-muted-foreground py-8">
+                      <TableCell colSpan={9} className="text-center text-muted-foreground py-8">
                         No incidents found.
                       </TableCell>
                     </TableRow>
@@ -790,6 +819,14 @@ export default function IncidentsPage() {
                   </p>
                   <p>
                     <span className="text-muted-foreground">Site:</span> {detail.site_name || '—'}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Location:</span>{' '}
+                    {detail.latitude != null && detail.longitude != null
+                      ? (locations[detail.id] === undefined
+                        ? 'Looking up address…'
+                        : locations[detail.id] || 'Address unavailable')
+                      : '—'}
                   </p>
                   <p className="whitespace-pre-wrap border rounded-md p-3 bg-muted/30">{detail.notes}</p>
                   <div className="space-y-1">

@@ -19,8 +19,8 @@ _USER_AGENT = "ControlOps/1.0 (report PDF location)"
 
 
 def _cache_key(lat: float, lng: float) -> str:
-    # ~11 m grid — matches the mobile clock-in cache.
-    return f"{lat:.4f},{lng:.4f}"
+    # About 1 m, so a nearby street is not reused for a different recorded fix.
+    return f"{lat:.5f},{lng:.5f}"
 
 
 def reverse_geocode(lat: Optional[float], lng: Optional[float]) -> Optional[str]:
@@ -46,8 +46,8 @@ def reverse_geocode(lat: Optional[float], lng: Optional[float]) -> Optional[str]
             "lat": f"{lat_f:.6f}",
             "lon": f"{lng_f:.6f}",
             "format": "jsonv2",
-            "zoom": "16",
-            "addressdetails": "0",
+            "zoom": "18",
+            "addressdetails": "1",
         }
     )
     url = f"https://nominatim.openstreetmap.org/reverse?{qs}"
@@ -57,7 +57,7 @@ def reverse_geocode(lat: Optional[float], lng: Optional[float]) -> Optional[str]
             import json
 
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        name = (data.get("display_name") or "").strip() if isinstance(data, dict) else ""
+        name = _friendly_place_name(data) if isinstance(data, dict) else ""
         if not name:
             return hit[1] if hit else None
         clipped = name[:180]
@@ -69,6 +69,35 @@ def reverse_geocode(lat: Optional[float], lng: Optional[float]) -> Optional[str]
     except (URLError, TimeoutError, OSError, ValueError) as e:
         logger.debug("reverse_geocode failed: %s", e)
         return hit[1] if hit else None
+
+
+def _friendly_place_name(data: dict) -> str:
+    """Street address from a Nominatim payload, falling back to the full display name."""
+    address = data.get("address") if isinstance(data.get("address"), dict) else {}
+    parts: list[str] = []
+
+    def add(value) -> None:
+        text = str(value or "").strip()
+        if not text:
+            return
+        if any(part.lower() == text.lower() for part in parts):
+            return
+        parts.append(text)
+
+    add(data.get("name"))
+    add(address.get("amenity") or address.get("shop") or address.get("building"))
+    house = str(address.get("house_number") or "").strip()
+    road = str(address.get("road") or address.get("pedestrian") or "").strip()
+    if house and road:
+        add(f"{house} {road}")
+    else:
+        add(road)
+    add(address.get("suburb") or address.get("neighbourhood") or address.get("city_district"))
+    add(address.get("city") or address.get("town") or address.get("village") or address.get("municipality"))
+    add(address.get("postcode"))
+    if parts:
+        return ", ".join(parts)
+    return str(data.get("display_name") or "").strip()
 
 
 def format_gps_location(

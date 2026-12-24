@@ -130,6 +130,20 @@ def summary(
     return incident_service.summary_report(db, current_user, start_date, end_date)
 
 
+@router.get("/location")
+def incident_location(
+    lat: float,
+    lng: float,
+    current_user: User = Depends(get_current_user),
+):
+    """Readable place name for a recorded incident fix. Does not change stored coordinates."""
+    from app.services.geocode_service import reverse_geocode
+
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
+        raise HTTPException(status_code=400, detail="Coordinates are out of range")
+    return {"location_name": reverse_geocode(lat, lng)}
+
+
 @router.get("/catalogue")
 def incident_catalogue(
     current_user: User = Depends(require_module("incidents", "view")),

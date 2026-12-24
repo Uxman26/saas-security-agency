@@ -1016,6 +1016,10 @@ export const api = {
       return request<import('./types').Incident[]>(`/incidents${qs ? `?${qs}` : ''}`);
     },
     get: (id: number) => request<import('./types').Incident>(`/incidents/${id}`),
+    locationName: (lat: number, lng: number) =>
+      request<{ location_name?: string | null }>(
+        `/incidents/location?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`,
+      ),
     create: (data: Record<string, unknown>) =>
       request<import('./types').Incident>('/incidents', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: number, data: Record<string, unknown>) =>

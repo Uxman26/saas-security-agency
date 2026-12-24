@@ -33,6 +33,8 @@ function normalizeShift(sh: Partial<ShiftRec>, idx: number): ShiftRec {
     synced: a.synced,
     payableHours: a.payableHours,
     chargeableHours: a.chargeableHours,
+    requestId: a.requestId,
+    billEnd: a.billEnd,
   }));
   return {
     start: sh.start ?? '09:00',

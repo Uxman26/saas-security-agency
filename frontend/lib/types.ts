@@ -1582,6 +1582,53 @@ export interface CompanyBankAccount {
   created_at: string;
 }
 
+export type OvertimeRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface OvertimeRequest {
+  id: number;
+  assignment_id?: number | null;
+  guard_id: number;
+  guard_name: string;
+  site_id?: number | null;
+  site_name: string;
+  rota_plan_id?: number | null;
+  shift_date: string;
+  shift_start?: string | null;
+  scheduled_end: string;
+  /** Where the shift ended when asked: the scheduled end or earlier overtime's end. */
+  base_end: string;
+  break_minutes: number;
+  requested_end: string;
+  requested_minutes: number;
+  reason: string;
+  clock_out_at?: string | null;
+  /** Clock-out at the time of the request, HH:MM in the company's zone. */
+  clock_out?: string | null;
+  status: OvertimeRequestStatus;
+  requested_by?: number | null;
+  requested_by_name?: string | null;
+  created_at?: string | null;
+  approved_end?: string | null;
+  approved_minutes?: number | null;
+  bill_client?: boolean | null;
+  reviewed_by?: number | null;
+  reviewed_by_name?: string | null;
+  reviewed_at?: string | null;
+  review_note?: string | null;
+  payroll_review: boolean;
+  payroll_reviewed_at?: string | null;
+  original_hours: number;
+  revised_hours: number;
+  history: Array<{ at: string; by?: number | null; by_name?: string | null; action: string; detail?: string | null }>;
+}
+
+export interface OvertimeRequestCounts {
+  pending: number;
+  approved: number;
+  rejected: number;
+  payroll_review: number;
+}
+
 export interface InvoiceStatementLine {
   date: string;
   kind: string;

@@ -128,7 +128,9 @@ export function LeadNotificationsProvider({ children }: { children: React.ReactN
         const url =
           notification.entity_type === 'feedback'
             ? '/settings/feedback'
-            : notification.entity_type === 'lead' && notification.entity_id
+            : notification.entity_type === 'overtime_request'
+              ? `/rota/overtime-requests${notification.entity_id ? `?id=${notification.entity_id}` : ''}`
+              : notification.entity_type === 'lead' && notification.entity_id
               ? `/leads/${notification.entity_id}`
               : '/leads';
         if (!isFirstPass) {

@@ -3008,6 +3008,79 @@ class ShiftAdjustmentLogResponse(BaseModel):
 
 class ShiftOvertimeLogResponse(ShiftAdjustmentLogResponse):
     new_end: str
+    # Set when a staff member's overtime went in as a request instead of being recorded:
+    # "pending" until a manager decides. Absent on overtime recorded by a manager.
+    status: Optional[str] = None
+    overtime_request_id: Optional[int] = None
+
+
+class OvertimeRequestCreate(BaseModel):
+    assignment_id: int
+    actual_end: str
+    reason: RequiredShortTextStr
+
+
+class OvertimeRequestApprove(BaseModel):
+    # Leave out to approve the time asked for; give another end to amend it.
+    approved_end: Optional[str] = None
+    bill_client: bool = False
+    note: Optional[str] = None
+
+
+class OvertimeRequestReject(BaseModel):
+    reason: RequiredShortTextStr
+
+
+class OvertimeRequestHistoryEntry(BaseModel):
+    at: str
+    by: Optional[int] = None
+    by_name: Optional[str] = None
+    action: str
+    detail: Optional[str] = None
+
+
+class OvertimeRequestResponse(BaseModel):
+    id: int
+    assignment_id: Optional[int] = None
+    guard_id: int
+    guard_name: str = ""
+    site_id: Optional[int] = None
+    site_name: str = ""
+    rota_plan_id: Optional[int] = None
+    shift_date: date
+    shift_start: Optional[str] = None
+    scheduled_end: str
+    base_end: str
+    break_minutes: int = 0
+    requested_end: str
+    requested_minutes: int
+    reason: str
+    clock_out_at: Optional[datetime] = None
+    clock_out: Optional[str] = None
+    status: str
+    requested_by: Optional[int] = None
+    requested_by_name: Optional[str] = None
+    created_at: Optional[datetime] = None
+    approved_end: Optional[str] = None
+    approved_minutes: Optional[int] = None
+    bill_client: Optional[bool] = None
+    reviewed_by: Optional[int] = None
+    reviewed_by_name: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    review_note: Optional[str] = None
+    payroll_review: bool = False
+    payroll_reviewed_at: Optional[datetime] = None
+    # Hours from start to end, net of the break: before, and with this overtime.
+    original_hours: float = 0
+    revised_hours: float = 0
+    history: list[OvertimeRequestHistoryEntry] = []
+
+
+class OvertimeRequestCounts(BaseModel):
+    pending: int = 0
+    approved: int = 0
+    rejected: int = 0
+    payroll_review: int = 0
 
 
 class ShiftEarlyFinishLogResponse(ShiftAdjustmentLogResponse):

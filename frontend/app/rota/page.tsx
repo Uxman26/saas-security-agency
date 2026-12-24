@@ -1234,6 +1234,18 @@ function RotaHubPage() {
                   tone: 'neutral',
                   action: { label: 'Open grid', href: '/rota/legacy' },
                 },
+                ...(canEditRota
+                  ? [
+                      {
+                        key: 'overtime-requests',
+                        title: 'Overtime requests',
+                        description: 'Extra time staff have worked, waiting for approval before it is paid.',
+                        icon: Clock,
+                        tone: 'warning' as const,
+                        action: { label: 'Review overtime', href: '/rota/overtime-requests' },
+                      },
+                    ]
+                  : []),
                 {
                   key: 'attendance-report',
                   title: 'Attendance report',

@@ -20,7 +20,8 @@ import { renderShiftPreviewPng } from '@/lib/shift-preview-image';
 import { downloadBlob } from '@/lib/download-blob';
 import type { AttStatus, AttendanceRec, EmployeeRec, RotaViewMode, ShiftAdjustment, ShiftRec, ShiftType } from '@/lib/rota-shifts-types';
 import { OPEN_EMP_ID, SHIFT_COLOR_OPTS, SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, classifyShiftType, hasAgreedHours, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
-import type { RotaPlanListItem } from '@/lib/types';
+import type { OvertimeRequest, RotaPlanListItem } from '@/lib/types';
+import { OvertimeReviewDialog } from '@/components/overtime/overtime-parts';
 import { AddBookingsDialog } from '@/components/rota/add-bookings-dialog';
 import { isWaitingForRota, useRefreshUpcomingBookings, useUpcomingBookings } from '@/hooks/use-upcoming-bookings';
 import { ShiftDialog } from '@/components/rota/shift-dialog';
@@ -398,6 +399,33 @@ export function RotaCalendarClient() {
   const canEditRota = !portal && canModule(user, 'rota', 'edit');
   const canCreateShift = !portal && canModule(user, 'rota', 'create');
   const canDeleteShift = !portal && canModule(user, 'rota', 'delete');
+
+  /** Staff overtime requests waiting on a decision: this rota's, and everyone's count. */
+  const [otReqPending, setOtReqPending] = useState<OvertimeRequest[]>([]);
+  const [otReqCount, setOtReqCount] = useState(0);
+  const [otReqOpen, setOtReqOpen] = useState<OvertimeRequest | null>(null);
+  const loadOtRequests = useCallback(async () => {
+    const id = parseInt(planIdParam || '', 10);
+    if (!canEditRota || !id) return;
+    try {
+      const [list, counts] = await Promise.all([
+        api.overtimeRequests.list({ rota_plan_id: id, status: 'pending' }),
+        api.overtimeRequests.counts(),
+      ]);
+      setOtReqPending(list);
+      setOtReqCount(counts.pending);
+    } catch {
+      // The rota works without them; the Overtime Requests page shows any error.
+    }
+  }, [planIdParam, canEditRota]);
+  useEffect(() => {
+    void loadOtRequests();
+  }, [loadOtRequests]);
+  const otReqByShift = useMemo(() => {
+    const m = new Map<string, OvertimeRequest>();
+    for (const r of otReqPending) m.set(`${r.guard_id}:${r.shift_date}:${r.shift_start}`, r);
+    return m;
+  }, [otReqPending]);
   const canPublishRota = !portal && canModule(user, 'rota', 'publish');
   const canAddBookings = canEditRota && canModule(user, 'upcoming_bookings', 'view');
   const canUnpublishRota = !portal && canModule(user, 'rota', 'unpublish');
@@ -498,6 +526,28 @@ export function RotaCalendarClient() {
     saveRotaPlan,
     addBookingsToRota,
   } = useRotaShifts();
+
+  /** Save this rota first: approving writes the shift's new end into it on the server. */
+  const openOtRequest = async (r: OvertimeRequest) => {
+    try {
+      await saveRotaPlan();
+    } catch {
+      toast.error('Could not save this rota. Try again before reviewing the overtime.');
+      return;
+    }
+    setOtReqOpen(r);
+  };
+  const onOtRequestDone = async (r: OvertimeRequest) => {
+    setOtReqOpen(null);
+    if (r.status === 'approved' && r.rota_plan_id) {
+      try {
+        loadRotaPlan(await api.rotaPlans.get(r.rota_plan_id));
+      } catch {
+        toast.warning('Overtime approved. Reload the rota to see the new end time.');
+      }
+    }
+    void loadOtRequests();
+  };
 
   const [publishing, setPublishing] = useState(false);
   const [publishingEmpId, setPublishingEmpId] = useState<string | null>(null);
@@ -2852,6 +2902,19 @@ export function RotaCalendarClient() {
         <Sparkles className="size-3.5" />
         <span className="sr-only @min-[560px]:not-sr-only">{showAi ? 'Hide AI' : 'AI Rota'}</span>
       </Button>
+      {canEditRota ? (
+        <Button variant="outline" size="sm" className="relative shrink-0" asChild>
+          <Link href="/rota/overtime-requests" title="Overtime requests">
+            <Clock className="size-3.5" />
+            <span className="sr-only @min-[560px]:not-sr-only">Overtime</span>
+            {otReqCount > 0 ? (
+              <span className="ml-0.5 rounded-full bg-orange-500 px-1.5 text-[10px] font-semibold leading-4 text-white tabular-nums">
+                {otReqCount}
+              </span>
+            ) : null}
+          </Link>
+        </Button>
+      ) : null}
       <Button variant="outline" size="sm" className="shrink-0" asChild>
         <Link href="/rota/attendance-report" title="Attendance report">
           <ClipboardList className="size-3.5" />
@@ -3660,7 +3723,18 @@ export function RotaCalendarClient() {
                                 ) : attMissing ? (
                                   <Clock className="absolute top-1 right-1 size-3 text-rose-600 dark:text-rose-400" />
                                 ) : null}
-                                <ShiftRotaSections shift={sh} attendance={att} compact />
+                                <ShiftRotaSections
+                                  shift={sh}
+                                  attendance={att}
+                                  compact
+                                  pendingOvertimeMinutes={
+                                    otReqByShift.get(`${emp.id}:${dk}:${sh.scheduledStart || sh.start}`)?.requested_minutes
+                                  }
+                                  onPendingOvertimeClick={(() => {
+                                    const r = otReqByShift.get(`${emp.id}:${dk}:${sh.scheduledStart || sh.start}`);
+                                    return r ? () => void openOtRequest(r) : undefined;
+                                  })()}
+                                />
                                 {sh.awaitingPublish && publishedGuardIds.size > 0 ? (
                                   <div className="mt-0.5 text-[8px] font-semibold text-sky-700 dark:text-sky-300">
                                     Not published
@@ -5601,6 +5675,13 @@ export function RotaCalendarClient() {
         state={state}
         resolveShiftRate={resolveShiftRate}
         onRateChange={canEditRota ? amendPreviewRate : undefined}
+      />
+      <OvertimeReviewDialog
+        request={otReqOpen}
+        open={!!otReqOpen}
+        onOpenChange={(o) => !o && setOtReqOpen(null)}
+        canDecide={canEditRota}
+        onDone={(r) => void onOtRequestDone(r)}
       />
     </div>
   );

@@ -21,6 +21,10 @@ type Props = {
   /** Compact for grid cells; roomy for Description dialog */
   compact?: boolean;
   className?: string;
+  /** Minutes of overtime a staff member has asked for and a manager has not decided yet. */
+  pendingOvertimeMinutes?: number;
+  /** Opens the pending request for review. */
+  onPendingOvertimeClick?: () => void;
 };
 
 /** Coloured MORNING / AFTERNOON / EVENING / NIGHT badge for a shift. */
@@ -89,7 +93,14 @@ export function clockOutState(shift: ShiftRec, attendance?: AttendanceRec | null
   return { tone: 'ok' as const, label: `On time (${out})` };
 }
 
-export function ShiftRotaSections({ shift, attendance, compact, className }: Props) {
+export function ShiftRotaSections({
+  shift,
+  attendance,
+  compact,
+  className,
+  pendingOvertimeMinutes = 0,
+  onPendingOvertimeClick,
+}: Props) {
   const rawStatus = (attendance?.status || '').trim();
   const attStatus = attendance ? normalizeAttStatus(attendance.status) : null;
   const lateMins = Math.max(0, Number(attendance?.lateMinutes) || 0);
@@ -106,7 +117,11 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
   // A worked shift reads as its clock in and clock out.
   const attLine = worked ? baseLine.replace(/^Attendance: /, 'Clock In: ') : baseLine;
   const out = worked ? clockOutState(shift, attendance) : null;
-  const otLine = otMins > 0 ? attendanceStatusLine({ overtimeMinutes: otMins }) : '';
+  // Overtime from an approved staff request says so, as the pending one beside it does.
+  const otLine =
+    otMins > 0 ? `${attendanceStatusLine({ overtimeMinutes: otMins })}${overtime?.requestId ? ' approved' : ''}` : '';
+  const pendingLine =
+    pendingOvertimeMinutes > 0 ? `${attendanceStatusLine({ overtimeMinutes: pendingOvertimeMinutes })} pending` : '';
   const earlyLine = earlyMins > 0 ? attendanceStatusLine({ earlyMinutes: earlyMins, status: 'early_leave' }) : '';
   const site = shiftSiteLine(shift);
   const notes = (shift.notes || '').trim();
@@ -115,7 +130,7 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
   const showAtt = !!attStatus || lateMins > 0 || ['early_leave', 'early_finish', 'booked_off', 'completed'].includes(rawStatus);
   const showOt = !!overtime && otMins > 0;
   const showEarly = !!early && earlyMins > 0;
-  const hasExtras = showAtt || showOt || showEarly;
+  const hasExtras = showAtt || showOt || showEarly || !!pendingLine;
 
   const labelCls = compact
     ? 'text-[10px] font-semibold leading-tight normal-case'
@@ -217,6 +232,32 @@ export function ShiftRotaSections({ shift, attendance, compact, className }: Pro
                 <div className={noteCls}>Note: {(overtime?.reason || '').trim()}</div>
               ) : null}
             </div>
+          ) : null}
+
+          {pendingLine ? (
+            onPendingOvertimeClick ? (
+              <button
+                type="button"
+                className={cn(
+                  labelCls,
+                  'block text-left text-orange-600 underline-offset-2 hover:underline dark:text-orange-400 whitespace-normal break-words normal-case'
+                )}
+                title={`${pendingLine} — review`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPendingOvertimeClick();
+                }}
+              >
+                {pendingLine}
+              </button>
+            ) : (
+              <div
+                className={cn(labelCls, 'text-orange-600 dark:text-orange-400 whitespace-normal break-words normal-case')}
+                title={pendingLine}
+              >
+                {pendingLine}
+              </div>
+            )
           ) : null}
 
           {showOt && showEarly ? (

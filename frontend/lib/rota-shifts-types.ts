@@ -11,6 +11,10 @@ export type ShiftAdjustment = {
   payableHours?: string;
   /** Early finish only: hours the client invoice bills, as entered. */
   chargeableHours?: string;
+  /** Overtime approved from a staff request: the request it came from. */
+  requestId?: number;
+  /** Approved overtime: where the client invoice stops billing (the end before it when not billed). */
+  billEnd?: string;
 };
 
 export type ShiftType = 'morning' | 'afternoon' | 'evening' | 'night';

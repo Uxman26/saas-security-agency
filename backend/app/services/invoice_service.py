@@ -176,6 +176,25 @@ def _parse_att_hours(raw) -> Optional[float]:
         return None
 
 
+def unbilled_overtime_minutes(sh: dict) -> int:
+    """Minutes of approved overtime on a rota shift that the client is not billed for.
+
+    An approved overtime request leaves ``billEnd`` on its adjustment: the approved end
+    when the client pays for the overtime, the end before it when they do not.
+    """
+    from app.services.shift_adjustment_service import _elapsed_mins
+
+    start = sh.get("start")
+    total = 0
+    for adj in sh.get("adjustments") or []:
+        if not isinstance(adj, dict) or adj.get("type") != "overtime" or not adj.get("billEnd"):
+            continue
+        gap = _elapsed_mins(start, adj.get("actualEnd")) - _elapsed_mins(start, adj.get("billEnd"))
+        if gap > 0:
+            total += gap
+    return total
+
+
 def _billable_hours_for_shift(
     scheduled_hours: float, att: Optional[dict], agreed_early: Optional[float] = None
 ) -> Optional[float]:
@@ -982,6 +1001,8 @@ def _rota_invoice_shift_lines(
                         continue
                     break_m = _client_break_minutes(sh, break_mode)
                     scheduled = calc_shift_hours(sh.get("start"), sh.get("end"), break_m)
+                    # Approved overtime the client is not paying for stays off the invoice.
+                    scheduled = max(0.0, round(scheduled - unbilled_overtime_minutes(sh) / 60.0, 2))
                     att_key = f"{emp_id}:{day_key}:{idx}"
                     att = attendance.get(att_key) if isinstance(attendance, dict) else None
                     hours = _billable_hours_for_shift(

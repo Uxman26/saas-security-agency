@@ -1,4 +1,4 @@
-import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSummary, RotaPlanListItem, RotaPlanDetail, RotaPlanPublishResult, UpcomingBooking, UpcomingBookingImportResult, UpcomingBookingInput, RotaAiParseResult, OpenShift, LoginResponse, Client, MainContractor, SubContractor, DashboardOverview, ComplianceAlert, ContractExpiryAlert, ClientContractRenewal, PortalLogin, Payroll, PayrollPreview, Invoice, Allowance, GuardDocument, Attendance, Payment, GuardRate, SiteRate, Role, CompanyUser, PermissionMatrix, SpecialDay, DirectoryContractor, DirectoryContractorList, DirectoryContractorAssignment, SignupResponse, VerifyEmailResult, SubscriptionReceipt, ReceiptPublic, AdminUserDetail, AdminUserListItem, AdminPayment, PlanTier, Expense, ExpenseMeta, ExpenseDashboard, ExpenseReport, VatReport, WorkFilterParams, MfaStatus, MfaSetupResponse, MfaConfirmResponse, ApiUsageSummary, PaymentRefund, RefundPolicy, RefundPreview, NotificationTemplate, NotificationLogItem, RetentionPolicy, PasswordPolicy, MaintenanceConfig, SuspiciousEvent, PlatformRoleAssignment, AdminReportsTimeseries, AbsenceKind, AbsenceRecord, AbsenceSummary, DeleteImpact, DocumentDetail, DocumentReceipt, EmergencyContact, EmployeeHub, RecordView, Team, SubscriptionInvoice, BillingReceipt } from './types';
+import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSummary, RotaPlanListItem, RotaPlanDetail, RotaPlanPublishResult, UpcomingBooking, UpcomingBookingImportResult, OvertimeRequest, OvertimeRequestCounts, UpcomingBookingInput, RotaAiParseResult, OpenShift, LoginResponse, Client, MainContractor, SubContractor, DashboardOverview, ComplianceAlert, ContractExpiryAlert, ClientContractRenewal, PortalLogin, Payroll, PayrollPreview, Invoice, Allowance, GuardDocument, Attendance, Payment, GuardRate, SiteRate, Role, CompanyUser, PermissionMatrix, SpecialDay, DirectoryContractor, DirectoryContractorList, DirectoryContractorAssignment, SignupResponse, VerifyEmailResult, SubscriptionReceipt, ReceiptPublic, AdminUserDetail, AdminUserListItem, AdminPayment, PlanTier, Expense, ExpenseMeta, ExpenseDashboard, ExpenseReport, VatReport, WorkFilterParams, MfaStatus, MfaSetupResponse, MfaConfirmResponse, ApiUsageSummary, PaymentRefund, RefundPolicy, RefundPreview, NotificationTemplate, NotificationLogItem, RetentionPolicy, PasswordPolicy, MaintenanceConfig, SuspiciousEvent, PlatformRoleAssignment, AdminReportsTimeseries, AbsenceKind, AbsenceRecord, AbsenceSummary, DeleteImpact, DocumentDetail, DocumentReceipt, EmergencyContact, EmployeeHub, RecordView, Team, SubscriptionInvoice, BillingReceipt } from './types';
 import { storageGet, storageRemove } from '@/lib/safe-storage';
 import { loginPathForSession } from '@/lib/auth-routes';
 import { consumeTurnstileHeader } from '@/lib/turnstile';
@@ -701,6 +701,34 @@ export const api = {
       request<import('./types').ShiftLateLog>(`/assignments/${id}/lateness`, { method: 'POST', body: JSON.stringify(data) }),
     latenessByShift: (data: { guard_id: number; date: string; shift_start: string; site_name: string; late_minutes: number; note?: string }) =>
       request<import('./types').ShiftLateLog>('/assignments/by-shift/lateness', { method: 'POST', body: JSON.stringify(data) }),
+  },
+  overtimeRequests: {
+    list: (params?: {
+      status?: string;
+      payroll_review?: boolean;
+      guard_id?: number;
+      rota_plan_id?: number;
+      start_date?: string;
+      end_date?: string;
+    }): Promise<OvertimeRequest[]> => {
+      const q = new URLSearchParams();
+      for (const [k, v] of Object.entries(params || {})) {
+        if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
+      }
+      const qs = q.toString();
+      return request<OvertimeRequest[]>(`/overtime-requests${qs ? `?${qs}` : ''}`);
+    },
+    counts: (): Promise<OvertimeRequestCounts> => request<OvertimeRequestCounts>('/overtime-requests/counts'),
+    create: (data: { assignment_id: number; actual_end: string; reason: string }): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>('/overtime-requests', { method: 'POST', body: JSON.stringify(data) }),
+    cancel: (id: number): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>(`/overtime-requests/${id}/cancel`, { method: 'POST' }),
+    approve: (id: number, data: { approved_end?: string; bill_client: boolean; note?: string }): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>(`/overtime-requests/${id}/approve`, { method: 'POST', body: JSON.stringify(data) }),
+    reject: (id: number, reason: string): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>(`/overtime-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    payrollReviewed: (id: number): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>(`/overtime-requests/${id}/payroll-reviewed`, { method: 'POST' }),
   },
   upcomingBookings: {
     list: (params?: { start_date?: string; end_date?: string }): Promise<UpcomingBooking[]> => {

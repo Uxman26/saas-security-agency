@@ -1411,6 +1411,61 @@ class Assignment(Base):
     rota_plan = relationship("RotaPlan", back_populates="assignments")
     attendances = relationship("Attendance", back_populates="assignment", cascade="all, delete-orphan")
 
+class OvertimeRequest(Base):
+    """Overtime a staff member asks to be paid for, waiting on a manager's decision.
+
+    A pending request changes nothing. Approval writes a ShiftOvertimeLog (which is what
+    payroll pays from) and moves the shift's end on the rota; the scheduled times and the
+    clock records are never rewritten. ``overtime_log_id`` is set exactly once, on
+    approval, so a repeated approval cannot pay the same time twice.
+    """
+
+    __tablename__ = "overtime_requests"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    assignment_id = Column(Integer, ForeignKey("assignments.id", ondelete="SET NULL"), index=True)
+    guard_id = Column(Integer, ForeignKey("guards.id"), nullable=False, index=True)
+    site_id = Column(Integer, ForeignKey("sites.id"))
+    rota_plan_id = Column(Integer, ForeignKey("rota_plans.id", ondelete="SET NULL"))
+    shift_date = Column(Date, nullable=False, index=True)
+    shift_start = Column(String)
+    # The rota's own end, never changed by overtime.
+    scheduled_end = Column(String, nullable=False)
+    # Where the shift ended when the request was made: the scheduled end, or the end of
+    # overtime already recorded. The requested time runs on from here, so two approved
+    # periods can never overlap.
+    base_end = Column(String, nullable=False)
+    break_minutes = Column(Integer, default=0)
+    requested_end = Column(String, nullable=False)
+    requested_minutes = Column(Integer, nullable=False)
+    reason = Column(Text, nullable=False)
+    # Clock-out on record when the request was made, for the reviewer to check against.
+    clock_out_at = Column(DateTime(timezone=True))
+    status = Column(String, nullable=False, default="pending", index=True)
+    requested_by = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    approved_end = Column(String)
+    approved_minutes = Column(Integer)
+    bill_client = Column(Boolean)
+    reviewed_by = Column(Integer, ForeignKey("users.id"))
+    reviewed_at = Column(DateTime(timezone=True))
+    # Optional remarks on approval; the reason, and required, on rejection.
+    review_note = Column(Text)
+    overtime_log_id = Column(Integer, ForeignKey("shift_overtime_logs.id", ondelete="SET NULL"))
+    # Rejected worked time waits here for payroll to look at it.
+    payroll_review = Column(Boolean, nullable=False, default=False, server_default="false")
+    payroll_reviewed_by = Column(Integer, ForeignKey("users.id"))
+    payroll_reviewed_at = Column(DateTime(timezone=True))
+    # Every step as JSON: [{"at", "by", "by_name", "action", "detail"}], oldest first.
+    history = Column(Text)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    guard = relationship("Guard")
+    site = relationship("Site")
+    assignment = relationship("Assignment")
+    requester = relationship("User", foreign_keys=[requested_by])
+    reviewer = relationship("User", foreign_keys=[reviewed_by])
+
+
 class ShiftOvertimeLog(Base):
     __tablename__ = "shift_overtime_logs"
     id = Column(Integer, primary_key=True, index=True)

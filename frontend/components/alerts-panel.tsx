@@ -11,6 +11,14 @@ import { useCentralAlerts, isNotifUnread } from '@/components/lead-notifications
 import { cn } from '@/lib/utils';
 import { useLocale, useTranslations } from 'next-intl';
 
+/** Where a notification opens. Overtime requests open on their review page. */
+function notificationHref(a: { entity_type?: string | null; entity_id?: number | null }): string {
+  if (a.entity_type === 'overtime_request') {
+    return a.entity_id ? `/rota/overtime-requests?id=${a.entity_id}` : '/rota/overtime-requests';
+  }
+  return a.entity_id ? `/leads/${a.entity_id}` : '/leads';
+}
+
 /** How many of each list show before "Show all". */
 const PREVIEW_COUNT = 5;
 
@@ -180,7 +188,7 @@ export function AlertsPanel() {
                                 onClick={() => {
                                   if (unread) void markLeadRead(a.id);
                                   setOpen(false);
-                                  window.location.href = a.entity_id ? `/leads/${a.entity_id}` : '/leads';
+                                  window.location.href = notificationHref(a);
                                 }}
                               >
                                 {stripNotificationTimeZoneLabels(a.title)}

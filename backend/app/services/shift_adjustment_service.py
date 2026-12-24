@@ -277,7 +277,8 @@ def record_overtime(
     assignment_id: int,
     new_end: str,
     reason: str,
-) -> ShiftOvertimeLog:
+):
+    """Record overtime on a shift (managers), or ask for it (staff: see below)."""
     company = get_company_by_user_id(db, user_id)
     reason = (reason or "").strip()
     if not reason:
@@ -286,6 +287,31 @@ def record_overtime(
     if not new_end:
         raise HTTPException(status_code=400, detail="New end time is required")
     a = _assignment_for_company(db, company.id, assignment_id, user_id)
+    from app.services.portal_access import is_portal_role
+
+    caller = db.query(User).filter(User.id == user_id).first()
+    if caller and is_portal_role(caller):
+        # Staff cannot record overtime themselves any more: it goes to a manager as a
+        # request. Answered in the shape this endpoint always had, plus its status, so
+        # the mobile app keeps working before it is updated.
+        from app.services import overtime_request_service
+
+        req = overtime_request_service.create_request(db, user_id, a.id, new_end, reason)
+        return {
+            "id": req.id,
+            "assignment_id": req.assignment_id,
+            "guard_id": req.guard_id,
+            "site_id": req.site_id,
+            "shift_date": req.shift_date,
+            "shift_start": req.shift_start,
+            "scheduled_end": req.scheduled_end,
+            "reason": req.reason,
+            "recorded_by": req.requested_by,
+            "created_at": req.created_at,
+            "new_end": req.requested_end,
+            "status": req.status,
+            "overtime_request_id": req.id,
+        }
     scheduled = a.shift_end or ""
     if _elapsed_mins(a.shift_start, new_end) <= _elapsed_mins(a.shift_start, scheduled, full_day_on_zero=True):
         raise HTTPException(status_code=400, detail="New end time must be after scheduled end")

@@ -2126,6 +2126,11 @@ class InvoiceStatementLine(BaseModel):
     period_end: Optional[str] = None
     status: Optional[str] = None
     method: Optional[str] = None
+    # Payment status as at the statement date (see invoice_statement_service._annotate_status).
+    pay_status: Optional[str] = None
+    paid_date: Optional[str] = None
+    overdue_days: Optional[int] = None
+    outstanding: Optional[float] = None
 
 
 class InvoiceStatementResponse(BaseModel):
@@ -2137,6 +2142,7 @@ class InvoiceStatementResponse(BaseModel):
     currency: str = "GBP"
     statement_type: str = "all"
     summary: dict
+    as_of: Optional[str] = None
     lines: list[InvoiceStatementLine]
 
 

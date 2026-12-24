@@ -10,7 +10,7 @@ from app.models import Client, Invoice, Site
 from app.services.company_service import get_company_by_user_id
 from app.services.credit_note_service import ACTIVE_STATUSES
 from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
-from app.services.invoice_billto import billing_party
+from app.services.invoice_billto import _main_address_of, billing_party
 
 
 def _as_date(v) -> Optional[date]:
@@ -139,6 +139,7 @@ def build_statement(
     paid = 0.0
     credited = 0.0
     activities: list[dict[str, Any]] = []
+    pre_period: list[Invoice] = []
 
     for inv in invoices:
         if (inv.status or "").strip().lower() == "draft":
@@ -166,7 +167,7 @@ def build_statement(
                     {
                         "date": p_date.isoformat(),
                         "kind": "payment",
-                        "item": f"Payment made for {invoice_label(inv)}",
+                        "item": f"Payment for {invoice_no(inv)}",
                         "invoice_id": inv.id,
                         "amount": -round(p_amt, 2),
                         "method": p.method,
@@ -204,6 +205,7 @@ def build_statement(
 
         if inv_date < date_from:
             opening += amt - site_paid_before - site_credit_before
+            pre_period.append(inv)
         elif date_from <= inv_date <= date_to:
             invoiced += amt
             due = inv.due_date.isoformat() if inv.due_date else None
@@ -235,7 +237,7 @@ def build_statement(
         {
             "date": date_from.isoformat(),
             "kind": "opening",
-            "item": "Opening Balance",
+            "item": "Opening balance",
             "amount": opening,
             "balance": opening,
         }
@@ -243,11 +245,12 @@ def build_statement(
     for act in activities:
         balance = round(balance + float(act["amount"]), 2)
         lines.append({**act, "balance": balance})
+    _annotate_status(lines, invoices, site_id, date_to, pre_period, opening)
     lines.append(
         {
             "date": date_to.isoformat(),
             "kind": "closing",
-            "item": "Closing Balance",
+            "item": "Closing balance",
             "amount": closing,
             "balance": closing,
         }
@@ -266,6 +269,8 @@ def build_statement(
         closing=closing,
         lines=lines,
         statement_type="all",
+        invoices=invoices,
+        site_id=site_id,
     )
 
 
@@ -297,6 +302,113 @@ def _invoice_outstanding_as_of(inv: Invoice, site_id: Optional[int], as_of: date
         else:
             credited += _share_for_site(inv, float(cn.total or 0), site_id)
     return round(max(0.0, amt - paid - credited), 2)
+
+
+def _settlement(inv: Invoice, site_id: Optional[int], as_of: date) -> tuple[float, Optional[date]]:
+    """What is still owed on an invoice at ``as_of``, and the date of the last payment
+    or credit note on it up to then (the day it was paid off, once it is)."""
+    last: Optional[date] = None
+    for p in inv.payments or []:
+        if getattr(p, "deleted_at", None):
+            continue
+        p_date = _as_date(p.paid_at) or _as_date(p.created_at)
+        if p_date and p_date <= as_of and float(p.amount or 0) and (last is None or p_date > last):
+            last = p_date
+    for cn in inv.credit_notes or []:
+        if getattr(cn, "deleted_at", None) or cn.status not in ACTIVE_STATUSES:
+            continue
+        if site_id and cn.site_id and cn.site_id != site_id:
+            continue
+        c_date = _as_date(cn.credit_date) or _as_date(cn.created_at)
+        if c_date and c_date <= as_of and float(cn.total or 0) and (last is None or c_date > last):
+            last = c_date
+    return _invoice_outstanding_as_of(inv, site_id, as_of), last
+
+
+def _pay_status(amount: float, outstanding: float, due: Optional[date], as_of: date) -> tuple[str, int]:
+    """(status, days overdue): paid, part_paid, overdue or due, as at ``as_of``."""
+    if amount <= 0 or outstanding <= 0:
+        return "paid", 0
+    if due and due < as_of:
+        return "overdue", (as_of - due).days
+    return ("part_paid" if outstanding < amount else "due"), 0
+
+
+def _annotate_status(lines, invoices, site_id, as_of: date, pre_period, opening: float) -> None:
+    """Add payment status, payment-made date and days overdue to statement lines."""
+    by_id = {inv.id: inv for inv in invoices}
+    for ln in lines:
+        kind = ln.get("kind")
+        if kind in ("payment", "credit"):
+            ln["pay_status"] = "received" if kind == "payment" else "credited"
+            ln["paid_date"] = ln["date"]
+        elif kind == "invoice":
+            inv = by_id.get(ln.get("invoice_id"))
+            if inv is None:
+                continue
+            amount = _invoice_amount_for_site(inv, site_id)
+            outstanding, last = _settlement(inv, site_id, as_of)
+            status, days = _pay_status(amount, outstanding, _as_date(ln.get("due_date")), as_of)
+            ln["pay_status"] = status
+            ln["overdue_days"] = days
+            ln["outstanding"] = outstanding
+            ln["paid_date"] = last.isoformat() if last and status != "due" else None
+        elif kind == "opening" and opening > 0:
+            outstanding = 0.0
+            last: Optional[date] = None
+            overdue_days = 0
+            for inv in pre_period:
+                o, d = _settlement(inv, site_id, as_of)
+                outstanding += o
+                if d and (last is None or d > last):
+                    last = d
+                due = _as_date(inv.due_date)
+                if o > 0 and due and due < as_of:
+                    overdue_days = max(overdue_days, (as_of - due).days)
+            outstanding = round(outstanding, 2)
+            if outstanding <= 0:
+                ln["pay_status"] = "paid"
+            elif overdue_days:
+                ln["pay_status"] = "overdue"
+                ln["overdue_days"] = overdue_days
+            else:
+                ln["pay_status"] = "part_paid" if outstanding < opening else "due"
+            ln["outstanding"] = outstanding
+            ln["paid_date"] = last.isoformat() if last and ln["pay_status"] != "due" else None
+
+
+def _overdue_summary(invoices, site_id, as_of: date) -> dict[str, Any]:
+    """Overdue and unpaid invoices at ``as_of``, whether issued before or during the period."""
+    overdue_total = 0.0
+    overdue_count = 0
+    unpaid: list[dict[str, Any]] = []
+    for inv in invoices or ():
+        if (inv.status or "").strip().lower() == "draft" or _invoice_date(inv) > as_of:
+            continue
+        outstanding = _invoice_outstanding_as_of(inv, site_id, as_of)
+        if outstanding <= 0:
+            continue
+        due = _as_date(inv.due_date)
+        is_overdue = bool(due and due < as_of)
+        if is_overdue:
+            overdue_total += outstanding
+            overdue_count += 1
+        unpaid.append(
+            {
+                "invoice_id": inv.id,
+                "number": invoice_no(inv),
+                "outstanding": outstanding,
+                "overdue": is_overdue,
+                "_sort": (_invoice_date(inv), inv.id),
+            }
+        )
+    unpaid.sort(key=lambda u: u.pop("_sort"))
+    return {
+        "overdue_total": round(overdue_total, 2),
+        "overdue_count": overdue_count,
+        "unpaid_total": round(sum(u["outstanding"] for u in unpaid), 2),
+        "unpaid_invoices": unpaid,
+    }
 
 
 def _build_outstanding(*, company, client, site, invoices, site_id, date_from, date_to) -> dict[str, Any]:
@@ -340,7 +452,7 @@ def _build_outstanding(*, company, client, site, invoices, site_id, date_from, d
         {
             "date": date_from.isoformat(),
             "kind": "opening",
-            "item": "Outstanding opening",
+            "item": "Opening balance",
             "amount": 0.0,
             "balance": 0.0,
         }
@@ -348,6 +460,7 @@ def _build_outstanding(*, company, client, site, invoices, site_id, date_from, d
     for r in rows:
         balance = round(balance + float(r["amount"]), 2)
         lines.append({**r, "balance": balance})
+    _annotate_status(lines, invoices, site_id, date_to, [], 0.0)
     lines.append(
         {
             "date": date_to.isoformat(),
@@ -370,6 +483,8 @@ def _build_outstanding(*, company, client, site, invoices, site_id, date_from, d
         closing=total,
         lines=lines,
         statement_type="outstanding",
+        invoices=invoices,
+        site_id=site_id,
     )
 
 
@@ -387,6 +502,8 @@ def _statement_payload(
     closing,
     lines,
     statement_type,
+    invoices=(),
+    site_id=None,
 ) -> dict[str, Any]:
     from app.services.company_profile_service import company_logo_url
     from app.services.invoice_pdf import company_full_address
@@ -416,7 +533,11 @@ def _statement_payload(
             "postcode": None,
             "email": client.email if client else None,
         },
-        "site": {"id": site.id, "name": site.name} if site else None,
+        "site": (
+            {"id": site.id, "name": site.name, "address": _main_address_of(site) or None}
+            if site
+            else None
+        ),
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
         "currency": "GBP",
@@ -429,6 +550,8 @@ def _statement_payload(
             "refunded": 0.0,
             "closing_balance": closing,
             "total_outstanding": closing,
+            **_overdue_summary(invoices, site_id, date_to),
         },
+        "as_of": date_to.isoformat(),
         "lines": lines,
     }

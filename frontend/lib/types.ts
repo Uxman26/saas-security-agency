@@ -1594,6 +1594,12 @@ export interface InvoiceStatementLine {
   period_end?: string | null;
   status?: string | null;
   method?: string | null;
+  /** Payment status as at the statement end date. */
+  pay_status?: 'paid' | 'part_paid' | 'overdue' | 'due' | 'received' | 'credited' | null;
+  /** Day the line was paid off (or the payment/credit date itself). */
+  paid_date?: string | null;
+  overdue_days?: number | null;
+  outstanding?: number | null;
 }
 
 export interface InvoiceStatement {
@@ -1616,7 +1622,7 @@ export interface InvoiceStatement {
     postcode?: string | null;
     email?: string | null;
   };
-  site?: { id: number; name: string } | null;
+  site?: { id: number; name: string; address?: string | null } | null;
   date_from: string;
   date_to: string;
   currency: string;
@@ -1629,7 +1635,13 @@ export interface InvoiceStatement {
     refunded: number;
     closing_balance: number;
     total_outstanding: number;
+    overdue_total?: number;
+    overdue_count?: number;
+    unpaid_total?: number;
+    unpaid_invoices?: Array<{ invoice_id: number; number: string; outstanding: number; overdue: boolean }>;
   };
+  /** Date the payment statuses are worked out at (the statement end date). */
+  as_of?: string;
   lines: InvoiceStatementLine[];
 }
 

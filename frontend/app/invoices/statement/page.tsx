@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { api } from '@/lib/api';
-import type { Client, InvoiceStatement, Site } from '@/lib/types';
+import type { Client, InvoiceStatement, InvoiceStatementLine, Site } from '@/lib/types';
 import { ArrowLeft, Download, Printer } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { SearchableSelect } from '@/components/ui/searchable-select';
@@ -36,6 +36,63 @@ function moneyParen(n: number) {
 /** One part per line, the way an address is printed (shown with whitespace-pre-line). */
 function joinAddress(...parts: Array<string | null | undefined>) {
   return parts.map((p) => (p || '').trim()).filter(Boolean).join('\n');
+}
+
+/** 01 Dec 2026 — the statement period under the title. */
+function fmtLong(iso?: string | null) {
+  if (!iso) return '—';
+  const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${String(d).padStart(2, '0')} ${months[m - 1]} ${y}`;
+}
+
+/** First line, then the rest of the address run together on a second line. */
+function compactAddress(addr?: string | null) {
+  const parts = (addr || '').split('\n').map((p) => p.trim()).filter(Boolean);
+  return parts.length <= 2 ? parts.join('\n') : `${parts[0]}\n${parts.slice(1).join(', ')}`;
+}
+
+function joinWords(items: string[]) {
+  return items.length <= 1 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+function Pill({ children, tone }: { children: React.ReactNode; tone: 'green' | 'amber' }) {
+  const cls = tone === 'green' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-100 text-amber-800';
+  return <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{children}</span>;
+}
+
+function StatusCell({ ln }: { ln: InvoiceStatementLine }) {
+  switch (ln.pay_status) {
+    case 'paid':
+      return <Pill tone="green">Paid</Pill>;
+    case 'received':
+      return <Pill tone="green">Received</Pill>;
+    case 'credited':
+      return <Pill tone="green">Credited</Pill>;
+    case 'part_paid':
+      return (
+        <div>
+          <Pill tone="amber">Part paid</Pill>
+          <p className="text-xs text-slate-500 mt-0.5">{formatMoney(ln.outstanding ?? 0)} due</p>
+        </div>
+      );
+    case 'due':
+      return <Pill tone="amber">Unpaid</Pill>;
+    case 'overdue': {
+      const days = ln.overdue_days ?? 0;
+      return (
+        <div className="text-xs text-red-700 leading-5">
+          <p className="font-bold">OVERDUE</p>
+          <p>
+            {days} day{days === 1 ? '' : 's'}
+          </p>
+        </div>
+      );
+    }
+    default:
+      return <span className="text-slate-500">-</span>;
+  }
 }
 
 export default function InvoiceStatementPage() {
@@ -90,6 +147,10 @@ export default function InvoiceStatementPage() {
     () => (clientId ? sites.filter((s) => String(s.client_id) === clientId) : sites),
     [sites, clientId]
   );
+
+  const overdueTotal = statement?.summary.overdue_total ?? 0;
+  const overdueCount = statement?.summary.overdue_count ?? 0;
+  const unpaid = statement?.summary.unpaid_invoices ?? [];
 
   const generate = async () => {
     if ((!clientId && !siteId) || !dateFrom || !dateTo) {
@@ -245,155 +306,195 @@ export default function InvoiceStatementPage() {
             {statement ? (
               <div
                 id="statement-print"
-                className="rounded-lg border bg-card text-card-foreground shadow-sm overflow-hidden print:bg-white print:text-slate-800 [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
+                className="rounded-lg border bg-white text-slate-900 shadow-sm overflow-hidden [print-color-adjust:exact] [-webkit-print-color-adjust:exact]"
               >
-                <div className="h-1.5 w-full shrink-0" style={{ backgroundColor: BRAND_ORANGE }} />
-                <div className="p-6 sm:p-8 space-y-8">
-                  <div className="flex flex-col gap-6 sm:flex-row sm:justify-between sm:items-start">
-                    <div className="flex min-w-0 max-w-md items-start gap-4">
+                <div className="h-2 w-full shrink-0" style={{ backgroundColor: BRAND_ORANGE }} />
+                <div className="p-6 sm:p-10 space-y-7">
+                  {/* Header: company | title, period, site */}
+                  <div className="flex flex-col gap-6 border-b border-slate-200 pb-6 sm:flex-row sm:justify-between sm:items-start">
+                    <div className="flex min-w-0 max-w-md items-start gap-5">
                       {logoSrc ? (
-                        <img
-                          src={logoSrc}
-                          alt=""
-                          className="h-16 w-20 shrink-0 object-contain object-left sm:h-20 sm:w-24"
-                        />
+                        <img src={logoSrc} alt="" className="h-16 w-20 shrink-0 object-contain object-left sm:h-20 sm:w-20" />
                       ) : null}
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-bold uppercase tracking-wide text-foreground print:text-slate-900">
-                          {statement.company.name}
-                        </p>
-                        <p className="text-xs text-muted-foreground print:text-slate-600 whitespace-pre-line">
-                          {joinAddress(
-                            statement.company.address,
-                            statement.company.town_city,
-                            statement.company.postcode
-                          ) || '—'}
+                      <div className="min-w-0 space-y-1.5 pt-1">
+                        <p className="text-base font-bold uppercase tracking-wide text-slate-900">{statement.company.name}</p>
+                        <p className="text-sm text-slate-500 whitespace-pre-line">
+                          {compactAddress(statement.company.address) || '—'}
                         </p>
                       </div>
                     </div>
-                    <div className="shrink-0 text-left sm:text-right sm:max-w-xs">
-                      <h2 className="text-2xl font-bold leading-tight text-foreground print:text-slate-900">
-                        Statement of Account
-                      </h2>
-                      <p className="mt-1 text-sm text-muted-foreground print:text-slate-500">
-                        {statement.statement_type === 'outstanding' ? 'Outstanding balances' : 'Account activity'}
+                    <div className="shrink-0 text-left sm:text-right">
+                      <h2 className="text-3xl font-bold leading-tight text-slate-900">Statement of Account</h2>
+                      <p className="mt-1.5 text-[15px] text-slate-500">
+                        {fmtLong(statement.date_from)} - {fmtLong(statement.date_to)}
                       </p>
+                      {statement.statement_type === 'outstanding' ? (
+                        <p className="text-sm text-slate-500">Outstanding balances</p>
+                      ) : null}
                       {statement.site ? (
-                        <p className="mt-1 text-xs text-muted-foreground print:text-slate-500">
-                          Site: {statement.site.name}
-                        </p>
+                        <p className="text-sm text-slate-500">Site: {statement.site.name.toUpperCase()}</p>
                       ) : null}
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-8 sm:flex-row sm:justify-between">
+                  {/* Bill to | Site | Account summary */}
+                  <div className="grid gap-6 sm:grid-cols-[1fr_1fr_minmax(240px,300px)]">
                     <div className="space-y-1 min-w-0">
-                      <p className="text-xs font-semibold uppercase text-muted-foreground print:text-slate-500">Bill to</p>
-                      <p className="font-semibold uppercase text-foreground print:text-slate-900">{statement.client.name}</p>
-                      <p className="text-sm text-muted-foreground print:text-slate-600 whitespace-pre-line">
-                        {joinAddress(
-                          statement.client.address,
-                          statement.client.town_city,
-                          statement.client.postcode
-                        )}
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bill to</p>
+                      <p className="text-lg font-bold uppercase text-slate-900 leading-snug">{statement.client.name}</p>
+                      <p className="text-[15px] text-slate-500 whitespace-pre-line">
+                        {joinAddress(statement.client.address, statement.client.town_city, statement.client.postcode)}
                       </p>
                       {statement.client.contact_name ? (
-                        <p className="text-sm text-muted-foreground print:text-slate-600">{statement.client.contact_name}</p>
+                        <p className="text-[15px] text-slate-500">Attn: {statement.client.contact_name}</p>
                       ) : null}
                     </div>
-                    <div className="min-w-[240px] shrink-0 text-sm space-y-1">
-                      <div className="flex justify-between gap-6">
-                        <span className="text-muted-foreground print:text-slate-500">From</span>
-                        <span>{fmtDate(statement.date_from)}</span>
-                      </div>
-                      <div className="flex justify-between gap-6">
-                        <span className="text-muted-foreground print:text-slate-500">To</span>
-                        <span>{fmtDate(statement.date_to)}</span>
-                      </div>
-                      <div className="border-t my-2" />
-                      <div className="flex justify-between gap-6">
-                        <span>Opening balance</span>
-                        <span>{formatMoney(statement.summary.opening_balance)}</span>
-                      </div>
-                      <div className="flex justify-between gap-6">
-                        <span>Invoiced</span>
-                        <span>{formatMoney(statement.summary.invoiced)}</span>
-                      </div>
-                      <div className="flex justify-between gap-6">
-                        <span>Credit balance</span>
-                        <span>{formatMoney(statement.summary.credit_balance)}</span>
-                      </div>
-                      <div className="flex justify-between gap-6">
-                        <span>Paid</span>
-                        <span>{formatMoney(statement.summary.paid)}</span>
-                      </div>
-                      <div className="flex justify-between gap-6">
-                        <span>Refunded</span>
-                        <span>{formatMoney(statement.summary.refunded)}</span>
-                      </div>
-                      <div
-                        className="flex justify-between gap-6 px-2 py-1.5 rounded mt-1 font-semibold bg-muted print:bg-slate-100"
-                        style={{ boxShadow: `inset 0 0 0 1px ${BRAND_ORANGE}` }}
-                      >
-                        <span>Closing Balance on {fmtDate(statement.date_to)} (GBP)</span>
-                        <span>{formatMoney(statement.summary.closing_balance)}</span>
-                      </div>
+                    <div className="space-y-1 min-w-0">
+                      {statement.site ? (
+                        <>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Site</p>
+                          <p className="text-lg font-bold uppercase text-slate-900 leading-snug">{statement.site.name}</p>
+                          <p className="text-[15px] text-slate-500 whitespace-pre-line">{statement.site.address || '—'}</p>
+                        </>
+                      ) : null}
+                    </div>
+                    <div className="text-[15px] space-y-1.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                        Account summary ({statement.currency || 'GBP'})
+                      </p>
+                      {(
+                        [
+                          ['Opening balance', statement.summary.opening_balance, false],
+                          ['Invoiced', statement.summary.invoiced, false],
+                          ['Payments received', statement.summary.paid, true],
+                          ['Credit balance', statement.summary.credit_balance, false],
+                          ['Refunded', statement.summary.refunded, false],
+                        ] as const
+                      ).map(([label, value, bold]) => (
+                        <div key={label} className="flex justify-between gap-6">
+                          <span className="text-slate-500">{label}</span>
+                          <span className={bold ? 'font-bold text-slate-900' : 'text-slate-900'}>{formatMoney(value)}</span>
+                        </div>
+                      ))}
                     </div>
                   </div>
 
+                  {/* Outstanding | Overdue cards */}
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="rounded-lg border border-slate-200 bg-slate-100 px-5 py-4">
+                      <p className="text-[15px] font-semibold text-slate-500">Outstanding balance</p>
+                      <p className="text-4xl font-bold text-slate-900 mt-1">{formatMoney(statement.summary.closing_balance)}</p>
+                      <p className="text-sm text-slate-500 mt-2">Closing balance on {fmtDate(statement.date_to)}</p>
+                    </div>
+                    {overdueTotal > 0 ? (
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-5 py-4 text-red-700">
+                        <p className="text-[15px] font-semibold">Total overdue</p>
+                        <p className="text-4xl font-bold mt-1">{formatMoney(overdueTotal)}</p>
+                        <p className="text-sm mt-2">
+                          {overdueCount} unpaid invoice{overdueCount === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-4 text-emerald-700">
+                        <p className="text-[15px] font-semibold">Total overdue</p>
+                        <p className="text-4xl font-bold mt-1">{formatMoney(0)}</p>
+                        <p className="text-sm mt-2">Nothing overdue</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Activity */}
                   <div>
-                    <h3 className="font-semibold mb-3 text-foreground print:text-slate-900">Account activity</h3>
+                    <div className="flex items-end justify-between gap-4 mb-3">
+                      <h3 className="text-2xl font-bold text-slate-900">Account activity</h3>
+                      <p className="text-sm text-slate-500">Payment status as at {fmtDate(statement.as_of || statement.date_to)}</p>
+                    </div>
                     <div className="overflow-x-auto">
                       <table ref={stackTable} className="w-full text-sm">
                         <thead>
                           <tr className="text-left text-white" style={{ backgroundColor: BRAND_ORANGE }}>
-                            <th className="px-3 py-2 font-semibold">Date</th>
-                            <th className="px-3 py-2 font-semibold">Item</th>
-                            <th className="px-3 py-2 font-semibold text-right">Amount</th>
-                            <th className="px-3 py-2 font-semibold text-right">Balance</th>
+                            <th className="px-3 py-3 font-semibold first:rounded-tl-md">Date</th>
+                            <th className="px-3 py-3 font-semibold">Item / service period</th>
+                            <th className="px-3 py-3 font-semibold">Due date</th>
+                            <th className="px-3 py-3 font-semibold leading-tight">
+                              Payment
+                              <br />
+                              made date
+                            </th>
+                            <th className="px-3 py-3 font-semibold">Status</th>
+                            <th className="px-3 py-3 font-semibold text-right">Amount</th>
+                            <th className="px-3 py-3 font-semibold text-right last:rounded-tr-md">Balance</th>
                           </tr>
                         </thead>
                         <tbody>
                           {statement.lines.map((ln, i) => {
-                            const highlight = ln.kind === 'opening' || ln.kind === 'closing';
+                            const opening = ln.kind === 'opening';
+                            const closing = ln.kind === 'closing';
+                            const overdue = ln.kind === 'invoice' && ln.pay_status === 'overdue';
+                            const money = ln.kind === 'payment' || ln.kind === 'credit';
+                            const rowCls = closing
+                              ? 'bg-[#FFF4ED] font-semibold border-t-2 border-[#F45100]'
+                              : opening
+                                ? 'bg-slate-100 font-semibold border-b border-slate-200'
+                                : overdue
+                                  ? 'bg-red-50 border-b border-red-100'
+                                  : 'border-b border-slate-200';
                             return (
-                              <tr
-                                key={`${ln.kind}-${ln.date}-${i}`}
-                                className={
-                                  highlight
-                                    ? ln.kind === 'closing'
-                                      ? 'bg-[#FFF4ED] font-semibold print:bg-[#FFF4ED]'
-                                      : 'bg-slate-50 font-semibold'
-                                    : 'border-b border-slate-100'
-                                }
-                              >
-                                <td className="px-3 py-2.5 whitespace-nowrap align-top">{fmtDate(ln.date)}</td>
-                                <td className="px-3 py-2.5 align-top">
-                                  <div>
-                                    {ln.kind === 'invoice' && ln.invoice_id ? (
-                                      <Link
-                                        href={`/invoices/${ln.invoice_id}/view`}
-                                        className="text-sky-700 hover:underline no-print"
-                                      >
-                                        {ln.item}
-                                      </Link>
-                                    ) : (
-                                      <span>{ln.item}</span>
-                                    )}
-                                    {ln.due_date ? (
-                                      <p className="text-xs text-muted-foreground print:text-slate-500">Due {fmtDate(ln.due_date)}</p>
-                                    ) : null}
-                                    {ln.period_start && ln.period_end ? (
-                                      <p className="text-xs text-muted-foreground print:text-slate-500">
-                                        {fmtDate(ln.period_start)} – {fmtDate(ln.period_end)}
-                                      </p>
-                                    ) : null}
-                                  </div>
+                              <tr key={`${ln.kind}-${ln.date}-${i}`} className={rowCls}>
+                                <td
+                                  className={`px-3 py-3.5 whitespace-nowrap ${opening || closing ? 'font-bold' : ''}`}
+                                  style={overdue ? { boxShadow: 'inset 4px 0 0 #b91c1c' } : undefined}
+                                >
+                                  {fmtDate(ln.date)}
                                 </td>
-                                <td className="px-3 py-2.5 text-right whitespace-nowrap align-top">
-                                  {moneyParen(ln.amount)}
+                                <td className="px-3 py-3.5">
+                                  {ln.kind === 'invoice' ? (
+                                    <>
+                                      {ln.invoice_id ? (
+                                        <Link
+                                          href={`/invoices/${ln.invoice_id}/view`}
+                                          className={`font-bold hover:underline ${overdue ? 'text-red-700' : 'text-slate-900'}`}
+                                        >
+                                          {ln.item}
+                                        </Link>
+                                      ) : (
+                                        <span className={`font-bold ${overdue ? 'text-red-700' : ''}`}>{ln.item}</span>
+                                      )}
+                                      {ln.period_start && ln.period_end ? (
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                          {fmtDate(ln.period_start)} - {fmtDate(ln.period_end)}
+                                        </p>
+                                      ) : null}
+                                    </>
+                                  ) : (
+                                    <span className={opening || closing ? 'font-bold' : ''}>{ln.item}</span>
+                                  )}
                                 </td>
-                                <td className="px-3 py-2.5 text-right whitespace-nowrap align-top">
+                                <td
+                                  className={`px-3 py-3.5 whitespace-nowrap ${overdue ? 'font-bold text-red-700' : 'text-slate-500'}`}
+                                >
+                                  {ln.kind === 'invoice' && ln.due_date ? fmtDate(ln.due_date) : '-'}
+                                </td>
+                                <td className="px-3 py-3.5 whitespace-nowrap">
+                                  {ln.paid_date && !closing ? (
+                                    <span className="font-bold text-emerald-700">{fmtDate(ln.paid_date)}</span>
+                                  ) : (
+                                    <span className="text-slate-500">-</span>
+                                  )}
+                                </td>
+                                <td className="px-3 py-3.5 whitespace-nowrap">{closing ? null : <StatusCell ln={ln} />}</td>
+                                <td
+                                  className={`px-3 py-3.5 text-right whitespace-nowrap ${
+                                    money
+                                      ? 'text-emerald-700'
+                                      : overdue
+                                        ? 'font-bold text-red-700'
+                                        : 'font-bold'
+                                  }`}
+                                >
+                                  {money ? `(${formatMoney(Math.abs(ln.amount))})` : moneyParen(ln.amount)}
+                                </td>
+                                <td className={`px-3 py-3.5 text-right whitespace-nowrap ${opening || closing ? 'font-bold' : ''}`}>
                                   {formatMoney(ln.balance)}
                                 </td>
                               </tr>
@@ -404,14 +505,24 @@ export default function InvoiceStatementPage() {
                     </div>
                   </div>
 
-                  <div className="flex justify-end">
-                    <div
-                      className="bg-muted print:bg-slate-100 rounded px-4 py-3 text-sm font-semibold flex gap-8 min-w-[280px] justify-between"
-                      style={{ boxShadow: `inset 0 0 0 1px ${BRAND_ORANGE}` }}
-                    >
-                      <span>Closing balance on {fmtDate(statement.date_to)} (GBP)</span>
-                      <span>{formatMoney(statement.summary.closing_balance)}</span>
+                  {unpaid.length ? (
+                    <div className="flex items-center justify-between gap-6 rounded-lg border border-red-200 bg-[#fff6f4] px-5 py-4 text-red-700">
+                      <div>
+                        <p className="font-semibold">Outstanding invoices</p>
+                        <p className="text-sm mt-1">
+                          {joinWords(unpaid.map((u) => u.number))} {unpaid.length === 1 ? 'remains' : 'remain'} unpaid on
+                          the statement date.
+                        </p>
+                      </div>
+                      <p className="text-3xl font-bold whitespace-nowrap">
+                        {formatMoney(statement.summary.unpaid_total ?? 0)}
+                      </p>
                     </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap justify-between gap-2 border-t border-slate-200 pt-4 text-sm text-slate-500">
+                    <span>{statement.company.name}</span>
+                    <span>Statement date: {fmtDate(statement.date_to)}</span>
                   </div>
                 </div>
                 <PoweredByControlOps />

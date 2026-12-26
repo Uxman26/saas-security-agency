@@ -11,7 +11,7 @@ from typing import Any, Optional
 
 from sqlalchemy.orm import Session
 
-from app.models import Guard, Site
+from app.models import Client, Guard, Site
 from app.services import (
     reports_extended_service,
     reports_hub_service,
@@ -86,6 +86,35 @@ def _distinct(rows: list[dict], key: str) -> int:
     return len({r.get(key) for r in rows if r.get(key)})
 
 
+def _hours_summary(data: dict) -> list[tuple[str, Any, str]]:
+    return [
+        ("Hours worked", data["total_actual_hours"], "hours"),
+        ("Scheduled hours", data["total_scheduled_hours"], "hours"),
+        ("Shifts", data["total_shifts"], "int"),
+        ("Staff", data["total_staff"], "int"),
+        ("Sites", data["total_sites"], "int"),
+    ]
+
+
+def _site_section(data: dict) -> Section:
+    cols = [
+        Col("site", "Site", width=2.4),
+        Col("client", "Client", width=2),
+        Col("shifts", "Shifts", "int"),
+        Col("staff_count", "Staff", "int"),
+        Col("scheduled_hours", "Scheduled hours", "hours", 1.2),
+        Col("actual_hours", "Hours worked", "hours", 1.2),
+    ]
+    totals = {
+        "site": "Total",
+        "shifts": data["total_shifts"],
+        "staff_count": data["total_staff"],
+        "scheduled_hours": data["total_scheduled_hours"],
+        "actual_hours": data["total_actual_hours"],
+    }
+    return Section("Hours by site", cols, data["by_site"], totals)
+
+
 ADJUSTMENT_REPORTS = {
     # type: (title, rows function, minutes column, its label, the time columns)
     "shift-overtime": (
@@ -124,6 +153,7 @@ def build(
     *,
     guard_id: Optional[int] = None,
     site_id: Optional[int] = None,
+    client_id: Optional[int] = None,
     group_by: str = "guard",
     action: Optional[str] = None,
 ) -> Optional[ReportDoc]:
@@ -142,6 +172,8 @@ def build(
 
     if report_type in ("attendance", "shift-hours", "shift-history", *ADJUSTMENT_REPORTS):
         named("Staff", Guard, guard_id, "full_name")
+    if report_type == "shift-hours":
+        named("Client", Client, client_id)
     if report_type in ("shift-hours", "shift-history"):
         named("Site", Site, site_id)
 
@@ -177,21 +209,17 @@ def build(
     elif report_type == "shift-hours":
         title = "Shift hours"
         data = staff_report_service.shift_hours_report(
-            db, user_id, start, end, guard_id=guard_id, site_id=site_id
+            db, user_id, start, end, guard_id=guard_id, site_id=site_id, client_id=client_id
         )
-        rows = data["shifts"]
-        summary = [
-            ("Hours worked", _sum(rows, "actual_hours"), "hours"),
-            ("Scheduled hours", _sum(rows, "hours"), "hours"),
-            ("Shifts", len(rows), "int"),
-            ("Staff", _distinct(rows, "guard_id"), "int"),
-        ]
+        summary = _hours_summary(data)
         sections = [
+            _site_section(data),
             Section(
                 "Shift detail",
                 [
                     Col("date", "Date", "date", 1.1),
                     Col("guard", "Employee", width=2),
+                    Col("client", "Client", width=1.6),
                     Col("site", "Site", width=2),
                     Col("shift_start", "Start", width=0.7),
                     Col("shift_end", "End", width=0.7),
@@ -200,8 +228,12 @@ def build(
                     Col("actual_hours", "Hours worked", "hours"),
                     Col("status", "Status", "status", 1.3),
                 ],
-                rows,
-                {"date": "Total", "hours": _sum(rows, "hours"), "actual_hours": _sum(rows, "actual_hours")},
+                data["shifts"],
+                {
+                    "date": "Total",
+                    "hours": data["total_scheduled_hours"],
+                    "actual_hours": data["total_actual_hours"],
+                },
             ),
         ]
     elif report_type == "shift-history":

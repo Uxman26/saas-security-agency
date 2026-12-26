@@ -1,5 +1,6 @@
 import { api } from '@/lib/api';
 import { formatDateUK } from '@/lib/date-format';
+import type { ReportHoursTotals } from '@/lib/types';
 
 export type ReportColumnKind = 'text' | 'date' | 'datetime' | 'money' | 'hours' | 'int' | 'status';
 
@@ -30,6 +31,7 @@ export type ReportView = { stats: ReportStat[]; notes: string[]; sections: Repor
 
 export type ReportFilters = {
   guard_id?: number;
+  client_id?: number;
   site_id?: number;
   group_by?: string;
   action?: string;
@@ -45,6 +47,39 @@ const distinct = (rows: ReportRow[], key: string) => new Set(rows.map((r) => r[k
 const count = (rows: ReportRow[], ...statuses: string[]) => rows.filter((r) => statuses.includes(String(r.status))).length;
 const cappedNote = (rows: ReportRow[], limit: number) =>
   rows.length >= limit ? [`Showing the latest ${limit} entries. Pick a shorter period to see earlier ones.`] : [];
+
+function hoursStats(d: ReportHoursTotals): ReportStat[] {
+  return [
+    { label: 'Hours worked', value: d.total_actual_hours, kind: 'hours' },
+    { label: 'Scheduled hours', value: d.total_scheduled_hours, kind: 'hours' },
+    { label: 'Shifts', value: d.total_shifts, kind: 'int' },
+    { label: 'Staff', value: d.total_staff, kind: 'int' },
+    { label: 'Sites', value: d.total_sites, kind: 'int' },
+  ];
+}
+
+function siteSection(d: ReportHoursTotals): ReportSection {
+  const rows = d.by_site as unknown as ReportRow[];
+  return {
+    title: 'Hours by site',
+    columns: [
+      { key: 'site', label: 'Site', wrap: true },
+      { key: 'client', label: 'Client', wrap: true },
+      { key: 'shifts', label: 'Shifts', kind: 'int' },
+      { key: 'staff_count', label: 'Staff', kind: 'int' },
+      { key: 'scheduled_hours', label: 'Scheduled hours', kind: 'hours' },
+      { key: 'actual_hours', label: 'Hours worked', kind: 'hours' },
+    ],
+    rows,
+    totals: {
+      site: 'Total',
+      shifts: d.total_shifts,
+      staff_count: d.total_staff,
+      scheduled_hours: d.total_scheduled_hours,
+      actual_hours: d.total_actual_hours,
+    },
+  };
+}
 
 /** Overtime, early finish and lateness: the same report over different columns. */
 function adjustmentView(title: string, rows: ReportRow[], minsKey: string, minsLabel: string, times: ReportColumn[], reason: ReportColumn): ReportView {
@@ -118,23 +153,18 @@ export async function loadReport(
       };
     }
     case 'shifts': {
-      const rows = (await api.reports.shiftHours(start, end, f)).shifts;
-      const scheduled = sum(rows, 'hours');
-      const worked = sum(rows, 'actual_hours');
+      const d = await api.reports.shiftHours(start, end, f);
       return {
-        stats: [
-          { label: 'Hours worked', value: worked, kind: 'hours' },
-          { label: 'Scheduled hours', value: scheduled, kind: 'hours' },
-          { label: 'Shifts', value: rows.length, kind: 'int' },
-          { label: 'Staff', value: distinct(rows, 'guard_id'), kind: 'int' },
-        ],
+        stats: hoursStats(d),
         notes: [],
         sections: [
+          siteSection(d),
           {
             title: 'Shift detail',
             columns: [
               { key: 'date', label: 'Date', kind: 'date' },
               { key: 'guard', label: 'Employee', wrap: true },
+              { key: 'client', label: 'Client', wrap: true },
               { key: 'site', label: 'Site', wrap: true },
               { key: 'shift_start', label: 'Start' },
               { key: 'shift_end', label: 'End' },
@@ -143,8 +173,8 @@ export async function loadReport(
               { key: 'actual_hours', label: 'Hours worked', kind: 'hours' },
               { key: 'status', label: 'Status', kind: 'status' },
             ],
-            rows,
-            totals: { date: 'Total', hours: scheduled, actual_hours: worked },
+            rows: d.shifts,
+            totals: { date: 'Total', hours: d.total_scheduled_hours, actual_hours: d.total_actual_hours },
           },
         ],
       };

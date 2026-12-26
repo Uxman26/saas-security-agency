@@ -92,17 +92,27 @@ def reports_hub(start_date: date, end_date: date, db: Session = Depends(get_db),
     return ReportsHubResponse(**reports_hub_service.reports_hub(db, current_user.id, start_date, end_date))
 
 
+@router.get("/clients")
+def report_clients(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("reports", "view")),
+):
+    """Names for the Client filter, so a report user does not also need the Clients module."""
+    return staff_report_service.report_clients(db, current_user.id)
+
+
 @router.get("/staff/shift-hours")
 def staff_shift_hours(
     start_date: date,
     end_date: date,
     guard_id: Optional[int] = None,
     site_id: Optional[int] = None,
+    client_id: Optional[int] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("reports", "staff_reports")),
 ):
     return staff_report_service.shift_hours_report(
-        db, current_user.id, start_date, end_date, guard_id=guard_id, site_id=site_id
+        db, current_user.id, start_date, end_date, guard_id=guard_id, site_id=site_id, client_id=client_id
     )
 
 
@@ -238,6 +248,7 @@ def export_report(
     format: str = "csv",
     guard_id: Optional[int] = None,
     site_id: Optional[int] = None,
+    client_id: Optional[int] = None,
     group_by: str = "guard",
     action: Optional[str] = None,
     db: Session = Depends(get_db),
@@ -270,6 +281,7 @@ def export_report(
         end_date,
         guard_id=guard_id,
         site_id=site_id,
+        client_id=client_id,
         group_by=group_by if group_by in ("guard", "site", "client", "site_client") else "guard",
         action=action,
     )

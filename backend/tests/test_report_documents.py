@@ -10,13 +10,27 @@ from openpyxl import load_workbook
 from app.services import report_export_service as export
 from app.services.report_document_service import Col, ReportDoc, Section, status_label
 from app.services.shift_adjustment_service import current_late_logs
-from app.services.staff_report_service import worked_hours
+from app.services.staff_report_service import hours_by_site, hours_totals
+
+
+def _shift(site_id, guard_id, hours, actual, status="on_time"):
+    return NS(site_id=site_id, site_name=f"Site {site_id}", client_name="Client", guard_id=guard_id,
+              hours=hours, actual_hours=actual, attendance_status=status)
+
+
+def test_site_hours_add_up_to_the_total():
+    shifts = [_shift(1, 1, 8, 7.5), _shift(1, 2, 8, None, "scheduled"), _shift(2, 1, 5, 5)]
+    rows = hours_by_site(None, 1, shifts)
+    totals = hours_totals(shifts, rows)
+    assert [(r["site"], r["shifts"], r["staff_count"]) for r in rows] == [("Site 1", 2, 2), ("Site 2", 1, 1)]
+    assert totals["total_actual_hours"] == sum(r["actual_hours"] for r in rows) == 12.5
+    assert totals["total_scheduled_hours"] == sum(r["scheduled_hours"] for r in rows) == 21
+    assert totals["total_staff"] == 2
 
 
 def test_missed_and_cancelled_shifts_have_no_worked_hours():
-    for status in ("absent", "no_show", "cancelled", "cancelled_paid"):
-        assert worked_hours(NS(actual_hours=8, attendance_status=status)) is None
-    assert worked_hours(NS(actual_hours=7.5, attendance_status="on_time")) == 7.5
+    shifts = [_shift(1, 1, 8, 8, s) for s in ("absent", "no_show", "cancelled", "cancelled_paid")]
+    assert hours_totals(shifts, hours_by_site(None, 1, shifts))["total_actual_hours"] == 0
 
 
 def _late(id, assignment_id, start="09:00", site_id=1):

@@ -8,7 +8,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { ReportResultView } from '@/components/reports/report-result-view';
 import type { ReportView } from '@/lib/report-views';
-import type { Guard, Site } from '@/lib/types';
+import type { Guard, ReportClient, Site } from '@/lib/types';
 import { FileSpreadsheet, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -20,6 +20,8 @@ const STAFF_FILTER_REPORTS = new Set([
   'shift-lateness',
   'shift-history',
 ]);
+/** Reports that total hours across every site linked to a client. */
+const CLIENT_FILTER_REPORTS = new Set(['shifts']);
 const SITE_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
 const GROUP_BY_REPORTS = new Set(['staff-monthly']);
 const ACTION_FILTER_REPORTS = new Set(['shift-history']);
@@ -38,6 +40,7 @@ type Props = {
   startDate: string;
   endDate: string;
   guardId: string;
+  clientId: string;
   siteId: string;
   groupBy: string;
   /** Shift History only: the audit action to filter on ('' = every action). */
@@ -46,6 +49,7 @@ type Props = {
   /** False when the role lacks reports.export — the buttons would only 403. */
   exportAllowed?: boolean;
   guards: Guard[];
+  clients: ReportClient[];
   sites: Site[];
   loading: boolean;
   result: ReportView | null;
@@ -53,6 +57,7 @@ type Props = {
   onStartDate: (v: string) => void;
   onEndDate: (v: string) => void;
   onGuardId: (v: string) => void;
+  onClientId: (v: string) => void;
   onSiteId: (v: string) => void;
   onGroupBy: (v: string) => void;
   onAction?: (v: string) => void;
@@ -66,12 +71,14 @@ export function ReportGenerateDialog({
   startDate,
   endDate,
   guardId,
+  clientId,
   siteId,
   groupBy,
   action = '',
   actionOptions = [],
   exportAllowed = true,
   guards,
+  clients,
   sites,
   loading,
   result,
@@ -79,6 +86,7 @@ export function ReportGenerateDialog({
   onStartDate,
   onEndDate,
   onGuardId,
+  onClientId,
   onSiteId,
   onGroupBy,
   onAction,
@@ -86,6 +94,7 @@ export function ReportGenerateDialog({
   onExport,
 }: Props) {
   const showStaff = report ? STAFF_FILTER_REPORTS.has(report.id) : false;
+  const showClient = report ? CLIENT_FILTER_REPORTS.has(report.id) : false;
   const showSite = report ? SITE_FILTER_REPORTS.has(report.id) : false;
   const showGroupBy = report ? GROUP_BY_REPORTS.has(report.id) : false;
   const showAction = report ? ACTION_FILTER_REPORTS.has(report.id) && !!onAction : false;
@@ -93,7 +102,13 @@ export function ReportGenerateDialog({
   const opensElsewhere = report?.id === 'expenses';
 
   const staffOptions = guards.map((g) => ({ value: String(g.id), label: g.full_name }));
+  const clientOptions = clients.map((c) => ({
+    value: String(c.id),
+    label: `${c.name} (${c.site_count} ${c.site_count === 1 ? 'site' : 'sites'})`,
+  }));
+  const pickedClient = clients.find((c) => String(c.id) === clientId);
   const siteOptions = sites
+    .filter((s) => !clientId || String(s.client_id) === clientId)
     .map((s) => ({ value: String(s.id), label: s.name }));
 
   return (
@@ -124,6 +139,24 @@ export function ReportGenerateDialog({
                   <Label className="text-xs" htmlFor="report-to">To</Label>
                   <Input id="report-to" type="date" value={endDate} min={startDate || undefined} onChange={(e) => onEndDate(e.target.value)} className="w-full" />
                 </div>
+                {showClient && (
+                  <div className="min-w-0 space-y-1.5">
+                    <Label className="text-xs">Client</Label>
+                    <SearchableSelect
+                      value={clientId || 'all'}
+                      options={clientOptions}
+                      noneOption={{ value: 'all', label: 'All clients' }}
+                      placeholder="All clients"
+                      searchPlaceholder="Search clients…"
+                      onChange={(v) => onClientId(v === 'all' ? '' : v)}
+                    />
+                    {pickedClient?.site_count === 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        No sites are linked to this client. Set the client on each site under Sites.
+                      </p>
+                    )}
+                  </div>
+                )}
                 {showSite && (
                   <div className="min-w-0 space-y-1.5">
                     <Label className="text-xs">Site</Label>

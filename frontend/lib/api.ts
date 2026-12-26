@@ -1394,14 +1394,17 @@ export const api = {
       request<import('./types').StaffIndividualReport>(`/reports/staff/${guard_id}?start_date=${start_date}&end_date=${end_date}`),
     staffMonthly: (start_date: string, end_date: string, group_by = 'guard') =>
       request<import('./types').StaffMonthlyReport>(`/reports/staff/monthly?start_date=${start_date}&end_date=${end_date}&group_by=${group_by}`),
+    /** Names for the Client filter in reports. */
+    clients: () => request<import('./types').ReportClient[]>('/reports/clients'),
     shiftHours: (
       start_date: string,
       end_date: string,
-      opts: { guard_id?: number; site_id?: number } = {}
+      opts: { guard_id?: number; site_id?: number; client_id?: number } = {}
     ) => {
       const q = new URLSearchParams({ start_date, end_date });
       if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
       if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.client_id) q.append('client_id', String(opts.client_id));
       return request<import('./types').ShiftHoursReport>(`/reports/staff/shift-hours?${q}`);
     },
     attendance: (start_date: string, end_date: string, guard_id?: number) => {
@@ -1454,11 +1457,12 @@ export const api = {
       start_date: string,
       end_date: string,
       format: string,
-      opts: { guard_id?: number; site_id?: number; group_by?: string; action?: string } = {}
+      opts: { guard_id?: number; site_id?: number; client_id?: number; group_by?: string; action?: string } = {}
     ) => {
       const q = new URLSearchParams({ start_date, end_date, format });
       if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
       if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.client_id) q.append('client_id', String(opts.client_id));
       if (opts.group_by) q.append('group_by', opts.group_by);
       if (opts.action) q.append('action', opts.action);
       return requestBlob(`/reports/export/${report_type}?${q}`);

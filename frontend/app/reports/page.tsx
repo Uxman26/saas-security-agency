@@ -13,7 +13,7 @@ import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { loadReport, type ReportView } from '@/lib/report-views';
-import type { Guard, ReportsHub, Site } from '@/lib/types';
+import type { Guard, ReportClient, ReportsHub, Site } from '@/lib/types';
 import {
   BarChart3,
   Clock,
@@ -55,7 +55,7 @@ const CATEGORIES = [
 
 const REPORTS: ReportDef[] = [
   { id: 'attendance', title: 'Attendance', desc: 'Shift attendance with on-time, late, and absent status per employee.', category: 'staff', icon: Clock, exportType: 'attendance', perm: 'attendance_reports' },
-  { id: 'shifts', title: 'Shift hours', desc: 'Shift and hours breakdown by employee, site, and date range.', category: 'staff', icon: Calendar, exportType: 'shift-hours', perm: 'staff_reports' },
+  { id: 'shifts', title: 'Shift hours', desc: 'Hours worked by client, site and employee, with totals for each site.', category: 'staff', icon: Calendar, exportType: 'shift-hours', perm: 'staff_reports' },
   { id: 'shift-overtime', title: 'Overtime report', desc: 'Shift extensions with reasons recorded from the rota.', category: 'staff', icon: BarChart3, exportType: 'shift-overtime', perm: 'shift_variance_reports' },
   { id: 'shift-early-finish', title: 'Finished early report', desc: 'Shifts ended before schedule with recorded reasons.', category: 'staff', icon: Clock, exportType: 'shift-early-finish', perm: 'shift_variance_reports' },
   { id: 'shift-lateness', title: 'Lateness report', desc: 'Late arrivals with scheduled vs actual start times per employee.', category: 'staff', icon: Clock, exportType: 'shift-lateness', perm: 'shift_variance_reports' },
@@ -85,8 +85,10 @@ export default function ReportsPage() {
   const [hub, setHub] = useState<ReportsHub | null>(null);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
+  const [clients, setClients] = useState<ReportClient[]>([]);
   const [selected, setSelected] = useState<ReportDef | null>(null);
   const [guardId, setGuardId] = useState('');
+  const [clientId, setClientId] = useState('');
   const [siteId, setSiteId] = useState('');
   const [groupBy, setGroupBy] = useState('guard');
   const [action, setAction] = useState('');
@@ -106,6 +108,7 @@ export default function ReportsPage() {
     loadHub();
     api.guards.list().then(setGuards).catch(() => {});
     api.sites.list().then(setSites).catch(() => {});
+    api.reports.clients().then(setClients).catch(() => {});
   }, [loadHub]);
 
   const allowed = useMemo(() => REPORTS.filter((r) => canModule(user, 'reports', r.perm)), [user]);
@@ -133,8 +136,16 @@ export default function ReportsPage() {
     set(v);
   };
 
+  const chooseClient = (v: string) => {
+    clearResult();
+    setClientId(v);
+    // A site belonging to another client would match nothing.
+    if (v && siteId && !sites.some((s) => String(s.id) === siteId && String(s.client_id) === v)) setSiteId('');
+  };
+
   const filters = {
     guard_id: guardId ? parseInt(guardId, 10) : undefined,
+    client_id: clientId ? parseInt(clientId, 10) : undefined,
     site_id: siteId ? parseInt(siteId, 10) : undefined,
     group_by: selected?.id === 'staff-monthly' ? groupBy : undefined,
     action: selected?.id === 'shift-history' ? action || undefined : undefined,
@@ -150,6 +161,7 @@ export default function ReportsPage() {
     clearResult();
     setSelected(r);
     setGuardId('');
+    setClientId('');
     setSiteId('');
     setGroupBy('guard');
     setAction('');
@@ -275,12 +287,14 @@ export default function ReportsPage() {
           startDate={startDate}
           endDate={endDate}
           guardId={guardId}
+          clientId={clientId}
           siteId={siteId}
           groupBy={groupBy}
           action={action}
           actionOptions={actionOptions}
           exportAllowed={canModule(user, 'reports', 'export')}
           guards={guards}
+          clients={clients}
           sites={sites}
           loading={loading}
           result={result}
@@ -291,6 +305,7 @@ export default function ReportsPage() {
           onStartDate={withClear(setStartDate)}
           onEndDate={withClear(setEndDate)}
           onGuardId={withClear(setGuardId)}
+          onClientId={chooseClient}
           onSiteId={withClear(setSiteId)}
           onGroupBy={withClear(setGroupBy)}
           onAction={withClear(setAction)}

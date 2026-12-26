@@ -2225,11 +2225,37 @@ export interface SubscriptionReportSummary {
   outstanding: number;
 }
 
-export interface ShiftHoursReport {
+/** Hours for one site. */
+export interface ReportSiteHours {
+  site_id: number | null;
+  site: string;
+  client: string;
+  shifts: number;
+  staff_count: number;
+  scheduled_hours: number;
+  actual_hours: number;
+}
+
+export interface ReportHoursTotals {
+  total_sites: number;
+  total_shifts: number;
+  total_staff: number;
+  total_scheduled_hours: number;
+  total_actual_hours: number;
+  by_site: ReportSiteHours[];
+}
+
+export interface ShiftHoursReport extends ReportHoursTotals {
   shifts: Record<string, unknown>[];
   by_employee: Record<string, unknown>[];
-  total_shifts: number;
   workforce_total_hours: number;
+}
+
+/** A client in the report filters, with how many sites are linked to it. */
+export interface ReportClient {
+  id: number;
+  name: string;
+  site_count: number;
 }
 
 /** A portal login attached to a client or pinned to a site. */

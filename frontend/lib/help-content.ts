@@ -338,7 +338,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     body: [
       {
         type: 'paragraph',
-        text: 'Reports opens a library of operational and finance reports — for example attendance, shift lateness, overtime, early finish, and invoices. Shift hours can be filtered by client, which adds up the hours across every site linked to that client and lists each site. Pick a report, set the date range, and export or review on screen.',
+        text: 'Reports opens a library of operational and finance reports — for example attendance, shift lateness, overtime, early finish, and invoices. Shift hours and Shift history can be filtered by client, which adds up the hours across every site linked to that client and lists each site. Pick a report, set the date range, and export or review on screen.',
       },
       {
         type: 'tip',

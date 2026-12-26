@@ -58,7 +58,7 @@ function hoursStats(d: ReportHoursTotals): ReportStat[] {
   ];
 }
 
-function siteSection(d: ReportHoursTotals): ReportSection {
+function siteSection(d: ReportHoursTotals, withChanges = false): ReportSection {
   const rows = d.by_site as unknown as ReportRow[];
   return {
     title: 'Hours by site',
@@ -69,6 +69,7 @@ function siteSection(d: ReportHoursTotals): ReportSection {
       { key: 'staff_count', label: 'Staff', kind: 'int' },
       { key: 'scheduled_hours', label: 'Scheduled hours', kind: 'hours' },
       { key: 'actual_hours', label: 'Hours worked', kind: 'hours' },
+      ...(withChanges ? [{ key: 'changes', label: 'Changes logged', kind: 'int' } as ReportColumn] : []),
     ],
     rows,
     totals: {
@@ -77,6 +78,7 @@ function siteSection(d: ReportHoursTotals): ReportSection {
       staff_count: d.total_staff,
       scheduled_hours: d.total_scheduled_hours,
       actual_hours: d.total_actual_hours,
+      ...(withChanges ? { changes: sum(rows, 'changes') } : {}),
     },
   };
 }
@@ -180,12 +182,28 @@ export async function loadReport(
       };
     }
     case 'shift-history': {
-      const history = await api.reports.shiftHistory(start, end, { ...f, limit: HISTORY_LIMIT });
+      const [history, summary] = await Promise.all([
+        api.reports.shiftHistory(start, end, { ...f, limit: HISTORY_LIMIT }),
+        api.reports.shiftHistorySummary(start, end, f),
+      ]);
       const rows = history as unknown as ReportRow[];
+      const notes: string[] = [];
+      if (f.client_id) {
+        notes.push(
+          'Hours are for shifts dated in this period, as the rota stands now. Changes are counted by the day they were made.'
+        );
+      }
+      if (summary.total_changes > rows.length) {
+        notes.push(`Showing the latest ${rows.length} of ${summary.total_changes} changes. Pick a shorter period to see the rest.`);
+      }
       return {
-        stats: [{ label: 'Changes logged', value: rows.length, kind: 'int' }],
-        notes: cappedNote(rows, HISTORY_LIMIT),
+        stats: [
+          { label: 'Changes logged', value: summary.total_changes, kind: 'int' },
+          ...(f.client_id ? hoursStats(summary) : []),
+        ],
+        notes,
         sections: [
+          ...(f.client_id ? [siteSection(summary, true)] : []),
           {
             title: 'Changes',
             columns: [

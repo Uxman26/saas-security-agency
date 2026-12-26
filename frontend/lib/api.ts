@@ -1430,16 +1430,29 @@ export const api = {
     shiftHistory: (
       start_date: string,
       end_date: string,
-      opts: { guard_id?: number; site_id?: number; action?: string; user_id?: number; source?: string; limit?: number } = {}
+      opts: { guard_id?: number; site_id?: number; client_id?: number; action?: string; user_id?: number; source?: string; limit?: number } = {}
     ) => {
       const q = new URLSearchParams({ start_date, end_date });
       if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
       if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.client_id) q.append('client_id', String(opts.client_id));
       if (opts.action) q.append('action', opts.action);
       if (opts.user_id) q.append('user_id', String(opts.user_id));
       if (opts.source) q.append('source', opts.source);
       if (opts.limit) q.append('limit', String(opts.limit));
       return request<import('./types').ShiftHistoryRow[]>(`/reports/shift-history?${q}`);
+    },
+    shiftHistorySummary: (
+      start_date: string,
+      end_date: string,
+      opts: { guard_id?: number; site_id?: number; client_id?: number; action?: string } = {}
+    ) => {
+      const q = new URLSearchParams({ start_date, end_date });
+      if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
+      if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.client_id) q.append('client_id', String(opts.client_id));
+      if (opts.action) q.append('action', opts.action);
+      return request<import('./types').ShiftHistorySummary>(`/reports/shift-history/summary?${q}`);
     },
     shiftHistoryActions: () =>
       request<{ value: string; label: string }[]>('/reports/shift-history/actions'),

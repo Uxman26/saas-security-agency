@@ -21,7 +21,7 @@ const STAFF_FILTER_REPORTS = new Set([
   'shift-history',
 ]);
 /** Reports that total hours across every site linked to a client. */
-const CLIENT_FILTER_REPORTS = new Set(['shifts']);
+const CLIENT_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
 const SITE_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
 const GROUP_BY_REPORTS = new Set(['staff-monthly']);
 const ACTION_FILTER_REPORTS = new Set(['shift-history']);

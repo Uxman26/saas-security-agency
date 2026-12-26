@@ -96,7 +96,7 @@ def _hours_summary(data: dict) -> list[tuple[str, Any, str]]:
     ]
 
 
-def _site_section(data: dict) -> Section:
+def _site_section(data: dict, *, changes: bool = False) -> Section:
     cols = [
         Col("site", "Site", width=2.4),
         Col("client", "Client", width=2),
@@ -112,6 +112,9 @@ def _site_section(data: dict) -> Section:
         "scheduled_hours": data["total_scheduled_hours"],
         "actual_hours": data["total_actual_hours"],
     }
+    if changes:
+        cols.append(Col("changes", "Changes logged", "int", 1.2))
+        totals["changes"] = sum(r["changes"] for r in data["by_site"])
     return Section("Hours by site", cols, data["by_site"], totals)
 
 
@@ -172,9 +175,8 @@ def build(
 
     if report_type in ("attendance", "shift-hours", "shift-history", *ADJUSTMENT_REPORTS):
         named("Staff", Guard, guard_id, "full_name")
-    if report_type == "shift-hours":
-        named("Client", Client, client_id)
     if report_type in ("shift-hours", "shift-history"):
+        named("Client", Client, client_id)
         named("Site", Site, site_id)
 
     if report_type == "attendance":
@@ -242,12 +244,22 @@ def build(
             filters.append(("Action", shift_audit_service.action_label(action)))
         rows = shift_audit_service.shift_history_rows(
             db, user_id, start, end, limit=HISTORY_LIMIT,
-            guard_id=guard_id, site_id=site_id, action=action,
+            guard_id=guard_id, site_id=site_id, client_id=client_id, action=action,
+        )
+        data = shift_audit_service.shift_history_summary(
+            db, user_id, start, end, guard_id=guard_id, site_id=site_id, client_id=client_id, action=action
         )
         sections = []
-        summary = [("Changes logged", len(rows), "int")]
-        if len(rows) >= HISTORY_LIMIT:
-            notes.append(f"Showing the latest {HISTORY_LIMIT} changes. Pick a shorter period to see the rest.")
+        summary = [("Changes logged", data["total_changes"], "int")]
+        if client_id:
+            summary += _hours_summary(data)
+            sections.append(_site_section(data, changes=True))
+            notes.append(
+                "Hours are for shifts dated in this period, as the rota stands now. "
+                "Changes are counted by the day they were made."
+            )
+        if data["total_changes"] > len(rows):
+            notes.append(f"Showing the latest {len(rows)} of {data['total_changes']} changes. Pick a shorter period to see the rest.")
         sections.append(
             Section(
                 "Changes",

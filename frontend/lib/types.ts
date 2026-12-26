@@ -2225,7 +2225,7 @@ export interface SubscriptionReportSummary {
   outstanding: number;
 }
 
-/** Hours for one site. */
+/** Hours for one site, and for Shift history the changes logged against it. */
 export interface ReportSiteHours {
   site_id: number | null;
   site: string;
@@ -2234,6 +2234,7 @@ export interface ReportSiteHours {
   staff_count: number;
   scheduled_hours: number;
   actual_hours: number;
+  changes?: number;
 }
 
 export interface ReportHoursTotals {
@@ -2249,6 +2250,10 @@ export interface ShiftHoursReport extends ReportHoursTotals {
   shifts: Record<string, unknown>[];
   by_employee: Record<string, unknown>[];
   workforce_total_hours: number;
+}
+
+export interface ShiftHistorySummary extends ReportHoursTotals {
+  total_changes: number;
 }
 
 /** A client in the report filters, with how many sites are linked to it. */

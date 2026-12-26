@@ -178,6 +178,7 @@ def shift_history_report(
     end_date: date,
     guard_id: Optional[int] = None,
     site_id: Optional[int] = None,
+    client_id: Optional[int] = None,
     rota_plan_id: Optional[int] = None,
     action: Optional[str] = None,
     user_id: Optional[int] = None,
@@ -199,11 +200,36 @@ def shift_history_report(
         end_date,
         guard_id=guard_id,
         site_id=site_id,
+        client_id=client_id,
         rota_plan_id=rota_plan_id,
         action=action,
         actor_user_id=user_id,
         source=source,
         limit=limit,
+    )
+
+
+@router.get("/shift-history/summary")
+def shift_history_summary(
+    start_date: date,
+    end_date: date,
+    guard_id: Optional[int] = None,
+    site_id: Optional[int] = None,
+    client_id: Optional[int] = None,
+    action: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("reports", "shift_history_reports")),
+):
+    """Total rota hours, and hours and changes per site, for the same filters."""
+    return shift_audit_service.shift_history_summary(
+        db,
+        current_user.id,
+        start_date,
+        end_date,
+        guard_id=guard_id,
+        site_id=site_id,
+        client_id=client_id,
+        action=action,
     )
 
 

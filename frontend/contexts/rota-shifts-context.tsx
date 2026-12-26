@@ -14,6 +14,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { guardsToEmployees } from '@/lib/rota-guards-pool';
+import { applyRotaPeriod } from '@/lib/rota-period';
 import { applyPlannerPayload, serializePlannerState } from '@/lib/rota-planner-persist';
 import { buildDayRange, attKey, chargeableHoursForRota, countedHoursForAttendance, dateKey, normalizeSiteKey, parseDateKey, payableHoursForAttendance, shiftPayAmount } from '@/lib/rota-shifts-utils';
 import type { AttendanceRec, EmployeeRec, PayType, RotaJsState, RotaViewMode, ShiftRec } from '@/lib/rota-shifts-types';
@@ -112,6 +113,8 @@ type Ctx = {
   resetRota: () => void;
   setRotaView: (v: RotaViewMode) => void;
   setRotaName: (name: string) => void;
+  /** Change name, dates and length, saving at once. Rejects, changing nothing, if the save fails. */
+  updateRotaDetails: (d: { name: string; startDate: string; dayCount: number; moveShifts: boolean }) => Promise<void>;
   setBudget: (n: number) => void;
   addDaysDelta: (delta: number) => void;
   setDayCount: (n: number, edge?: 'start' | 'end') => void;
@@ -242,7 +245,13 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
   const [saveRetryTick, setSaveRetryTick] = useState(0);
   const saveFailedRef = useRef(false);
   const undoStackRef = useRef<
-    { label: string; shifts: RotaJsState['shifts']; attendance: RotaJsState['attendance'] }[]
+    {
+      label: string;
+      shifts: RotaJsState['shifts'];
+      attendance: RotaJsState['attendance'];
+      /** Only set when the action changed the rota's dates, so undo restores those too. */
+      days?: string[];
+    }[]
   >([]);
   const [undoDepth, setUndoDepth] = useState(0);
   const pendingUndoLabelRef = useRef<string | null>(null);
@@ -273,6 +282,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       ...stateRef.current,
       shifts: entry.shifts,
       attendance: entry.attendance,
+      ...(entry.days ? { days: entry.days } : {}),
     };
     stateRef.current = next;
     setState(next);
@@ -706,6 +716,49 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
   const setRotaName = useCallback((rotaName: string) => {
     setState((s) => ({ ...s, rotaName }));
   }, []);
+
+  const updateRotaDetails = useCallback(
+    async (d: { name: string; startDate: string; dayCount: number; moveShifts: boolean }) => {
+      const s = stateRef.current;
+      if (!rotaPlanId || s.days.length === 0) throw new Error('Rota is not loaded yet');
+      const samePeriod = d.startDate === s.days[0] && d.dayCount === s.days.length;
+      const apply = (cur: RotaJsState): RotaJsState => ({
+        ...(samePeriod ? cur : applyRotaPeriod(cur, d.startDate, d.dayCount, d.moveShifts)),
+        rotaName: d.name,
+      });
+      const next = apply(s);
+      const payload = serializePlannerState(next);
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      saveGenRef.current += 1;
+      try {
+        // The name is not part of the planner payload, so autosave alone would miss a rename.
+        const updated = await api.rotaPlans.update(rotaPlanId, {
+          name: next.rotaName,
+          view_mode: next.rotaView,
+          budget: next.budget,
+          day_count: next.days.length,
+          start_date: next.days[0],
+          planner_data: payload,
+        });
+        if (rotaPlanIdRef.current !== rotaPlanId) return;
+        if (!samePeriod) {
+          pushUndoSnapshot('Change rota dates');
+          undoStackRef.current[undoStackRef.current.length - 1].days = [...s.days];
+        }
+        lastSavedPayloadRef.current = payload;
+        setState(apply);
+        if (updated.published_guard_ids) setPublishedGuardIds(updated.published_guard_ids);
+      } catch (e) {
+        // Any earlier edit whose autosave was cancelled above still has to go out.
+        setSaveRetryTick((t) => t + 1);
+        throw e;
+      }
+    },
+    [rotaPlanId, pushUndoSnapshot, setPublishedGuardIds]
+  );
 
   const setBudget = useCallback((budget: number) => {
     setState((s) => ({ ...s, budget }));
@@ -1569,6 +1622,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       resetRota,
       setRotaView,
       setRotaName,
+      updateRotaDetails,
       setBudget,
       addDaysDelta,
       setDayCount,
@@ -1639,6 +1693,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       resetRota,
       setRotaView,
       setRotaName,
+      updateRotaDetails,
       setBudget,
       addDaysDelta,
       setDayCount,

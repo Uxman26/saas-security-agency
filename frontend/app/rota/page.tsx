@@ -475,29 +475,6 @@ function RotaHubPage() {
     }
   };
 
-  const onRename = (id: number, currentName: string) => {
-    const next = window.prompt('Enter a new name for this rota', currentName);
-    if (next == null) return;
-    const trimmed = next.trim();
-    if (!trimmed) {
-      toast.warning('Please enter a rota name');
-      return;
-    }
-    if (trimmed === currentName) return;
-    void (async () => {
-      setBusyId(id);
-      try {
-        await api.rotaPlans.update(id, { name: trimmed });
-        toast.success('Rota name updated');
-        load();
-      } catch (e) {
-        toast.error(e instanceof Error ? e.message : 'Rename failed');
-      } finally {
-        setBusyId(null);
-      }
-    })();
-  };
-
   /**
    * A copy is nearly always the *next* period rather than a second rota sitting on top of
    * the original's dates, so the dialog opens on the day after the source ends and lets the
@@ -1184,9 +1161,11 @@ function RotaHubPage() {
                                         disabled: !canCreateRota || busy,
                                       },
                                       {
-                                        label: 'Rename',
+                                        label: 'Edit name & dates',
                                         icon: Pencil,
-                                        onSelect: () => onRename(r.id, r.name),
+                                        onSelect: () => {
+                                          window.location.href = `/rota/calendar?id=${r.id}&edit=1`;
+                                        },
                                         disabled: !canEditRota || busy,
                                       },
                                       {

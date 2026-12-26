@@ -84,6 +84,7 @@ import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { addDays } from 'date-fns';
 import { guardsToEmployees } from '@/lib/rota-guards-pool';
+import { RotaDetailsDialog } from '@/components/rota/rota-details-dialog';
 import { MoveAllShiftsDialog } from '@/components/rota/move-all-shifts-dialog';
 import { RotaAiAssistant, type RotaAiApplyRow, type RotaAiOptions } from '@/components/rota/rota-ai-assistant';
 
@@ -480,7 +481,7 @@ export function RotaCalendarClient() {
     addShift,
     loadRotaPlan,
     setRotaView,
-    setRotaName,
+    updateRotaDetails,
     totalRotaHours,
     showHoursWithoutBreak,
     setShowHoursWithoutBreak,
@@ -552,8 +553,7 @@ export function RotaCalendarClient() {
   const [publishing, setPublishing] = useState(false);
   const [publishingEmpId, setPublishingEmpId] = useState<string | null>(null);
   const [unpublishing, setUnpublishing] = useState(false);
-  const [nameDraft, setNameDraft] = useState('');
-  const [nameEditing, setNameEditing] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   /** The app bar's title area (see app-shell); the rota name sits there on wide screens. */
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   useEffect(() => setHeaderSlot(document.getElementById('app-header-slot')), []);
@@ -639,6 +639,14 @@ export function RotaCalendarClient() {
       cancelled = true;
     };
   }, [planIdParam, setPublishedGuardIds]);
+
+  // "Edit name & dates" on the rota list opens the rota with this window already up.
+  const editParam = searchParams.get('edit') === '1';
+  useEffect(() => {
+    if (!editParam || planLoading || !planIdParam || rotaPlanId !== parseInt(planIdParam, 10)) return;
+    setDetailsOpen(true);
+    routerRef.current.replace(`/rota/calendar?id=${planIdParam}`, { scroll: false });
+  }, [editParam, planLoading, planIdParam, rotaPlanId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2400,21 +2408,6 @@ export function RotaCalendarClient() {
     );
   };
 
-  const commitRotaName = () => {
-    const next = nameDraft.trim();
-    if (!next) {
-      toast.warning('Please enter a rota name');
-      setNameDraft(state.rotaName || '');
-      setNameEditing(false);
-      return;
-    }
-    if (next !== state.rotaName) {
-      setRotaName(next);
-      toast.snack('Rota name updated');
-    }
-    setNameEditing(false);
-  };
-
   const openReorder = () => {
     setOrderDraft(state.employees.map((e) => e.id));
     setReorderOpen(true);
@@ -2829,37 +2822,13 @@ export function RotaCalendarClient() {
       </Button>
       <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1">
-            {nameEditing ? (
-              <Input
-                autoFocus
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                onBlur={commitRotaName}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitRotaName();
-                  }
-                  if (e.key === 'Escape') {
-                    setNameDraft(state.rotaName || '');
-                    setNameEditing(false);
-                  }
-                }}
-                placeholder="Enter a clear rota name"
-                title="Press Enter to save the new name, or Esc to cancel."
-                aria-label="Edit rota name"
-                className="h-7 max-w-64 border-primary bg-background px-2 text-base font-bold shadow-sm"
-              />
-            ) : canEditRota ? (
+            {canEditRota ? (
               <button
                 type="button"
                 className="min-w-0 truncate text-left text-base leading-6 font-bold hover:underline decoration-muted-foreground/40 underline-offset-4"
-                onClick={() => {
-                  setNameDraft(state.rotaName || '');
-                  setNameEditing(true);
-                }}
-                title="Click to rename this rota"
-                aria-label="Rename rota"
+                onClick={() => setDetailsOpen(true)}
+                title="Edit rota name and dates"
+                aria-label="Edit rota name and dates"
               >
                 {state.rotaName || 'Untitled rota'}
               </button>
@@ -2872,12 +2841,9 @@ export function RotaCalendarClient() {
               <button
                 type="button"
                 className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted"
-                onClick={() => {
-                  setNameDraft(state.rotaName || '');
-                  setNameEditing(true);
-                }}
-                title="Rename rota"
-                aria-label="Rename rota"
+                onClick={() => setDetailsOpen(true)}
+                title="Edit rota name and dates"
+                aria-label="Edit rota name and dates"
               >
                 <Pencil className="size-3.5" />
               </button>
@@ -4472,6 +4438,15 @@ export function RotaCalendarClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {detailsOpen && canEditRota ? (
+        <RotaDetailsDialog
+          state={state}
+          hasPublished={state.employees.some((e) => isEmployeePublished(e.id))}
+          onSave={updateRotaDetails}
+          onClose={() => setDetailsOpen(false)}
+        />
+      ) : null}
 
       <Dialog
         open={daysOpen}

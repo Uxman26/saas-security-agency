@@ -2483,6 +2483,44 @@ export interface Attendance {
   location_name?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  /** gps, qr, office or unverified; null on records from before this was kept. */
+  clock_in_method?: string | null;
+  clock_out_method?: string | null;
+  /** Metres from the site's pin. */
+  clock_in_distance_m?: number | null;
+  clock_out_distance_m?: number | null;
+}
+
+/** Where staff must be to clock in and out, at sites that have a location. */
+export type GeofenceMode = 'onsite' | 'flexible_clock_out' | 'flexible';
+
+export interface GeocodeResult {
+  label: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface ClockQrShift {
+  assignment_id: number;
+  date: string;
+  shift_start?: string | null;
+  shift_end?: string | null;
+  booked_at?: string | null;
+  booked_off_at?: string | null;
+}
+
+export interface WhosInRow extends ClockQrShift {
+  guard_id: number;
+  guard_name: string;
+  site_id?: number | null;
+  site_name: string;
+  state: 'clocked_in' | 'not_in' | 'upcoming' | 'clocked_out';
+  /** Not in after the start, or still in after the end. */
+  overdue: boolean;
+  clock_in_method?: string | null;
+  clock_out_method?: string | null;
+  clock_in_distance_m?: number | null;
+  clock_out_distance_m?: number | null;
 }
 
 export interface Payment {

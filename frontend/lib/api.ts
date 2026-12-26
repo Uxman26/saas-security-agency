@@ -534,6 +534,14 @@ export const api = {
     list: (params?: { view?: RecordView }): Promise<Site[]> =>
       request<Site[]>(`/sites${params?.view && params.view !== 'active' ? `?view=${params.view}` : ''}`),
     get: (id: number): Promise<Site> => request<Site>(`/sites/${id}`),
+    geocode: (q: string): Promise<import('./types').GeocodeResult[]> =>
+      request(`/sites/geocode?q=${encodeURIComponent(q)}`),
+    updateLocation: (
+      id: number,
+      data: { latitude: number | null; longitude: number | null; geofence_radius_m: number | null }
+    ): Promise<Site> => request<Site>(`/sites/${id}/location`, { method: 'PATCH', body: JSON.stringify(data) }),
+    clockQr: (id: number, format: 'png' | 'pdf'): Promise<Blob> => requestBlob(`/sites/${id}/clock-qr.${format}`),
+    rotateClockQr: (id: number): Promise<void> => request<void>(`/sites/${id}/clock-qr/rotate`, { method: 'POST' }),
     acknowledgeInstructions: (id: number): Promise<Site> =>
       request<Site>(`/sites/${id}/acknowledge-instructions`, { method: 'POST', body: JSON.stringify({ acknowledged: true }) }),
     create: (data: Omit<Site, 'id' | 'company_id' | 'created_at'>): Promise<Site> => {
@@ -2962,6 +2970,22 @@ export const api = {
       const qs = q.toString();
       return request<Attendance[]>(`/attendance${qs ? `?${qs}` : ''}`);
     },
+    whosIn: (): Promise<{ as_of: string; rows: import('./types').WhosInRow[] }> => request('/attendance/whos-in'),
+    clockRules: (): Promise<{ geofence_mode: import('./types').GeofenceMode }> => request('/attendance/clock-rules'),
+    setClockRules: (data: { geofence_mode: import('./types').GeofenceMode }): Promise<{ geofence_mode: import('./types').GeofenceMode }> =>
+      request('/attendance/clock-rules', { method: 'PUT', body: JSON.stringify(data) }),
+    siteQr: (token: string): Promise<{ site_id: number; site_name: string; shifts: import('./types').ClockQrShift[] }> =>
+      request(`/attendance/site-qr/${encodeURIComponent(token)}`),
+    bookWithQr: (data: {
+      assignment_id: number;
+      book_off: boolean;
+      site_qr_token: string;
+      note?: string;
+      latitude?: number;
+      longitude?: number;
+      accuracy_m?: number;
+      captured_at?: string;
+    }): Promise<Attendance> => request<Attendance>('/attendance/book', { method: 'POST', body: JSON.stringify(data) }),
     // at_shift_time records the rota'd start / end (on time) instead of the current time.
     bookOn: (assignment_id: number, opts?: { at_shift_time?: boolean }): Promise<Attendance> =>
       request<Attendance>('/attendance/book', {

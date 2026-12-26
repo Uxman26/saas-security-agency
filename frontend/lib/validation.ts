@@ -451,6 +451,13 @@ export const siteSchema = z
   // These only bind when a login is actually being created, so editing a site without
   // touching them stays valid — same shape as clientSchema's login refinement.
   .superRefine((v, ctx) => {
+    if ((v.latitude == null) !== (v.longitude == null)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [v.latitude == null ? 'latitude' : 'longitude'],
+        message: 'Enter both latitude and longitude, or neither',
+      });
+    }
     if (!v.create_login) return;
     // No client requirement: a site with no client yields a standalone site login.
     if (!v.login_email && !v.contact_email) {

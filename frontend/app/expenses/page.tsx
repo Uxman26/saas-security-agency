@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { BulkActionBar, BulkDeleteButton, RowCheckbox, SelectAllCheckbox, useBulkSelection } from '@/components/bulk-select';
-import type { Expense, ExpenseDashboard, ExpenseMeta, Vendor } from '@/lib/types';
+import type { Client, DirectoryContractorList, Expense, ExpenseDashboard, ExpenseMeta, Vendor } from '@/lib/types';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { SortableHead } from '@/components/table-controls';
 import { DEFAULT_TABLE_PAGE_SIZE, TABLE_PAGE_SIZES, useTableList, useTableSort } from '@/lib/use-table-list';
 import { ModulePage, ModuleTabs } from '@/components/module-layout';
@@ -107,6 +108,8 @@ const emptyForm = () => ({
   category: 'other',
   vendor_id: '',
   vendor_name: '',
+  contractor_id: '',
+  client_id: '',
   reference_number: '',
   description: '',
   amount_ex_vat: '',
@@ -139,6 +142,8 @@ export default function ExpensesPage() {
   const [docFile, setDocFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const [contractors, setContractors] = useState<DirectoryContractorList[]>([]);
+  const [clients, setClients] = useState<Client[]>([]);
   const [sendRequest, setSendRequest] = useState<SendDocumentRequest | null>(null);
 
   const downloadRemittance = async (e: Expense) => {
@@ -190,6 +195,8 @@ export default function ExpensesPage() {
 
   useEffect(() => {
     api.expenses.meta().then(setMeta).catch(() => {});
+    api.directoryContractors.getContractors({ is_active: true }).then(setContractors).catch(() => {});
+    api.clients.list().then(setClients).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -210,6 +217,8 @@ export default function ExpensesPage() {
       category: e.category,
       vendor_id: e.vendor_id ? String(e.vendor_id) : '',
       vendor_name: e.vendor_name || '',
+      contractor_id: e.contractor_id || '',
+      client_id: e.client_id ? String(e.client_id) : '',
       reference_number: e.reference_number || '',
       description: e.description || '',
       amount_ex_vat: String(e.amount_ex_vat),
@@ -270,6 +279,8 @@ export default function ExpensesPage() {
         vendor_name: form.vendor_id
           ? vendors.find((v) => String(v.id) === form.vendor_id)?.name
           : form.vendor_name || undefined,
+        contractor_id: form.contractor_id || null,
+        client_id: form.client_id ? Number(form.client_id) : null,
         reference_number: form.reference_number || undefined,
         description: form.description || undefined,
         amount_ex_vat: amount,
@@ -337,7 +348,7 @@ export default function ExpensesPage() {
 
   const getSearchText = useCallback(
     (e: Expense) =>
-      [e.expense_date, e.category, CAT_LABELS[e.category], e.vendor_name, e.reference_number, e.description, e.payment_status]
+      [e.expense_date, e.category, CAT_LABELS[e.category], e.vendor_name, e.contractor_name, e.client_name, e.reference_number, e.description, e.payment_status]
         .filter(Boolean)
         .join(' '),
     []
@@ -384,6 +395,20 @@ export default function ExpensesPage() {
   }, [pageCount]);
 
   const categories = meta?.categories || Object.keys(CAT_LABELS);
+
+  // The saved contractor or client stays selectable even if it has since left the list.
+  const editing = editId ? expenses.find((e) => e.id === editId) : undefined;
+  const contractorOptions = contractors.map((c) => ({
+    value: c.id,
+    label: c.type === 'sub' ? `${c.name} (sub-contractor)` : c.name,
+  }));
+  if (editing?.contractor_id && !contractorOptions.some((o) => o.value === editing.contractor_id)) {
+    contractorOptions.push({ value: editing.contractor_id, label: editing.contractor_name || 'Contractor' });
+  }
+  const expenseClientOptions = clients.map((c) => ({ value: String(c.id), label: c.name }));
+  if (editing?.client_id && !expenseClientOptions.some((o) => o.value === String(editing.client_id))) {
+    expenseClientOptions.push({ value: String(editing.client_id), label: editing.client_name || 'Client' });
+  }
 
   const FormFields = (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -454,6 +479,26 @@ export default function ExpensesPage() {
       <div>
         <Label>Reference / invoice no.</Label>
         <Input value={form.reference_number} onChange={(ev) => setForm((f) => ({ ...f, reference_number: ev.target.value }))} />
+      </div>
+      <div>
+        <Label>Contractor</Label>
+        <SearchableSelect
+          value={form.contractor_id}
+          options={contractorOptions}
+          noneOption={{ value: '', label: 'No contractor' }}
+          searchPlaceholder="Search contractors…"
+          onChange={(v) => setForm((f) => ({ ...f, contractor_id: v }))}
+        />
+      </div>
+      <div>
+        <Label>Client</Label>
+        <SearchableSelect
+          value={form.client_id}
+          options={expenseClientOptions}
+          noneOption={{ value: '', label: 'No client' }}
+          searchPlaceholder="Search clients…"
+          onChange={(v) => setForm((f) => ({ ...f, client_id: v }))}
+        />
       </div>
       <div className="sm:col-span-2">
         <Label>Description / notes</Label>
@@ -574,11 +619,13 @@ export default function ExpensesPage() {
   const exportExpenses = () =>
     downloadCsv(
       `expenses-${startDate}-to-${endDate}.csv`,
-      ['Date', 'Category', 'Vendor', 'Reference', 'Description', 'Ex VAT', 'VAT', 'Total', 'Payment method', 'Status'],
+      ['Date', 'Category', 'Vendor', 'Contractor', 'Client', 'Reference', 'Description', 'Ex VAT', 'VAT', 'Total', 'Payment method', 'Status'],
       filteredRows.map((e) => [
         e.expense_date,
         CAT_LABELS[e.category] || e.category,
         e.vendor_name,
+        e.contractor_name,
+        e.client_name,
         e.reference_number,
         e.description,
         e.amount_ex_vat.toFixed(2),
@@ -789,7 +836,15 @@ export default function ExpensesPage() {
                               ) : null}
                               <TableCell>{expenseDay(e.expense_date)}</TableCell>
                               <TableCell>{CAT_LABELS[e.category] || e.category}</TableCell>
-                              <TableCell className="max-w-[12rem] truncate" title={e.vendor_name || undefined}>{e.vendor_name || '—'}</TableCell>
+                              <TableCell className="max-w-[12rem] truncate" title={e.vendor_name || undefined}>
+                                {e.vendor_name || '—'}
+                                {e.contractor_name ? (
+                                  <span className="block truncate text-xs text-muted-foreground" title={e.contractor_name}>Contractor: {e.contractor_name}</span>
+                                ) : null}
+                                {e.client_name ? (
+                                  <span className="block truncate text-xs text-muted-foreground" title={e.client_name}>Client: {e.client_name}</span>
+                                ) : null}
+                              </TableCell>
                               <TableCell className="max-w-[120px] truncate">{e.reference_number || '—'}</TableCell>
                               <TableCell className="text-right tabular-nums">{gbp(e.amount_ex_vat)}</TableCell>
                               <TableCell className="text-right tabular-nums">{gbp(e.vat_amount)}</TableCell>

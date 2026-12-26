@@ -1,4 +1,4 @@
-"""Contractor-billed invoices, AI name matching.
+"""Contractor-billed invoices, expense links, AI name matching.
 
 The database tests build their own data and only run on a throwaway SQLite database.
 """
@@ -160,3 +160,29 @@ def test_custom_contractor_invoice_and_changing_the_customer(world):
     assert inv.client_id is None and inv.billed_contractor_id == main.id
     with pytest.raises(HTTPException):
         svc.create_invoice(db, InvoiceCreate(contractor_id=uuid4()), uid)
+
+
+@sqlite_only
+def test_expense_links_and_deletes(world):
+    from app.models import Expense
+    from app.schemas import ExpenseCreate, ExpenseUpdate
+    from app.services import client_service, contractor_service, expense_service
+
+    db, uid, main, client = world["db"], world["uid"], world["main"], world["client"]
+    exp = expense_service.create_expense(
+        db, ExpenseCreate(expense_date=START, category="fuel", amount_ex_vat=10, contractor_id=main.id, client_id=client.id), uid
+    )
+    assert exp["contractor_name"] == "Prime Security" and exp["client_name"] == "Heathrow"
+    exp = expense_service.update_expense(db, exp["id"], ExpenseUpdate(contractor_id=None), uid)
+    assert exp["contractor_id"] is None and exp["client_id"] == client.id
+    with pytest.raises(HTTPException):
+        expense_service.update_expense(db, exp["id"], ExpenseUpdate(contractor_id=uuid4()), uid)
+
+    client_service.delete_client(db, client.id, uid)
+    assert db.query(Expense).filter(Expense.id == exp["id"]).one().client_id is None
+
+    db.query(Expense).filter(Expense.id == exp["id"]).update({"contractor_id": main.id})
+    db.commit()
+    with pytest.raises(HTTPException) as e:
+        contractor_service.delete_contractor(db, world["co"].id, main.id, None)
+    assert "1 expense" in e.value.detail

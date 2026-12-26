@@ -228,13 +228,14 @@ def delete_client(db: Session, client_id: int, user_id: int) -> None:
     Its sites are kept and unlinked — a site is a place that still exists whoever is
     paying for it, and deleting it here would take its rota history with it.
     """
-    from app.models import UpcomingBooking, User
+    from app.models import Expense, UpcomingBooking, User
 
     client, company = _client_for_write(db, client_id, user_id)
     impact = client_delete_impact(db, client_id, user_id)
     db.query(Site).filter(Site.client_id == client_id, Site.company_id == company.id).update(
         {Site.client_id: None}, synchronize_session=False
     )
+    db.query(Expense).filter(Expense.client_id == client.id).update({Expense.client_id: None}, synchronize_session=False)
     db.query(UpcomingBooking).filter(UpcomingBooking.client_id == client.id).delete(synchronize_session=False)
     db.query(User).filter(User.client_id == client.id).update(
         {User.client_id: None, User.is_active: False}, synchronize_session=False

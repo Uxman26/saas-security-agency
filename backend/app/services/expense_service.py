@@ -52,6 +52,10 @@ def _to_response(exp: Expense) -> dict:
         "category": exp.category,
         "vendor_id": getattr(exp, "vendor_id", None),
         "vendor_name": exp.vendor_name,
+        "contractor_id": exp.contractor_id,
+        "contractor_name": exp.contractor.name if exp.contractor else None,
+        "client_id": exp.client_id,
+        "client_name": exp.client.name if exp.client else None,
         "reference_number": exp.reference_number,
         "description": exp.description,
         "amount_ex_vat": exp.amount_ex_vat,
@@ -104,6 +108,15 @@ def get_expense(db: Session, expense_id: int, user_id: int) -> dict:
     return _to_response(_get_expense(db, expense_id, user_id))
 
 
+def _check_links(db: Session, company_id: int, contractor_id, client_id) -> None:
+    """The contractor and client an expense names must be this company's own."""
+    from app.models import Client, Contractor
+
+    for model, ref, label in ((Contractor, contractor_id, "Contractor"), (Client, client_id, "Client")):
+        if ref and not db.query(model.id).filter(model.id == ref, model.company_id == company_id).first():
+            raise HTTPException(status_code=404, detail=f"{label} not found")
+
+
 def create_expense(db: Session, data: ExpenseCreate, user_id: int) -> dict:
     from app.models import Vendor
     from app.services import accounting_service
@@ -118,12 +131,15 @@ def create_expense(db: Session, data: ExpenseCreate, user_id: int) -> dict:
         if not v:
             raise HTTPException(status_code=404, detail="Vendor not found")
         vendor_name = v.name
+    _check_links(db, company.id, data.contractor_id, data.client_id)
     exp = Expense(
         company_id=company.id,
         expense_date=data.expense_date,
         category=data.category,
         vendor_id=vendor_id,
         vendor_name=vendor_name,
+        contractor_id=data.contractor_id,
+        client_id=data.client_id or None,
         reference_number=data.reference_number,
         description=data.description,
         amount_ex_vat=ex,
@@ -156,6 +172,7 @@ def update_expense(db: Session, expense_id: int, data: ExpenseUpdate, user_id: i
         if not v:
             raise HTTPException(status_code=404, detail="Vendor not found")
         payload["vendor_name"] = v.name
+    _check_links(db, company.id, payload.get("contractor_id"), payload.get("client_id"))
     if "amount_ex_vat" in payload or exempt is not None:
         ex_val = payload.get("amount_ex_vat", exp.amount_ex_vat)
         is_exempt = bool(exempt) if exempt is not None else bool(exp.vat_exempt)

@@ -2587,6 +2587,10 @@ export interface Expense {
   category: string;
   vendor_id?: number | null;
   vendor_name?: string | null;
+  contractor_id?: string | null;
+  contractor_name?: string | null;
+  client_id?: number | null;
+  client_name?: string | null;
   reference_number?: string | null;
   description?: string | null;
   amount_ex_vat: number;

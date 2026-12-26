@@ -2713,6 +2713,8 @@ class ExpenseBase(BaseModel):
     category: str
     vendor_id: Optional[int] = None
     vendor_name: OptShortTextStr = None
+    contractor_id: Optional[UUID] = None
+    client_id: Optional[int] = None
     reference_number: OptShortTextStr = None
     description: OptNoteStr = None
     amount_ex_vat: float
@@ -2730,6 +2732,8 @@ class ExpenseUpdate(BaseModel):
     category: Optional[str] = None
     vendor_id: Optional[int] = None
     vendor_name: OptShortTextStr = None
+    contractor_id: Optional[UUID] = None
+    client_id: Optional[int] = None
     reference_number: OptShortTextStr = None
     description: OptNoteStr = None
     amount_ex_vat: Optional[float] = None
@@ -2789,6 +2793,10 @@ class ExpenseResponse(BaseModel):
     category: str
     vendor_id: Optional[int] = None
     vendor_name: Optional[str] = None
+    contractor_id: Optional[UUID] = None
+    contractor_name: Optional[str] = None
+    client_id: Optional[int] = None
+    client_name: Optional[str] = None
     reference_number: Optional[str] = None
     description: Optional[str] = None
     amount_ex_vat: float

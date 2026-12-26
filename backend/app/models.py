@@ -1829,6 +1829,8 @@ class Expense(Base):
     category = Column(String, nullable=False)
     vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=True, index=True)
     vendor_name = Column(String)
+    contractor_id = Column(Uuid(as_uuid=True), ForeignKey("contractors.id"), nullable=True, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=True, index=True)
     reference_number = Column(String)
     description = Column(Text)
     amount_ex_vat = Column(Float, nullable=False, default=0)
@@ -1845,6 +1847,8 @@ class Expense(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     company = relationship("Company", back_populates="expenses")
     vendor = relationship("Vendor", foreign_keys=[vendor_id])
+    contractor = relationship("Contractor")
+    client = relationship("Client")
 
 
 class CustomReceipt(Base):

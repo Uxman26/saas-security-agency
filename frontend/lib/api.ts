@@ -1884,6 +1884,8 @@ export const api = {
       category: string;
       vendor_id?: number;
       vendor_name?: string;
+      contractor_id?: string | null;
+      client_id?: number | null;
       reference_number?: string;
       description?: string;
       amount_ex_vat: number;
@@ -1898,6 +1900,8 @@ export const api = {
         category: string;
         vendor_id: number | null;
         vendor_name: string;
+        contractor_id: string | null;
+        client_id: number | null;
         reference_number: string;
         description: string;
         amount_ex_vat: number;

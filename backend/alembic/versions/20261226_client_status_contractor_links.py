@@ -1,4 +1,4 @@
-"""Contractor-billed invoices.
+"""Contractor-billed invoices, and contractor / client on expenses.
 
 Revision ID: 20261226_client_contractor
 Revises: 20261221_notif_push
@@ -19,6 +19,16 @@ _COLUMNS = (
         "invoices",
         "billed_contractor_id",
         lambda: sa.Column("billed_contractor_id", sa.Uuid(as_uuid=True), sa.ForeignKey("contractors.id"), nullable=True),
+    ),
+    (
+        "expenses",
+        "contractor_id",
+        lambda: sa.Column("contractor_id", sa.Uuid(as_uuid=True), sa.ForeignKey("contractors.id"), nullable=True),
+    ),
+    (
+        "expenses",
+        "client_id",
+        lambda: sa.Column("client_id", sa.Integer(), sa.ForeignKey("clients.id"), nullable=True),
     ),
 )
 

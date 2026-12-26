@@ -3261,7 +3261,7 @@ export interface DeleteImpact {
   name: string;
   archived: boolean;
   /** Things that would be destroyed along with the record. */
-  records: { label: string; count: number }[];
+  records: { label: string; count: number; /** One line each; capped, so may be fewer than count. */ items?: string[] }[];
   /** Things that refuse the delete outright. Archiving is the way forward instead. */
   blockers: string[];
 }

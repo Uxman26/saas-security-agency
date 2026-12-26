@@ -1,4 +1,4 @@
-"""Contractor-billed invoices, expense links, client status, AI name matching.
+"""Contractor-billed invoices, expense links, client status, delete lists, AI name matching.
 
 The database tests build their own data and only run on a throwaway SQLite database.
 """
@@ -163,10 +163,10 @@ def test_custom_contractor_invoice_and_changing_the_customer(world):
 
 
 @sqlite_only
-def test_expense_links_client_status_and_deletes(world):
-    from app.models import Expense
-    from app.schemas import ClientCreate, ExpenseCreate, ExpenseUpdate
-    from app.services import client_service, contractor_service, expense_service
+def test_expense_links_client_status_and_delete_lists(world):
+    from app.models import Expense, UpcomingBooking
+    from app.schemas import ClientCreate, DeleteImpactResponse, ExpenseCreate, ExpenseUpdate
+    from app.services import client_service, contractor_service, expense_service, guard_service, site_service
 
     db, uid, main, client = world["db"], world["uid"], world["main"], world["client"]
     exp = expense_service.create_expense(
@@ -181,6 +181,18 @@ def test_expense_links_client_status_and_deletes(world):
     body = dict(name="Heathrow", email="c@heathrow-client.com")
     assert client_service.update_client(db, client.id, ClientCreate(**body, status="inactive"), uid).status == "inactive"
     assert client_service.update_client(db, client.id, ClientCreate(**body), uid).status == "inactive"
+
+    db.add(UpcomingBooking(company_id=world["co"].id, client_id=client.id, site_id=world["other"].id, title="Gala",
+                           date=date(2026, 12, 31), shift_start="18:00", shift_end="02:00"))
+    db.commit()
+    impact = DeleteImpactResponse(**client_service.client_delete_impact(db, client.id, uid))
+    by = {r.label: r for r in impact.records}
+    assert by["upcoming booking"].items == ["31/12/2026 · 18:00–02:00 · Gala · Elsewhere"]
+    assert by["site that will be left without a client"].items == ["Elsewhere"]
+    assert by["expense that will be kept without a client"].count == 1
+    site = DeleteImpactResponse(**site_service.site_delete_impact(db, world["other"].id, uid))
+    assert {r.label: r.items for r in site.records}["upcoming bookings"] == ["31/12/2026 · 18:00–02:00 · Gala · Elsewhere"]
+    DeleteImpactResponse(**guard_service.guard_delete_impact(db, world["guard"].id, uid))
 
     client_service.delete_client(db, client.id, uid)
     assert db.query(Expense).filter(Expense.id == exp["id"]).one().client_id is None

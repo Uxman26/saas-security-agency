@@ -489,19 +489,39 @@ def guard_delete_impact(db: Session, guard_id: int, user_id: int) -> dict:
     from app.models import Assignment, Attendance, GuardDocument, GuardRate, Payroll, User
 
     guard, _company = _guard_for_write(db, guard_id, user_id)
-    counts = {
-        "shifts": db.query(Assignment).filter(Assignment.guard_id == guard.id).count(),
-        "attendance records": db.query(Attendance).filter(Attendance.guard_id == guard.id).count(),
-        "payroll records": db.query(Payroll).filter(Payroll.guard_id == guard.id).count(),
-        "documents": db.query(GuardDocument).filter(GuardDocument.guard_id == guard.id).count(),
-        "pay rates": db.query(GuardRate).filter(GuardRate.guard_id == guard.id).count(),
-        "portal logins": db.query(User).filter(User.guard_id == guard.id).count(),
-    }
+    from app.services import delete_impact_items as di
+
+    def rows(model):
+        return db.query(model).filter(model.guard_id == guard.id)
+
+    records = [
+        di.record("shifts", rows(Assignment), di.shift, Assignment.date.desc()),
+        di.record(
+            "attendance records",
+            rows(Attendance),
+            lambda a: di.text(di.shift(a.assignment) if a.assignment else None, (a.status or "").replace("_", " ")),
+            Attendance.id.desc(),
+        ),
+        di.record(
+            "payroll records",
+            rows(Payroll),
+            lambda p: di.text(f"{di.day(p.period_start)} to {di.day(p.period_end)}", f"{p.total_hours or 0:g} hours"),
+            Payroll.period_start.desc(),
+        ),
+        di.record("documents", rows(GuardDocument), lambda d: di.text(d.document_type, d.file_name)),
+        di.record(
+            "pay rates",
+            rows(GuardRate),
+            lambda r: di.text(f"£{r.hourly_rate or 0:,.2f}", f"from {di.day(r.effective_from)}"),
+            GuardRate.effective_from.desc(),
+        ),
+        di.record("portal logins", rows(User), di.login, User.email),
+    ]
     return {
         "id": guard.id,
         "name": guard.full_name,
         "archived": soft_delete.is_archived(guard),
-        "records": [{"label": k, "count": v} for k, v in counts.items() if v],
+        "records": [r for r in records if r],
         "blockers": [],
     }
 
@@ -513,6 +533,8 @@ def delete_guard(db: Session, guard_id: int, user_id: int) -> None:
     may have its own audit trail, so it is left for the Users screen to remove.
     """
     from app.models import User
+
+    from app.services.delete_impact_items import counts_only
 
     guard, company = _guard_for_write(db, guard_id, user_id)
     impact = guard_delete_impact(db, guard_id, user_id)
@@ -526,7 +548,7 @@ def delete_guard(db: Session, guard_id: int, user_id: int) -> None:
         action="delete",
         entity_type="guard",
         entity_id=guard_id,
-        meta={"name": guard.full_name, "destroyed": impact["records"]},
+        meta={"name": guard.full_name, "destroyed": counts_only(impact["records"])},
     )
     _release_references(db, Guard.__table__, [guard.id])
     db.expire_all()

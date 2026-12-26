@@ -59,6 +59,7 @@ export function DeleteRecordDialog({
   const [mode, setMode] = useState<'archive' | 'permanent'>('archive');
   const [impact, setImpact] = useState<DeleteImpact | null>(null);
   const [impactLoading, setImpactLoading] = useState(false);
+  const [impactFailed, setImpactFailed] = useState(false);
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -71,18 +72,19 @@ export function DeleteRecordDialog({
     setMode(archiveAvailable ? 'archive' : 'permanent');
     setAcknowledged(false);
     setImpact(null);
+    setImpactFailed(false);
   }, [open, archiveAvailable, target?.id]);
 
   // Loaded when the permanent tab is opened rather than up front: most deletes are
   // archives, and this is an extra round trip.
   useEffect(() => {
-    if (!open || mode !== 'permanent' || !target || impact || impactLoading) return;
+    if (!open || mode !== 'permanent' || !target || impact || impactLoading || impactFailed) return;
     setImpactLoading(true);
     loadImpact(target.id)
       .then(setImpact)
-      .catch(() => setImpact(null))
+      .catch(() => setImpactFailed(true))
       .finally(() => setImpactLoading(false));
-  }, [open, mode, target, impact, impactLoading, loadImpact]);
+  }, [open, mode, target, impact, impactLoading, impactFailed, loadImpact]);
 
   const run = useCallback(async () => {
     if (!target) return;
@@ -105,7 +107,7 @@ export function DeleteRecordDialog({
 
   const blocked = mode === 'permanent' && (impact?.blockers.length ?? 0) > 0;
   const confirmDisabled =
-    busy || blocked || (mode === 'permanent' && (!acknowledged || impactLoading || !canDeletePermanently));
+    busy || blocked || (mode === 'permanent' && (!acknowledged || !impact || !canDeletePermanently));
 
   return (
     <Dialog open={open} onOpenChange={(v) => (!v && !busy ? onClose() : undefined)}>
@@ -172,6 +174,12 @@ export function DeleteRecordDialog({
                 </p>
               ) : null}
 
+              {impactFailed ? (
+                <p role="alert" className="text-destructive">
+                  Could not load the list of what this would remove. Close this window and try again.
+                </p>
+              ) : null}
+
               {blocked ? (
                 <div className="flex gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" />
@@ -184,15 +192,29 @@ export function DeleteRecordDialog({
               ) : impact && impact.records.length > 0 ? (
                 <div className="flex gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
                   <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-                  <div className="space-y-1">
-                    <p className="font-medium">This will also remove:</p>
-                    <ul className="list-disc pl-4">
-                      {impact.records.map((r) => (
-                        <li key={r.label}>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <p className="font-medium">This will affect:</p>
+                    {impact.records.map((r) =>
+                      r.items?.length ? (
+                        <details key={r.label} open={r.count <= 10}>
+                          <summary className="cursor-pointer font-medium">
+                            {r.count} {r.label}
+                          </summary>
+                          <ul className="mt-1 max-h-40 list-disc space-y-0.5 overflow-y-auto pl-8 text-xs">
+                            {r.items.map((item, i) => (
+                              <li key={i} className="break-words">
+                                {item}
+                              </li>
+                            ))}
+                            {r.count > r.items.length ? <li>and {r.count - r.items.length} more</li> : null}
+                          </ul>
+                        </details>
+                      ) : (
+                        <p key={r.label}>
                           {r.count} {r.label}
-                        </li>
-                      ))}
-                    </ul>
+                        </p>
+                      )
+                    )}
                     <p>Payroll and invoices already raised from these records will no longer add up.</p>
                   </div>
                 </div>

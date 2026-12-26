@@ -198,24 +198,50 @@ def restore_client(db: Session, client_id: int, user_id: int) -> Client:
 
 def client_delete_impact(db: Session, client_id: int, user_id: int) -> dict:
     """What a permanent delete would destroy, so the confirmation can say it out loud."""
-    from app.models import ClientContractRenewal, Invoice, StaffRequest, UpcomingBooking, User
+    from app.models import ClientBankAccount, Expense, Invoice, StaffRequest, UpcomingBooking, User
+    from app.services import delete_impact_items as di
+    from app.services.invoice_ref import invoice_label
 
     client, company = _client_for_write(db, client_id, user_id)
-    sites = db.query(Site).filter(Site.client_id == client.id, Site.company_id == company.id).count()
-    counts = {
-        "invoices": db.query(Invoice).filter(Invoice.client_id == client.id).count(),
-        "contract renewals": db.query(ClientContractRenewal)
-        .filter(ClientContractRenewal.client_id == client.id)
-        .count(),
-        "staff requests": db.query(StaffRequest).filter(StaffRequest.client_id == client.id).count(),
-        "upcoming bookings": db.query(UpcomingBooking).filter(UpcomingBooking.client_id == client.id).count(),
-        "portal logins": db.query(User).filter(User.client_id == client.id).count(),
-    }
-    records = [{"label": k, "count": v} for k, v in counts.items() if v]
-    if sites:
-        # Sites survive the delete — they are simply unlinked — so say that rather than
+
+    def rows(model):
+        return db.query(model).filter(model.client_id == client.id)
+
+    records = [
+        di.record(
+            "invoices",
+            rows(Invoice),
+            lambda i: di.text(
+                invoice_label(i), di.day(i.invoice_date or i.period_start), f"{i.currency} {i.total or 0:,.2f}", i.status
+            ),
+            Invoice.id.desc(),
+        ),
+        di.record("upcoming bookings", rows(UpcomingBooking), di.booking, UpcomingBooking.date),
+        di.record("staff requests", rows(StaffRequest), di.staff_request, StaffRequest.shift_date.desc()),
+        di.record(
+            "contract renewals",
+            rows(ClientContractRenewal),
+            lambda r: di.text(f"New end date {di.day(r.new_end_date)}", r.note),
+            ClientContractRenewal.id.desc(),
+        ),
+        di.record("bank accounts", rows(ClientBankAccount), lambda b: di.text(b.label, b.bank_name)),
+        di.record("portal logins", rows(User), di.login, User.email),
+        # These survive the delete and are simply unlinked, so say that rather than
         # letting the count read as another thing about to be destroyed.
-        records.append({"label": f"site{'s' if sites != 1 else ''} that will be left without a client", "count": sites})
+        di.record(
+            "expenses that will be kept without a client",
+            rows(Expense),
+            lambda e: di.text(di.day(e.expense_date), e.vendor_name, e.description, f"£{e.total_amount or 0:,.2f}"),
+            Expense.expense_date.desc(),
+        ),
+        di.record(
+            "sites that will be left without a client",
+            rows(Site).filter(Site.company_id == company.id),
+            lambda s: s.name,
+            Site.name,
+        ),
+    ]
+    records = [r for r in records if r]
     return {
         "id": client.id,
         "name": client.name,
@@ -232,6 +258,7 @@ def delete_client(db: Session, client_id: int, user_id: int) -> None:
     paying for it, and deleting it here would take its rota history with it.
     """
     from app.models import Expense, UpcomingBooking, User
+    from app.services.delete_impact_items import counts_only
 
     client, company = _client_for_write(db, client_id, user_id)
     impact = client_delete_impact(db, client_id, user_id)
@@ -250,7 +277,7 @@ def delete_client(db: Session, client_id: int, user_id: int) -> None:
         action="delete",
         entity_type="client",
         entity_id=client_id,
-        meta={"name": client.name, "destroyed": impact["records"]},
+        meta={"name": client.name, "destroyed": counts_only(impact["records"])},
     )
     db.delete(client)
     db.commit()

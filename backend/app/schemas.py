@@ -4279,6 +4279,8 @@ class DeleteImpactRecord(BaseModel):
 
     label: str
     count: int
+    # What they are, one line each; capped, so there may be fewer than ``count``.
+    items: List[str] = []
 
 
 class DeleteImpactResponse(BaseModel):

@@ -703,6 +703,26 @@ def _site_impact_counts(db: Session, site: Site) -> dict:
     }
 
 
+def _site_impact_items(db: Session, site: Site) -> dict[str, list[str]]:
+    """The rows behind the counts people need to recognise, one line each."""
+    from app.models import Assignment, PatrolCheckpoint, PatrolRoute, StaffRequest, UpcomingBooking
+    from app.services import delete_impact_items as di
+
+    out = {}
+    for label, model, describe, order_by in (
+        ("shifts", Assignment, di.shift, Assignment.date.desc()),
+        ("upcoming bookings", UpcomingBooking, di.booking, UpcomingBooking.date),
+        ("staff requests", StaffRequest, di.staff_request, StaffRequest.shift_date.desc()),
+        ("patrol routes", PatrolRoute, lambda r: r.name, PatrolRoute.name),
+        ("patrol checkpoints", PatrolCheckpoint, lambda c: c.name, PatrolCheckpoint.name),
+    ):
+        q = db.query(model).execution_options(include_deleted=True).filter(model.site_id == site.id)
+        rec = di.record(label, q, describe, order_by)
+        if rec:
+            out[label] = rec["items"]
+    return out
+
+
 def _rota_plan_shift_count(db: Session, company_id: int, site: Site) -> int:
     import json
 
@@ -726,7 +746,8 @@ def site_delete_impact(db: Session, site_id: int, user_id: int) -> dict:
 
     site, company = _site_for_write(db, site_id, user_id)
     counts = _site_impact_counts(db, site)
-    records = [{"label": k, "count": v} for k, v in counts.items() if v]
+    items = _site_impact_items(db, site)
+    records = [{"label": k, "count": v, "items": items.get(k, [])} for k, v in counts.items() if v]
     rota = _rota_plan_shift_count(db, company.id, site)
     if rota:
         records.append({"label": "shifts in rota plans", "count": rota})

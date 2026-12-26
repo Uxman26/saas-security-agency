@@ -214,6 +214,9 @@ class Company(Base):
     town_city = Column(String)
     county = Column(String)
     country = Column(String)
+    # Where staff may clock in and out at sites with a location: onsite, flexible_clock_out
+    # or flexible. See clock_location_service.
+    geofence_mode = Column(String(32), nullable=False, default="onsite", server_default="onsite")
     # Approximate headcount band picked at signup (e.g. "20–49").
     workforce_size = Column(String, nullable=True)
     website = Column(String)
@@ -1244,6 +1247,9 @@ class Site(Base):
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     geofence_radius_m = Column(Float, nullable=True)
+    # Secret in the QR code by the door, which clocks staff in when GPS does not register.
+    # Never returned on SiteResponse: staff and client logins can read that.
+    clock_qr_token = Column(String(64), nullable=True, unique=True, index=True)
     # Structured site briefing for assigned staff (bullets / sub-points as plain text).
     assignment_instructions = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -1575,6 +1581,12 @@ class Attendance(Base):
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     accuracy_m = Column(Float, nullable=True)
+    # How each clock event was accepted: gps, qr, office or unverified. Null before this
+    # was recorded. Distance is metres from the site's pin, when both were known.
+    clock_in_method = Column(String(16), nullable=True)
+    clock_out_method = Column(String(16), nullable=True)
+    clock_in_distance_m = Column(Float, nullable=True)
+    clock_out_distance_m = Column(Float, nullable=True)
     # Hours agreed for payment when a shift is cancelled but still paid. Null for every
     # other status: those are paid on the shift's own span, not on a negotiated figure.
     paid_hours = Column(Float, nullable=True)

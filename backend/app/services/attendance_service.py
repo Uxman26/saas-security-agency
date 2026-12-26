@@ -529,6 +529,10 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance], company=None) -
                 longitude=getattr(att, "longitude", None),
                 accuracy_m=getattr(att, "accuracy_m", None),
                 gps_verified=getattr(att, "gps_verified", None),
+                clock_in_method=att.clock_in_method,
+                clock_out_method=att.clock_out_method,
+                clock_in_distance_m=att.clock_in_distance_m,
+                clock_out_distance_m=att.clock_out_distance_m,
             )
         )
     return out
@@ -713,7 +717,14 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
     site_has_coords = bool(
         site and site.latitude is not None and site.longitude is not None
     )
-    if staff_portal and site_has_coords and (lat is None or lng is None):
+    from app.services import clock_location_service
+
+    # The door QR code proves presence by itself, so it stands in for every GPS check.
+    qr_ok = clock_location_service.check_site_qr(site, data.site_qr_token)
+    must_be_on_site = not staff_portal or clock_location_service.location_required(
+        company, book_off=data.book_off
+    )
+    if staff_portal and site_has_coords and must_be_on_site and not qr_ok and (lat is None or lng is None):
         raise HTTPException(
             status_code=400,
             detail={
@@ -721,34 +732,45 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                 "message": "GPS location is required to Clock In/Out at this site.",
             },
         )
-    if staff_portal and accuracy is not None:
+    acc_val = None
+    if accuracy is not None:
         try:
             acc_val = float(accuracy)
         except (TypeError, ValueError):
             acc_val = None
-        if acc_val is not None and acc_val > GPS_MAX_ACCEPTED_ACCURACY_M:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                    "code": "gps_inaccurate",
-                    "message": (
-                        f"GPS accuracy is ±{acc_val:.1f}m, which is too uncertain "
-                        "for attendance verification. Move outdoors and retry."
-                    ),
-                    "accuracy_m": acc_val,
-                },
-            )
+    too_inaccurate = acc_val is not None and acc_val > GPS_MAX_ACCEPTED_ACCURACY_M
+    if staff_portal and too_inaccurate and not qr_ok and (must_be_on_site or not site_has_coords):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "gps_inaccurate",
+                "message": (
+                    f"GPS accuracy is ±{acc_val:.1f}m, which is too uncertain "
+                    "for attendance verification. Move outdoors and retry."
+                ),
+                "accuracy_m": acc_val,
+            },
+        )
+    inside, distance_m = True, None
     if lat is not None and lng is not None:
-        ok, dist = site_geofence_ok(site, float(lat), float(lng), default_radius_m=150.0)
-        if not ok:
+        inside, distance_m = site_geofence_ok(site, float(lat), float(lng), default_radius_m=150.0)
+        if not inside and must_be_on_site and not qr_ok:
             raise HTTPException(
                 status_code=400,
                 detail={
                     "code": "outside_geofence",
-                    "message": f"You are outside the site boundary ({dist}m away).",
-                    "distance_m": dist,
+                    "message": f"You are outside the site boundary ({distance_m}m away).",
+                    "distance_m": distance_m,
                 },
             )
+    if not staff_portal:
+        clock_method = "office"
+    elif qr_ok:
+        clock_method = "qr"
+    elif distance_m is not None and inside and not too_inaccurate:
+        clock_method = "gps"
+    else:
+        clock_method = "unverified"
 
     reason = (getattr(data, "note", None) or "").strip()
     shift_end_dt = effective_shift_end_dt(db, a)
@@ -844,6 +866,8 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                 },
             )
         att.booked_off_at = now_utc
+        att.clock_out_method = clock_method
+        att.clock_out_distance_m = distance_m
         clock_event = "out"
         if is_early_finish:
             att.status = "early_leave"
@@ -909,6 +933,8 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                 },
             )
         att.booked_at = now_utc
+        att.clock_in_method = clock_method
+        att.clock_in_distance_m = distance_m
         clock_event = "in"
         if is_late_arrival:
             att.status = "late"
@@ -1067,6 +1093,14 @@ def update_attendance(db: Session, attendance_id: int, data: AttendanceUpdate, u
     if "booked_off_at" in payload and payload["booked_off_at"] is not None:
         if _as_utc_naive(payload["booked_off_at"]) > now:
             raise HTTPException(status_code=400, detail="Booked off cannot be in the future")
+    # A time typed in by the office is no longer the one GPS or the QR code vouched for.
+    for field, event in (("booked_at", "clock_in"), ("booked_off_at", "clock_out")):
+        if field not in payload:
+            continue
+        old, new = getattr(att, field), payload[field]
+        if (old and _as_utc_naive(old)) != (new and _as_utc_naive(new)):
+            setattr(att, f"{event}_method", "office" if new else None)
+            setattr(att, f"{event}_distance_m", None)
     for k, v in payload.items():
         setattr(att, k, v)
     att.updated_by_user_id = user_id
@@ -1137,17 +1171,23 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
     elif arrived is not None:
         # A last-minute booking states when they got there: that is the book-on.
         att.booked_at = arrived
+        att.clock_in_method = "office"
+        att.clock_in_distance_m = None
     elif status in ("late", LAST_MIN_COVER) and not att.booked_at:
         att.booked_at = datetime.utcnow()
     elif status == "on_time" and not att.booked_at:
         att.booked_at = datetime.utcnow()
     if status in ("absent", "no_show") or status in CANCELLED_STATUSES or data.clear_clock_out:
         att.booked_off_at = None
+        att.clock_out_method = None
+        att.clock_out_distance_m = None
     elif (data.clock_out or "").strip():
         off = clock_out_at(a, data.clock_out, _company_zone(company))
         if off is None:
             raise HTTPException(status_code=400, detail="Enter the clock out time as HH:MM")
         att.booked_off_at = off
+        att.clock_out_method = "office"
+        att.clock_out_distance_m = None
     db.commit()
     db.refresh(att)
     att = (

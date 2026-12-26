@@ -9,12 +9,15 @@ from app.schemas import (
     AttendanceUpdate,
     AttendanceResponse,
     BookingOnOff,
+    ClockQrResponse,
+    ClockRules,
+    WhosInResponse,
     AttendanceByShiftRequest,
     AttendanceClearByShiftRequest,
     MissedAttendanceSummary,
 )
 from app.rbac import require_internal_module, require_module
-from app.services import attendance_service, missed_attendance_service
+from app.services import attendance_service, clock_location_service, missed_attendance_service
 
 router = APIRouter(prefix="/attendance", tags=["attendance"])
 
@@ -45,6 +48,44 @@ def create_attendance(data: AttendanceCreate, db: Session = Depends(get_db), cur
 @router.post("/book", response_model=AttendanceResponse)
 def book_on_off(data: BookingOnOff, db: Session = Depends(get_db), current_user: User = Depends(require_module("attendance", "book"))):
     return attendance_service.book_on_off(db, data, current_user.id)
+
+@router.get("/whos-in", response_model=WhosInResponse)
+def whos_in(
+    site_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("attendance", "view")),
+):
+    """Who is clocked in, due and clocked out now, on today's shifts and any still running."""
+    return clock_location_service.whos_in(db, current_user, site_id)
+
+
+@router.get("/clock-rules", response_model=ClockRules)
+def get_clock_rules(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("attendance", "view")),
+):
+    return clock_location_service.get_rules(db, current_user)
+
+
+@router.put("/clock-rules", response_model=ClockRules)
+def set_clock_rules(
+    body: ClockRules,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("billing", "profile_edit")),
+):
+    """A company-wide setting, so it needs the same right as the company profile."""
+    return clock_location_service.set_rules(db, current_user, body)
+
+
+@router.get("/site-qr/{token}", response_model=ClockQrResponse)
+def site_qr_shifts(
+    token: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("attendance", "book")),
+):
+    """The caller's own shifts at the site whose door QR code was scanned."""
+    return clock_location_service.qr_shifts(db, current_user, token)
+
 
 @router.post("/by-shift", response_model=AttendanceResponse)
 def upsert_by_shift(

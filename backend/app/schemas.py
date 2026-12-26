@@ -1732,9 +1732,80 @@ class AttendanceResponse(AttendanceBase):
     longitude: Optional[float] = None
     accuracy_m: Optional[float] = None
     gps_verified: Optional[bool] = None
+    clock_in_method: Optional[str] = None  # gps | qr | office | unverified
+    clock_out_method: Optional[str] = None
+    clock_in_distance_m: Optional[float] = None
+    clock_out_distance_m: Optional[float] = None
 
     class Config:
         from_attributes = True
+
+
+class ClockRules(BaseModel):
+    """Where staff may clock in and out at sites that have a location."""
+
+    geofence_mode: Literal["onsite", "flexible_clock_out", "flexible"]
+
+
+class SiteLocationUpdate(BaseModel):
+    """The site's pin and boundary. Null latitude and longitude remove the pin."""
+
+    latitude: Optional[float] = Field(ge=-90, le=90)
+    longitude: Optional[float] = Field(ge=-180, le=180)
+    geofence_radius_m: Optional[float] = Field(default=None, ge=20, le=5000)
+
+    @model_validator(mode="after")
+    def both_or_neither(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Give both latitude and longitude, or neither")
+        return self
+
+
+class GeocodeResult(BaseModel):
+    label: str
+    latitude: float
+    longitude: float
+
+
+class ClockQrShift(BaseModel):
+    assignment_id: int
+    date: _Date
+    shift_start: Optional[str] = None
+    shift_end: Optional[str] = None
+    booked_at: Optional[datetime] = None
+    booked_off_at: Optional[datetime] = None
+
+
+class ClockQrResponse(BaseModel):
+    """What a signed-in person sees after scanning a site's door QR code."""
+
+    site_id: int
+    site_name: str
+    shifts: List[ClockQrShift] = []
+
+
+class WhosInRow(BaseModel):
+    assignment_id: int
+    guard_id: int
+    guard_name: str = ""
+    site_id: Optional[int] = None
+    site_name: str = ""
+    date: _Date
+    shift_start: Optional[str] = None
+    shift_end: Optional[str] = None
+    state: str  # clocked_in | not_in | upcoming | clocked_out
+    overdue: bool = False  # not in after the start, or still in after the end
+    booked_at: Optional[datetime] = None
+    booked_off_at: Optional[datetime] = None
+    clock_in_method: Optional[str] = None
+    clock_out_method: Optional[str] = None
+    clock_in_distance_m: Optional[float] = None
+    clock_out_distance_m: Optional[float] = None
+
+
+class WhosInResponse(BaseModel):
+    as_of: datetime
+    rows: List[WhosInRow] = []
 
 
 class MissedAttendanceItem(BaseModel):
@@ -1813,6 +1884,9 @@ class BookingOnOff(BaseModel):
     device_id: Optional[str] = None
     captured_at: Optional[datetime] = None
     location_name: Optional[str] = None
+    # Scanned from the site's door QR code (bare token or the full link). Accepted in
+    # place of a GPS fix when it belongs to this shift's site.
+    site_qr_token: Optional[str] = Field(default=None, max_length=500)
     # Late arrival / early finish / overtime reason from Clock In / Clock Out.
     note: Optional[str] = None
 

@@ -223,6 +223,11 @@ def update_site(db: Session, site_id: int, site: SiteCreate, user_id: int) -> Si
     # stored one instead of clearing it (it still feeds rota pay).
     if "staff_hourly_rate" not in getattr(site, "model_fields_set", set()):
         raw.pop("staff_hourly_rate", None)
+    # Likewise the pin: a caller that does not send it must not switch off the site's
+    # clock-in boundary. Sending null still clears it.
+    for field in ("latitude", "longitude", "geofence_radius_m"):
+        if field not in getattr(site, "model_fields_set", set()):
+            raw.pop(field, None)
     cid = raw.pop("contractor_id", None)
     main_id = raw.pop("main_contractor_id", None)
     sub_id = raw.pop("sub_contractor_id", None)

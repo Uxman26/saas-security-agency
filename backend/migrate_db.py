@@ -912,6 +912,44 @@ def _ensure_company_smtp_cc_email():
         logging.getLogger(__name__).exception("companies.smtp_cc_email migration failed")
 
 
+def _ensure_clock_location_columns():
+    """Site clock-in QR, company geofence rule, and how each clock event was accepted."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        is_pg = engine.dialect.name == "postgresql"
+        num = "DOUBLE PRECISION" if is_pg else "REAL"
+        short = "VARCHAR(16)" if is_pg else "TEXT"
+        wanted = {
+            "companies": [("geofence_mode", "VARCHAR(32) NOT NULL DEFAULT 'onsite'")],
+            "sites": [("clock_qr_token", "VARCHAR(64)")],
+            "attendance": [
+                ("clock_in_method", short),
+                ("clock_out_method", short),
+                ("clock_in_distance_m", num),
+                ("clock_out_distance_m", num),
+            ],
+        }
+        for table, columns in wanted.items():
+            if not insp.has_table(table):
+                continue
+            have = {c["name"] for c in insp.get_columns(table)}
+            with engine.begin() as conn:
+                for name, ddl in columns:
+                    if name not in have:
+                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+                if table == "sites":
+                    conn.execute(
+                        text("CREATE UNIQUE INDEX IF NOT EXISTS ix_sites_clock_qr_token ON sites (clock_qr_token)")
+                    )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("clock location migration failed")
+
+
 def _ensure_company_sent_copy_settings():
     """companies.imap_* / smtp_save_to_sent: file a copy of each sent email in the Sent folder."""
     try:
@@ -1210,6 +1248,7 @@ def _run_migrations():
     _ensure_standard_address_columns()
     _ensure_company_workforce_size()
     _ensure_company_smtp_cc_email()
+    _ensure_clock_location_columns()
     _ensure_company_sent_copy_settings()
     _ensure_report_review_columns()
     _ensure_occurrence_sheet_revision()

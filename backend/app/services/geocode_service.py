@@ -1,12 +1,18 @@
-"""Reverse geocoding for report PDFs (Nominatim — same provider as the mobile app)."""
+"""Geocoding: place names for report PDFs, and address search for the site map.
+
+Nominatim (same provider as the mobile app), plus postcodes.io for UK postcodes.
+"""
 
 from __future__ import annotations
 
+import json
 import logging
+import re
+import threading
 import time
 from typing import Optional
-from urllib.error import URLError
-from urllib.parse import urlencode
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 logger = logging.getLogger(__name__)
@@ -54,8 +60,6 @@ def reverse_geocode(lat: Optional[float], lng: Optional[float]) -> Optional[str]
     try:
         req = Request(url, headers={"User-Agent": _USER_AGENT})
         with urlopen(req, timeout=_TIMEOUT_S) as resp:
-            import json
-
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
         name = _friendly_place_name(data) if isinstance(data, dict) else ""
         if not name:
@@ -69,6 +73,76 @@ def reverse_geocode(lat: Optional[float], lng: Optional[float]) -> Optional[str]
     except (URLError, TimeoutError, OSError, ValueError) as e:
         logger.debug("reverse_geocode failed: %s", e)
         return hit[1] if hit else None
+
+
+_UK_POSTCODE_RE = re.compile(r"^[A-Z]{1,2}[0-9][A-Z0-9]?\s*[0-9][A-Z]{2}$", re.IGNORECASE)
+_SEARCH_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_SEARCH_TTL_S = 3600.0
+_SEARCH_TIMEOUT_S = 6.0
+# Nominatim's usage policy allows one request a second.
+_NOMINATIM_GAP_S = 1.0
+_nominatim_lock = threading.Lock()
+_nominatim_last = 0.0
+
+
+def _get_json(url: str):
+    req = Request(url, headers={"User-Agent": "ControlOps/1.0 (site address search)"})
+    with urlopen(req, timeout=_SEARCH_TIMEOUT_S) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def _search_postcode(postcode: str) -> list[dict]:
+    try:
+        data = _get_json(f"https://api.postcodes.io/postcodes/{quote(postcode)}")
+    except HTTPError as e:
+        if e.code == 404:
+            return []
+        raise
+    row = data.get("result") or {}
+    if row.get("latitude") is None or row.get("longitude") is None:
+        return []
+    area = ", ".join(p for p in (row.get("admin_ward"), row.get("admin_district")) if p)
+    label = f"{row.get('postcode') or postcode}" + (f" ({area})" if area else "")
+    return [{"label": label, "latitude": float(row["latitude"]), "longitude": float(row["longitude"])}]
+
+
+def _search_nominatim(query: str) -> list[dict]:
+    global _nominatim_last
+    qs = urlencode({"q": query, "format": "jsonv2", "limit": "5"})
+    with _nominatim_lock:
+        wait = _nominatim_last + _NOMINATIM_GAP_S - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _nominatim_last = time.monotonic()
+    data = _get_json(f"https://nominatim.openstreetmap.org/search?{qs}")
+    return [
+        {"label": str(r.get("display_name") or query)[:300], "latitude": float(r["lat"]), "longitude": float(r["lon"])}
+        for r in (data if isinstance(data, list) else [])
+        if r.get("lat") and r.get("lon")
+    ]
+
+
+def search_address(query: str) -> Optional[list[dict]]:
+    """Up to five matches for an address or postcode; None when the lookup itself failed."""
+    query = " ".join((query or "").split())
+    if not query:
+        return []
+    key = query.lower()
+    now = time.monotonic()
+    hit = _SEARCH_CACHE.get(key)
+    if hit and now - hit[0] <= _SEARCH_TTL_S:
+        return hit[1]
+    try:
+        results = _search_postcode(query) if _UK_POSTCODE_RE.match(query) else []
+        if not results:
+            results = _search_nominatim(query)
+    except (OSError, ValueError, KeyError, AttributeError) as e:
+        logger.warning("address search failed: %s", type(e).__name__)
+        return None
+    _SEARCH_CACHE[key] = (now, results)
+    if len(_SEARCH_CACHE) > 256:
+        _SEARCH_CACHE.pop(min(_SEARCH_CACHE.items(), key=lambda kv: kv[1][0])[0], None)
+    return results
 
 
 def _friendly_place_name(data: dict) -> str:

@@ -419,7 +419,7 @@ def _ensure_invoice_period_auto_column():
 
 
 def _ensure_client_status_and_contractor_links():
-    """invoices.billed_contractor_id, expenses.contractor_id / client_id."""
+    """clients.status, invoices.billed_contractor_id, expenses.contractor_id / client_id."""
     try:
         from sqlalchemy import inspect, text
         from app.database import engine
@@ -427,6 +427,7 @@ def _ensure_client_status_and_contractor_links():
         insp = inspect(engine)
         uuid_type = "UUID" if engine.dialect.name == "postgresql" else "CHAR(32)"
         for table, col, typedef in (
+            ("clients", "status", "VARCHAR"),
             ("invoices", "billed_contractor_id", f"{uuid_type} REFERENCES contractors(id)"),
             ("expenses", "contractor_id", f"{uuid_type} REFERENCES contractors(id)"),
             ("expenses", "client_id", "INTEGER REFERENCES clients(id)"),

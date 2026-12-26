@@ -92,6 +92,18 @@ function statusClass(tone: 'none' | 'ok' | 'soon' | 'expired') {
   return 'text-muted-foreground';
 }
 
+/** The client's own status, set on its form. Contract dates are shown apart from it. */
+const clientStatus = (c: Client): 'active' | 'inactive' => (c.status === 'inactive' ? 'inactive' : 'active');
+
+function ClientStatusPill({ client }: { client: Client }) {
+  const active = clientStatus(client) === 'active';
+  return (
+    <Pill dot tone={active ? 'positive' : 'muted'}>
+      {active ? 'Active' : 'Inactive'}
+    </Pill>
+  );
+}
+
 function ClientForm({
   form,
   onSubmit,
@@ -122,6 +134,13 @@ function ClientForm({
           <select id="client-type" className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" {...register('customer_type')}>
             <option value="business">Business</option>
             <option value="individual">Individual</option>
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="client-status">Status</Label>
+          <select id="client-status" className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" {...register('status')}>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
           </select>
         </div>
         <div className="space-y-1">
@@ -305,6 +324,7 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
   const { label, tone } = contractTone(client.contract_end_date);
   const rows: Array<[string, string]> = [
     ['Name', client.name],
+    ['Status', clientStatus(client) === 'active' ? 'Active' : 'Inactive'],
     ['Customer type', client.customer_type === 'individual' ? 'Individual' : 'Business'],
     ['Contact person', client.contact_person || '—'],
     ['Email', client.email || '—'],
@@ -339,7 +359,7 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
             <dd className="break-words whitespace-pre-line font-medium">{v}</dd>
           </div>
         ))}
-        <dt className="text-muted-foreground">Contract status</dt>
+        <dt className="text-muted-foreground">Contract</dt>
         <dd className={statusClass(tone)}>{label}</dd>
       </dl>
       <ClientBankAccountsPanel clientId={client.id} canEdit={canEdit} />
@@ -366,6 +386,7 @@ export default function ClientsPage() {
   const [renewClient, setRenewClient] = useState<Client | null>(null);
   const [historyClient, setHistoryClient] = useState<Client | null>(null);
   const [search, setSearch] = useState('');
+  const [activeFilter, setActiveFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'valid' | 'soon' | 'expired' | 'none'>('all');
   const { sortKey, sortDir, toggleSort } = useTableSort();
   const [page, setPage] = useState(1);
@@ -403,6 +424,7 @@ export default function ClientsPage() {
     billing_county: '',
     billing_postcode: '',
     contact_person: '',
+    status: 'active',
     customer_type: 'business',
     mobile: '',
     website: '',
@@ -480,6 +502,7 @@ export default function ClientsPage() {
       billing_county: client.billing_county ?? '',
       billing_postcode: client.billing_postcode ?? '',
       contact_person: client.contact_person ?? '',
+      status: clientStatus(client),
       customer_type: client.customer_type ?? 'business',
       mobile: sanitizeContactNumber(client.mobile ?? ''),
       website: client.website ?? '',
@@ -550,8 +573,9 @@ export default function ClientsPage() {
   };
 
   const byStatus = useMemo(() => {
-    if (statusFilter === 'all') return clients;
+    if (statusFilter === 'all' && activeFilter === 'all') return clients;
     return clients.filter((c) => {
+      if (activeFilter !== 'all' && clientStatus(c) !== activeFilter) return false;
       const t = contractTone(c.contract_end_date).tone;
       if (statusFilter === 'none') return t === 'none';
       if (statusFilter === 'valid') return t === 'ok';
@@ -559,7 +583,7 @@ export default function ClientsPage() {
       if (statusFilter === 'expired') return t === 'expired';
       return true;
     });
-  }, [clients, statusFilter]);
+  }, [clients, statusFilter, activeFilter]);
 
   const getSearchText = useCallback(
     (c: Client) =>
@@ -576,7 +600,7 @@ export default function ClientsPage() {
       case 'contract_end':
         return c.contract_end_date || '';
       case 'status':
-        return contractTone(c.contract_end_date).label;
+        return clientStatus(c);
       case 'email':
         return c.email || '';
       case 'phone':
@@ -614,7 +638,7 @@ export default function ClientsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, listView]);
+  }, [search, statusFilter, activeFilter, listView]);
 
   useEffect(() => {
     setPage((p) => Math.min(p, pageCount));
@@ -671,7 +695,8 @@ export default function ClientsPage() {
       value: clients.length,
       icon: Building2,
       tone: 'neutral',
-      caption: listView === 'archived' ? 'archived' : 'active',
+      caption:
+        listView === 'archived' ? 'archived' : `${clients.filter((c) => clientStatus(c) === 'active').length} active`,
     },
     {
       key: 'valid',
@@ -757,7 +782,7 @@ export default function ClientsPage() {
 
           <div className="dash-scroll-x mb-4 flex gap-2 overflow-x-auto border-b pb-3 [&>*]:shrink-0">
             {([
-              ['active', 'Active clients'],
+              ['active', 'Clients'],
               ['archived', `Archived (${archivedClients.length})`],
             ] as const).map(([id, label]) => (
               <button
@@ -781,6 +806,7 @@ export default function ClientsPage() {
               onClear={() => {
                 setSearch('');
                 setStatusFilter('all');
+                setActiveFilter('all');
               }}
             >
               <FilterField label="Search" className="min-w-[240px] flex-1">
@@ -790,13 +816,25 @@ export default function ClientsPage() {
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </FilterField>
-              <FilterField label="Contract status">
-                <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+              <FilterField label="Status">
+                <Select value={activeFilter} onValueChange={(v) => setActiveFilter(v as typeof activeFilter)}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Contract status" />
+                    <SelectValue placeholder="Status" />
                   </SelectTrigger>
                   <SelectContent position="popper" className="w-[var(--radix-select-trigger-width)]">
-                    <SelectItem value="all">All statuses</SelectItem>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FilterField>
+              <FilterField label="Contract">
+                <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Contract" />
+                  </SelectTrigger>
+                  <SelectContent position="popper" className="w-[var(--radix-select-trigger-width)]">
+                    <SelectItem value="all">All contracts</SelectItem>
                     <SelectItem value="valid">Valid (&gt;30d)</SelectItem>
                     <SelectItem value="soon">Expiring (≤30d)</SelectItem>
                     <SelectItem value="expired">Expired</SelectItem>
@@ -829,7 +867,7 @@ export default function ClientsPage() {
                 <InlineTableSkeleton />
               ) : total === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
-                  {search || statusFilter !== 'all'
+                  {search || statusFilter !== 'all' || activeFilter !== 'all'
                     ? 'No clients match your filters.'
                     : 'No clients yet. Click "Add Client" to get started.'}
                 </div>
@@ -850,14 +888,12 @@ export default function ClientsPage() {
                           <RowActionsMenu actions={clientActions(client)} label={`${client.name} actions`} />
                         </div>
                         <div className="mt-3 flex flex-wrap items-center gap-2">
-                          <Pill
-                            dot
-                            tone={
-                              tone === 'expired' ? 'danger' : tone === 'soon' ? 'warning' : tone === 'ok' ? 'positive' : 'muted'
-                            }
-                          >
-                            {label}
-                          </Pill>
+                          <ClientStatusPill client={client} />
+                          {tone === 'expired' || tone === 'soon' ? (
+                            <Pill dot tone={tone === 'expired' ? 'danger' : 'warning'}>
+                              {tone === 'expired' ? 'Contract expired' : `Contract: ${label}`}
+                            </Pill>
+                          ) : null}
                           {client.deleted_at ? <Pill tone="muted">Archived</Pill> : null}
                         </div>
                         <p className="mt-2 truncate text-xs text-muted-foreground">
@@ -940,8 +976,13 @@ export default function ClientsPage() {
                             </TableCell>
                             <TableCell className="whitespace-nowrap text-sm">
                               {client.contract_end_date || '—'}
+                              {tone === 'expired' || tone === 'soon' ? (
+                                <span className={`ml-2 text-xs ${statusClass(tone)}`}>{label}</span>
+                              ) : null}
                             </TableCell>
-                            <TableCell className={`whitespace-nowrap text-sm ${statusClass(tone)}`}>{label}</TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              <ClientStatusPill client={client} />
+                            </TableCell>
                             <TableCell>{client.email || '-'}</TableCell>
                             <TableCell className="whitespace-nowrap">{client.phone || '-'}</TableCell>
                             <TableCell>{client.contact_person || '-'}</TableCell>

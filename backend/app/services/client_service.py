@@ -16,6 +16,9 @@ def _client_payload(c: ClientCreate) -> dict:
     data = c.model_dump() if hasattr(c, "model_dump") else c.dict()
     for f in _NON_COLUMN_FIELDS:
         data.pop(f, None)
+    # Callers that do not know about the status leave it as it is.
+    if data.get("status") is None:
+        data.pop("status", None)
     return data
 
 

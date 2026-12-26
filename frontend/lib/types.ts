@@ -1721,6 +1721,8 @@ export interface Client {
   billing_address_line_2?: string | null;
   billing_country?: string | null;
   contact_person?: string;
+  /** Null on older records, which read as active. */
+  status?: 'active' | 'inactive' | null;
   customer_type?: 'business' | 'individual' | null;
   mobile?: string | null;
   website?: string | null;

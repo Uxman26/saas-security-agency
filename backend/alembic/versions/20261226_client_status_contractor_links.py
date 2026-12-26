@@ -1,4 +1,4 @@
-"""Contractor-billed invoices, and contractor / client on expenses.
+"""Client status, contractor-billed invoices, and contractor / client on expenses.
 
 Revision ID: 20261226_client_contractor
 Revises: 20261221_notif_push
@@ -15,6 +15,7 @@ branch_labels = None
 depends_on = None
 
 _COLUMNS = (
+    ("clients", "status", lambda: sa.Column("status", sa.String(), nullable=True)),
     (
         "invoices",
         "billed_contractor_id",

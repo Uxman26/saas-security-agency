@@ -1334,6 +1334,8 @@ class ClientBase(BaseModel):
     double_rate_special_days: bool = False
     contract_start_date: Optional[date] = None
     contract_end_date: Optional[date] = None
+    # Whether you still work with them; null (older records) reads as active.
+    status: Optional[Literal["active", "inactive"]] = None
     # General customer details.
     customer_type: Optional[Literal["business", "individual"]] = None
     mobile: Optional[str] = Field(default=None, max_length=50)

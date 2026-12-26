@@ -1115,6 +1115,7 @@ class Client(Base):
     contact_person = Column(String)
     double_rate_special_days = Column(Boolean, default=False)
     # General customer details, for businesses outside security too.
+    status = Column(String, nullable=True, default="active")  # "active" or "inactive"; null = active
     customer_type = Column(String, nullable=True)  # "business" or "individual"; null = business
     mobile = Column(String, nullable=True)
     website = Column(String, nullable=True)

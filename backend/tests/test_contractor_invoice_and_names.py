@@ -1,4 +1,4 @@
-"""Contractor-billed invoices, expense links, AI name matching.
+"""Contractor-billed invoices, expense links, client status, AI name matching.
 
 The database tests build their own data and only run on a throwaway SQLite database.
 """
@@ -163,9 +163,9 @@ def test_custom_contractor_invoice_and_changing_the_customer(world):
 
 
 @sqlite_only
-def test_expense_links_and_deletes(world):
+def test_expense_links_client_status_and_deletes(world):
     from app.models import Expense
-    from app.schemas import ExpenseCreate, ExpenseUpdate
+    from app.schemas import ClientCreate, ExpenseCreate, ExpenseUpdate
     from app.services import client_service, contractor_service, expense_service
 
     db, uid, main, client = world["db"], world["uid"], world["main"], world["client"]
@@ -177,6 +177,10 @@ def test_expense_links_and_deletes(world):
     assert exp["contractor_id"] is None and exp["client_id"] == client.id
     with pytest.raises(HTTPException):
         expense_service.update_expense(db, exp["id"], ExpenseUpdate(contractor_id=uuid4()), uid)
+
+    body = dict(name="Heathrow", email="c@heathrow-client.com")
+    assert client_service.update_client(db, client.id, ClientCreate(**body, status="inactive"), uid).status == "inactive"
+    assert client_service.update_client(db, client.id, ClientCreate(**body), uid).status == "inactive"
 
     client_service.delete_client(db, client.id, uid)
     assert db.query(Expense).filter(Expense.id == exp["id"]).one().client_id is None

@@ -517,6 +517,7 @@ export const clientSchema = z
     double_rate_special_days: z.boolean().default(false),
     contract_start_date: z.string().optional().or(z.literal('')),
     contract_end_date: z.string().optional().or(z.literal('')),
+    status: z.enum(['active', 'inactive']).default('active'),
     customer_type: z.enum(['business', 'individual']).default('business'),
     mobile: contactNumber,
     website: z.string().max(255).optional().or(z.literal('')),

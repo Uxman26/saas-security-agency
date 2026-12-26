@@ -31,6 +31,10 @@ import {
   StatCards,
   type StatCardSpec,
 } from '@/components/module-dashboard';
+import { ClockLocations } from '@/components/attendance/clock-locations';
+import { ClockMethodBadge } from '@/components/attendance/clock-method-badge';
+import { ClockRules } from '@/components/attendance/clock-rules';
+import { WhosInBoard } from '@/components/attendance/whos-in-board';
 import { StatusPieChart } from '@/components/charts/status-chart';
 import {
   DueNowPanel,
@@ -50,10 +54,12 @@ import {
   History,
   Layers,
   LayoutGrid,
+  MapPin,
   Pencil,
   Plus,
   PoundSterling,
   RefreshCw,
+  SlidersHorizontal,
   Trash2,
   UserCheck,
   Users,
@@ -61,7 +67,7 @@ import {
 import { toast } from '@/lib/toast';
 import { TimeHmField, normalizeHm } from '@/components/ui/time-hm-field';
 import { useAuth } from '@/contexts/auth-context';
-import { canModule } from '@/lib/permissions';
+import { canModule, isPortalRole } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { formatDateTimeLocalInput, formatDateTimeUK, localDateOffset, localWallToIso } from '@/lib/date-format';
 import {
@@ -177,9 +183,9 @@ export default function AttendancePage() {
   const [editBookedOffAt, setEditBookedOffAt] = useState('');
   const [editDateError, setEditDateError] = useState('');
   const [filters, setFilters] = useState<AttFilters>(EMPTY_ATT_FILTERS);
-  const [tab, setTab] = useState<'overview' | 'today' | 'records' | 'exceptions' | 'breakdown' | 'history'>(
-    'overview'
-  );
+  const [tab, setTab] = useState<
+    'overview' | 'today' | 'whos_in' | 'records' | 'exceptions' | 'breakdown' | 'history' | 'locations' | 'rules'
+  >('overview');
   const { sortKey, sortDir, toggleSort } = useTableSort();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_TABLE_PAGE_SIZE);
@@ -742,6 +748,7 @@ export default function AttendancePage() {
                 icon: CalendarCheck,
                 label: `Today (${openRows.length})`,
               },
+              { id: 'whos_in', label: 'Who’s in', icon: UserCheck },
               { id: 'records', label: 'Records', icon: Layers },
               {
                 id: 'exceptions',
@@ -750,12 +757,25 @@ export default function AttendancePage() {
               },
               { id: 'breakdown', label: 'By site / staff', icon: Users },
               { id: 'history', label: 'History', icon: History },
+              // Set up by the office; the API refuses staff and client logins.
+              ...(isPortalRole(permUser)
+                ? []
+                : [
+                    ...(canModule(permUser, 'sites', 'view')
+                      ? [{ id: 'locations' as const, label: 'Clock-in locations', icon: MapPin }]
+                      : []),
+                    { id: 'rules' as const, label: 'Clock-in rules', icon: SlidersHorizontal },
+                  ]),
             ]}
             value={tab}
             onChange={setTab}
           />
 
-          <FigureCards cards={figures} />
+          {tab === 'whos_in' && <WhosInBoard />}
+          {tab === 'locations' && <ClockLocations canEdit={canModule(permUser, 'sites', 'edit')} />}
+          {tab === 'rules' && <ClockRules canEdit={canModule(permUser, 'billing', 'profile_edit')} />}
+
+          {tab !== 'whos_in' && tab !== 'locations' && tab !== 'rules' && <FigureCards cards={figures} />}
 
           {(tab === 'records' || tab === 'history' || tab === 'breakdown' || tab === 'exceptions') && (
             <FilterBar
@@ -1245,17 +1265,24 @@ export default function AttendancePage() {
                               <TableCell className="max-w-[220px] text-sm">
                                 {(() => {
                                   const loc = attendanceLocation(a);
-                                  if (!loc.name && loc.lat == null) return '—';
+                                  const hasLoc = Boolean(loc.name) || loc.lat != null;
+                                  if (!hasLoc && !a.clock_in_method && !a.clock_out_method) return '—';
                                   return (
-                                    <div className="min-w-0">
-                                      <div className="truncate font-medium" title={loc.name}>
-                                        {loc.name || 'GPS'}
-                                      </div>
+                                    <div className="min-w-0 space-y-1">
+                                      {hasLoc ? (
+                                        <div className="truncate font-medium" title={loc.name}>
+                                          {loc.name || 'GPS'}
+                                        </div>
+                                      ) : null}
                                       {loc.lat != null && loc.lng != null ? (
                                         <div className="truncate text-xs text-muted-foreground tabular-nums">
                                           {loc.lat.toFixed(6)}, {loc.lng.toFixed(6)}
                                         </div>
                                       ) : null}
+                                      <div className="flex flex-wrap gap-1 empty:hidden">
+                                        <ClockMethodBadge method={a.clock_in_method} distance={a.clock_in_distance_m} event="In" />
+                                        <ClockMethodBadge method={a.clock_out_method} distance={a.clock_out_distance_m} event="Out" />
+                                      </div>
                                     </div>
                                   );
                                 })()}

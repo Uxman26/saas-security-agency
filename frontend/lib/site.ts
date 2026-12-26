@@ -49,6 +49,7 @@ export const PUBLIC_SITEMAP_PATHS = [
  * (X-Robots-Tag: noindex + no-store), so the two lists cannot drift apart.
  */
 export const PRIVATE_ROOTS = [
+  'clock',
   'dashboard',
   'admin',
   'settings',

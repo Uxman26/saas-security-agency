@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { takeNextPath } from '@/lib/auth-routes';
 import { homePathForRole } from '@/lib/nav-modules';
 import { useAuth } from '@/contexts/auth-context';
 import { toast } from '@/lib/toast';
@@ -41,7 +42,7 @@ function OAuthCallbackInner() {
           router.replace(`/payment-pending?ref=${encodeURIComponent(ref)}`);
           return;
         }
-        router.replace(homePathForRole(user.role));
+        router.replace(takeNextPath() ?? homePathForRole(user.role));
       } catch (e) {
         setMessage('Sign-in failed');
         toast.error(e instanceof Error ? e.message : 'Sign-in failed');

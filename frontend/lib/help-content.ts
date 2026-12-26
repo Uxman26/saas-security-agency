@@ -190,6 +190,10 @@ export const HELP_ARTICLES: HelpArticle[] = [
         text: 'Book staff on and off shifts from Attendance, and review late or missing book-ons. Rota planners can also mark attendance against individual shifts: press Mark (or Edit) beside a shift on the Attendance page to open it on the rota in a new tab.',
       },
       {
+        type: 'paragraph',
+        text: 'Attendance also shows Who’s in: who is clocked in, not in yet and clocked out now. Under Clock-in locations, put each site’s pin on the map, set its radius, and print the QR code to put up by the door: staff scan it with their phone to clock in or out when GPS does not register. Under Clock-in rules, choose whether staff must be on site to clock in and out, only to clock in, or not at all. The rules apply only to sites that have a pin.',
+      },
+      {
         type: 'links',
         items: [
           { label: 'Book a demo for a walkthrough', href: '/book-demo' },

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { rememberNextPath, safeNextPath } from '@/lib/auth-routes';
 import { homePathForRole } from '@/lib/nav-modules';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -123,16 +124,18 @@ function LoginForm() {
     setFocus('company_id');
   }, [companyRequired, setError, setFocus]);
 
+  const next = safeNextPath(searchParams.get('next'));
+
   const goAfterLogin = (role?: string | null) => {
-    router.push(homePathForRole(role));
+    router.push(next ?? homePathForRole(role));
   };
 
   // Already signed in (e.g. "Sign in" clicked in a new tab): skip the form and go to
   // the app. Not while this form is mid-login or asking for an MFA code.
   useEffect(() => {
     if (authLoading || !signedInUser || loading || mfaToken) return;
-    router.replace(homePathForRole(signedInUser.role));
-  }, [authLoading, signedInUser, loading, mfaToken, router]);
+    router.replace(next ?? homePathForRole(signedInUser.role));
+  }, [authLoading, signedInUser, loading, mfaToken, router, next]);
 
   const formatLockout = (total: number) => {
     const m = Math.floor(total / 60);
@@ -234,6 +237,7 @@ function LoginForm() {
       toast.error('Enter your Company ID first, then sign in.');
       return;
     }
+    rememberNextPath(next);
     window.location.href = api.auth.oauthStartUrl(provider, !!rememberMe, cid);
   };
 

@@ -1627,6 +1627,9 @@ class Invoice(Base):
     # The site an invoice was raised against ("Invoice for: Site"). Each client, and each
     # site billed on its own, keeps a separate invoice number sequence.
     billed_site_id = Column(Integer, ForeignKey("sites.id"), nullable=True, index=True)
+    # The contractor an invoice was raised to ("Invoice for: Contractor"). It then has no
+    # client or billed site, and the contractor is the customer everywhere.
+    billed_contractor_id = Column(Uuid(as_uuid=True), ForeignKey("contractors.id"), nullable=True, index=True)
     po_number = Column(String, nullable=True)
     notes = Column(Text)
     rota_review = Column(Text)
@@ -1654,10 +1657,17 @@ class Invoice(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     company = relationship("Company", back_populates="invoices")
     client = relationship("Client", back_populates="invoices")
+    billed_contractor = relationship("Contractor")
     client_bank_account = relationship("ClientBankAccount", foreign_keys=[client_bank_account_id])
     lines = relationship("InvoiceLine", back_populates="invoice", cascade="all, delete-orphan")
     payments = relationship("Payment", back_populates="invoice", cascade="all, delete-orphan")
     credit_notes = relationship("CreditNote", back_populates="invoice", cascade="all, delete-orphan")
+
+    @property
+    def customer_name(self):
+        """The client or contractor billed; None when only a site is."""
+        party = self.client or self.billed_contractor
+        return party.name if party else None
 
 
 class CreditNote(Base):
@@ -1748,7 +1758,7 @@ class Payment(Base):
 
     @property
     def client_name(self):
-        return self.invoice.client.name if self.invoice and self.invoice.client else None
+        return self.invoice.customer_name if self.invoice else None
 
     @property
     def reviewed_by_name(self):

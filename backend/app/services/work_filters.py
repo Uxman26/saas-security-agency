@@ -48,6 +48,7 @@ __all__ = [
     "resolve_work_scope",
     "guard_ids_for_scope",
     "site_ids_for_client",
+    "contractor_site_ids",
 ]
 
 
@@ -250,6 +251,12 @@ def _contractor_pair(db: Session, company_id: int, raw: Any, kind: str) -> Tuple
         sites |= {r[0] for r in rows if r[0] is not None}
 
     return frozenset(sites), frozenset(guards)
+
+
+def contractor_site_ids(db: Session, company_id: int, contractor: Contractor) -> Set[int]:
+    """Every site that belongs to one directory contractor."""
+    kind = getattr(contractor.type, "value", contractor.type)
+    return set(_contractor_pair(db, company_id, contractor.id, kind)[0])
 
 
 def _guard_ids_with_job_title(db: Session, company_id: int, job_title: str) -> Set[int]:

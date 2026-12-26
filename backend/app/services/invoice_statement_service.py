@@ -33,6 +33,9 @@ def _invoice_date(inv: Invoice) -> date:
 def _invoice_matches_site(inv: Invoice, site_id: Optional[int]) -> bool:
     if not site_id:
         return True
+    # Billed to the contractor, so it is not on the site's own account.
+    if inv.billed_contractor_id:
+        return False
     return any(line.site_id == site_id for line in (inv.lines or []))
 
 

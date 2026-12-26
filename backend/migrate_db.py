@@ -418,6 +418,29 @@ def _ensure_invoice_period_auto_column():
         logging.getLogger(__name__).exception("invoices.period_auto migration failed")
 
 
+def _ensure_client_status_and_contractor_links():
+    """invoices.billed_contractor_id."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        uuid_type = "UUID" if engine.dialect.name == "postgresql" else "CHAR(32)"
+        for table, col, typedef in (
+            ("invoices", "billed_contractor_id", f"{uuid_type} REFERENCES contractors(id)"),
+        ):
+            if not insp.has_table(table) or col in {c["name"] for c in insp.get_columns(table)}:
+                continue
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typedef}"))
+                if table != "clients":
+                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{col} ON {table} ({col})"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("client status / contractor link columns migration failed")
+
+
 def _ensure_client_general_columns():
     """General customer details on clients: type, mobile, website, VAT / company no., terms, notes."""
     try:
@@ -1177,6 +1200,7 @@ def _run_migrations():
     _ensure_invoice_period_auto_column()
     _ensure_invoice_cc_and_line_flags()
     _ensure_client_general_columns()
+    _ensure_client_status_and_contractor_links()
     _ensure_contractor_general_columns()
     _ensure_town_city_columns()
     _ensure_address_block_columns()

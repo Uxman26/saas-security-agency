@@ -273,7 +273,7 @@ def render_invoice_pdf(
     # Registered company name and billing address (see invoice_billto.billing_party).
     from app.services.invoice_billto import billing_party
 
-    _party = billing_party(client, bill_site)
+    _party = billing_party(client, bill_site, getattr(inv, "billed_contractor", None))
     bill_to = _party["name"]
     bill_contact = _party["contact"]
     bill_address = _party["address"]

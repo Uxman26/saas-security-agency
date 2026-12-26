@@ -15,10 +15,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import type { Invoice, Client, Site, Guard } from '@/lib/types';
+import type { Invoice, Client, DirectoryContractorList, Site, Guard } from '@/lib/types';
 import { SortableHead, TablePaginationBar } from '@/components/table-controls';
 import { DEFAULT_TABLE_PAGE_SIZE, NEW_ROW_HIGHLIGHT_CLASS, useScrollToNewRow, useTableList, useTableSort } from '@/lib/use-table-list';
-import { Building2, CalendarDays, Clock, Coffee, Filter, PoundSterling, Users, FileText, Landmark, Zap, Trash2, Eye, Pencil, Download, Copy, CreditCard, AlertTriangle, BadgePoundSterling, CheckCircle2, FilePlus2, Hash, ReceiptText, Wallet, FileMinus2, Send, Undo2 } from 'lucide-react';
+import { CalendarDays, Clock, Coffee, Filter, PoundSterling, FileText, Landmark, Zap, Trash2, Eye, Pencil, Download, Copy, CreditCard, AlertTriangle, BadgePoundSterling, CheckCircle2, FilePlus2, Hash, ReceiptText, Wallet, FileMinus2, Send, Undo2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/contexts/auth-context';
 import { can, canModule } from '@/lib/permissions';
@@ -51,6 +51,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { saveRecordNavOrder } from '@/components/record-nav';
 import { DueDateField } from '@/components/invoices/due-date-field';
 import {
+  BILL_TO_ICONS,
   BillToTabs,
   CurrencySelect,
   INVOICE_DIALOG_BODY_CLASS,
@@ -62,12 +63,15 @@ import {
   InvoiceBankSelect,
   LineItemsEditor,
   bankPayload,
+  billToPayload,
+  contractorBillOptions,
   invoiceNumberHint,
   useNextInvoiceNumber,
   addLinePayload,
   isBlankLine,
   linePayload,
   lineSiteOptions,
+  type BillTo,
   type FormLine,
 } from '@/components/invoices/invoice-form-dialog';
 import {
@@ -148,9 +152,12 @@ export default function InvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [genOpen, setGenOpen] = useState(false);
   // Site is the usual way to raise a rota invoice, so the dialog starts there.
-  const [genMode, setGenMode] = useState<'client' | 'site'>('site');
+  const [genMode, setGenMode] = useState<BillTo>('site');
   const [genClientId, setGenClientId] = useState('');
   const [genSiteId, setGenSiteId] = useState('');
+  const [genContractorId, setGenContractorId] = useState('');
+  const genTargetId = genMode === 'contractor' ? genContractorId : genMode === 'site' ? genSiteId : genClientId;
+  const [contractors, setContractors] = useState<DirectoryContractorList[]>([]);
   const [genStart, setGenStart] = useState('');
   const [genEnd, setGenEnd] = useState('');
   const [genDueDate, setGenDueDate] = useState(() => localDateOffset(30));
@@ -160,6 +167,7 @@ export default function InvoicesPage() {
     enabled: genOpen,
     clientId: genMode === 'client' ? genClientId : undefined,
     siteId: genMode === 'site' ? genSiteId : undefined,
+    contractorId: genMode === 'contractor' ? genContractorId : undefined,
     value: genInvoiceNumber,
     onChange: setGenInvoiceNumber,
   });
@@ -262,8 +270,10 @@ export default function InvoicesPage() {
   );
 
   useEffect(() => {
+    if (genOpen) api.directoryContractors.getContractors({ is_active: true }).then(setContractors).catch(() => {});
     if (genOpen && guards.length === 0) api.guards.list().then(setGuards).catch(() => {});
   }, [genOpen, guards.length]);
+  const contractorOptions = useMemo(() => contractorBillOptions(contractors), [contractors]);
   const genGuardOptions = useMemo(() => guards.map((g) => ({ value: String(g.id), label: g.full_name })), [guards]);
   const genLineSiteOptions = useMemo(() => lineSiteOptions(sites, clients, genClientId), [sites, clients, genClientId]);
 
@@ -300,7 +310,7 @@ export default function InvoicesPage() {
     setGenLoading(true);
     try {
       const inv = await api.invoices.create({
-        ...(genMode === 'site' ? { site_id: parseInt(genSiteId, 10) } : { client_id: parseInt(genClientId, 10) }),
+        ...billToPayload(genMode, { clientId: genClientId, siteId: genSiteId, contractorId: genContractorId }),
         // Optional: left blank, the server takes the period from the line dates.
         period_start: genStart || genEnd || undefined,
         period_end: genEnd || genStart || undefined,
@@ -326,8 +336,7 @@ export default function InvoicesPage() {
   };
 
   const handleGenerate = async (force = false) => {
-    if (genMode === 'client' && !genClientId) return;
-    if (genMode === 'site' && !genSiteId) return;
+    if (!genTargetId) return;
     if (genStart && genEnd && genStart > genEnd) {
       toast.error('Period start cannot be after period end');
       return;
@@ -359,6 +368,7 @@ export default function InvoicesPage() {
         ...toWorkFilterParams(genNarrow),
         ...(genMode === 'client' ? { client_id: parseInt(genClientId, 10) } : {}),
         ...(genMode === 'site' ? { site_id: parseInt(genSiteId, 10) } : {}),
+        ...(genMode === 'contractor' ? { bill_contractor_id: genContractorId } : {}),
       });
       for (const l of manual) await api.invoices.addLine(inv.id, addLinePayload(l, forcedSite));
       // The bank account chosen in the dialog (generation itself uses the default one).
@@ -370,6 +380,7 @@ export default function InvoicesPage() {
       setGenLines([]);
       setGenClientId('');
       setGenSiteId('');
+      setGenContractorId('');
       setGenNarrow(EMPTY_WORK_FILTERS);
       setGenMode('site');
       setGenBreakMode('shift');
@@ -1034,7 +1045,7 @@ export default function InvoicesPage() {
                   onClick={() => {
                     // Start on the client or site the list is filtered to, so raising
                     // several invoices for one customer needs no re-picking.
-                    if (!genClientId && !genSiteId) {
+                    if (!genClientId && !genSiteId && !genContractorId) {
                       if (workFilters.site) {
                         setGenMode('site');
                         setGenSiteId(workFilters.site);
@@ -1060,7 +1071,7 @@ export default function InvoicesPage() {
                     {/* Who it's for */}
                     <InvoiceFormCard className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <InvoiceFieldLabel icon={genMode === 'client' ? Users : Building2} required>
+                        <InvoiceFieldLabel icon={BILL_TO_ICONS[genMode]} required>
                           Invoice for
                         </InvoiceFieldLabel>
                         <BillToTabs
@@ -1069,6 +1080,7 @@ export default function InvoicesPage() {
                             setGenMode(v);
                             setGenClientId('');
                             setGenSiteId('');
+                            setGenContractorId('');
                           }}
                         />
                       </div>
@@ -1080,6 +1092,21 @@ export default function InvoicesPage() {
                           searchPlaceholder="Search clients…"
                           onChange={setGenClientId}
                         />
+                      ) : genMode === 'contractor' ? (
+                        <>
+                          <SearchableSelect
+                            value={genContractorId}
+                            options={contractorOptions}
+                            placeholder={contractorOptions.length ? 'Select contractor' : 'No contractors yet'}
+                            searchPlaceholder="Search contractors…"
+                            emptyText="No matching contractors"
+                            onChange={setGenContractorId}
+                            disabled={contractorOptions.length === 0}
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Bills the shifts on every site assigned to this contractor.
+                          </p>
+                        </>
                       ) : (
                         <>
                           <SearchableSelect
@@ -1114,9 +1141,9 @@ export default function InvoicesPage() {
                           value={genInvoiceNumber}
                           onChange={(e) => setGenInvoiceNumber(e.target.value)}
                         />
-                        {invoiceNumberHint(genLastNumber, genMode === 'client' ? !!genClientId : !!genSiteId) ? (
+                        {invoiceNumberHint(genLastNumber, !!genTargetId) ? (
                           <p className="text-xs text-muted-foreground">
-                            {invoiceNumberHint(genLastNumber, genMode === 'client' ? !!genClientId : !!genSiteId)}
+                            {invoiceNumberHint(genLastNumber, !!genTargetId)}
                           </p>
                         ) : null}
                       </div>
@@ -1172,7 +1199,9 @@ export default function InvoicesPage() {
                           clientId={
                             genMode === 'client'
                               ? genClientId || undefined
-                              : (() => {
+                              : genMode === 'contractor'
+                                ? undefined
+                                : (() => {
                                   const s = sites.find((x) => String(x.id) === genSiteId);
                                   return s?.client_id != null ? String(s.client_id) : undefined;
                                 })()
@@ -1188,8 +1217,8 @@ export default function InvoicesPage() {
                     {/* Narrow by */}
                     <InvoiceFormCard title="Narrow by (optional)" icon={Filter} bodyClassName="p-3 space-y-2">
                       <p className="text-xs text-muted-foreground">
-                        Leave blank to bill every shift in the period. Generating by client already covers all of that
-                        client&rsquo;s sites.
+                        Leave blank to bill every shift in the period. Generating by client or contractor already
+                        covers all of their sites.
                       </p>
                       <WorkFilterBar
                         value={genNarrow}
@@ -1206,7 +1235,7 @@ export default function InvoicesPage() {
                       lines={genLines}
                       onChange={setGenLines}
                       allowEmpty
-                      showSite={genMode === 'client'}
+                      showSite={genMode !== 'site'}
                       siteOptions={genLineSiteOptions}
                       guardOptions={genGuardOptions}
                       money={(n) => formatGbp(n, genCurrency)}
@@ -1219,8 +1248,7 @@ export default function InvoicesPage() {
                       disabled={
                         genLoading ||
                         (!!genStart && !!genEnd && genStart > genEnd) ||
-                        (genMode === 'client' && !genClientId) ||
-                        (genMode === 'site' && !genSiteId)
+                        !genTargetId
                       }
                     >
                       <Zap className="size-4 mr-2" />

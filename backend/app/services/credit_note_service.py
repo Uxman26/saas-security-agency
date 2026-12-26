@@ -95,7 +95,7 @@ def _serialize(cn: CreditNote) -> dict:
         "created_at": cn.created_at,
         "updated_at": cn.updated_at,
         "invoice_number": invoice_no(inv) if inv else None,
-        "client_name": client.name if client else (inv.client.name if inv and inv.client else None),
+        "client_name": client.name if client else (inv.customer_name if inv else None),
         "site_name": site.name if site else None,
     }
 

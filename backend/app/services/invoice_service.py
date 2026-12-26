@@ -5,7 +5,7 @@ from fastapi import HTTPException
 from typing import List, Optional, Any, Dict
 from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.authz import assert_owned_by_company
-from app.models import Allowance, AuditLog, Client, ClientBankAccount, CompanyBankAccount, CreditNote, Guard, Invoice, InvoiceLine, Payment, RotaPlan, Site, User
+from app.models import Allowance, AuditLog, Client, ClientBankAccount, CompanyBankAccount, Contractor, CreditNote, Guard, Invoice, InvoiceLine, Payment, RotaPlan, Site, User
 from app.services.invoice_currency import normalize_invoice_currency
 from app.services.invoice_payment_service import invoice_amount_paid
 from app.schemas import InvoiceCreate, InvoiceLineBase, InvoiceUpdate, InvoiceLineUpdate
@@ -15,7 +15,7 @@ from app.services.rate_service import resolve_billing_rate
 from app.services.special_day_service import special_date_set
 from app.services.rota_service import calc_shift_hours, normalize_shift_type
 from app.services.attendance_service import CANCELLED_PAID, CANCELLED_UNPAID, LAST_MIN_COVER, _company_zone
-from app.services.work_filters import resolve_work_scope
+from app.services.work_filters import _as_uuid, contractor_site_ids, resolve_work_scope
 from app.services.recycle_bin import archive as _bin_archive
 from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
 
@@ -37,7 +37,8 @@ def _increment_number(num: str) -> Optional[str]:
 
 
 def next_invoice_number(
-    db: Session, company_id: int, client_id: Optional[int] = None, site_id: Optional[int] = None
+    db: Session, company_id: int, client_id: Optional[int] = None, site_id: Optional[int] = None,
+    contractor_id: Any = None,
 ) -> tuple[Optional[str], Optional[str]]:
     """(next, last) for a client's sequence, or a site's when billing a site.
 
@@ -52,7 +53,9 @@ def next_invoice_number(
         Invoice.invoice_number.isnot(None),
         Invoice.invoice_number != "",
     )
-    if site_id:
+    if contractor_id:
+        q = q.filter(Invoice.billed_contractor_id == contractor_id)
+    elif site_id:
         q = q.filter(Invoice.billed_site_id == site_id)
     elif client_id:
         q = q.filter(Invoice.client_id == client_id, Invoice.billed_site_id.is_(None))
@@ -77,7 +80,8 @@ def next_invoice_number(
 
 
 def last_bank_choice(
-    db: Session, company_id: int, client_id: Optional[int] = None, site_id: Optional[int] = None
+    db: Session, company_id: int, client_id: Optional[int] = None, site_id: Optional[int] = None,
+    contractor_id: Any = None,
 ) -> Optional[str]:
     """The bank account on this client's (or billed site's) most recent invoice, in the
     form the invoice form's picker uses: "cl:<id>" for a client account, "co:<id>" for a
@@ -90,7 +94,9 @@ def last_bank_choice(
     from app.models import CompanyBankAccount
 
     q = db.query(Invoice).filter(Invoice.company_id == company_id, Invoice.deleted_at.is_(None))
-    if site_id:
+    if contractor_id:
+        q = q.filter(Invoice.billed_contractor_id == contractor_id)
+    elif site_id:
         q = q.filter(Invoice.billed_site_id == site_id)
     elif client_id:
         q = q.filter(Invoice.client_id == client_id, Invoice.billed_site_id.is_(None))
@@ -423,6 +429,26 @@ def _company_bank_account(db: Session, company_id: int, account_id: int) -> Comp
     return row
 
 
+def _billed_contractor(db: Session, company_id: int, contractor_id: Any) -> Contractor:
+    from uuid import UUID
+
+    try:
+        cid = contractor_id if isinstance(contractor_id, UUID) else UUID(str(contractor_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Contractor not found")
+    row = db.query(Contractor).filter(Contractor.id == cid, Contractor.company_id == company_id).first()
+    if not row:
+        raise HTTPException(status_code=404, detail="Contractor not found")
+    return row
+
+
+def _contractor_sites(db: Session, company_id: int, contractor: Contractor) -> list:
+    """The contractor's own sites: the work it is billed for. Its staff working on other
+    sites are left out, as that work belongs to whoever those sites are billed to."""
+    ids = contractor_site_ids(db, company_id, contractor)
+    return db.query(Site).filter(Site.company_id == company_id, Site.id.in_(ids)).order_by(Site.id).all() if ids else []
+
+
 def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: bool = True) -> Invoice:
     """Create an invoice.
 
@@ -437,16 +463,21 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: 
     payload = data.model_dump() if hasattr(data, "model_dump") else data.dict()
     lines_data = payload.pop("lines", None) or []
     invoice_site_id = payload.pop("site_id", None)
+    bill_contractor_id = payload.pop("contractor_id", None)
     # Billing a site: the invoice belongs to that site's client when it has one, and
     # otherwise carries no client (the site name stands in, as for rota invoices).
     invoice_site = None
-    if invoice_site_id:
+    contractor = None
+    if bill_contractor_id:
+        contractor = _billed_contractor(db, company.id, bill_contractor_id)
+        payload["client_id"] = None
+    elif invoice_site_id:
         invoice_site = db.query(Site).filter(Site.id == invoice_site_id, Site.company_id == company.id).first()
         if not invoice_site:
             raise HTTPException(status_code=404, detail="Site not found")
         payload["client_id"] = invoice_site.client_id
     elif not payload.get("client_id"):
-        raise HTTPException(status_code=400, detail="client_id or site_id required")
+        raise HTTPException(status_code=400, detail="Choose a client, site or contractor to invoice")
     client = None
     if payload.get("client_id"):
         client = db.query(Client).filter(Client.id == payload["client_id"], Client.company_id == company.id).first()
@@ -457,10 +488,12 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: 
     payload["currency"] = normalize_invoice_currency(payload.get("currency"))
     payload["invoice_number"] = clean_invoice_number(db, company.id, payload.get("invoice_number"))
     payload["billed_site_id"] = invoice_site.id if invoice_site is not None else None
+    payload["billed_contractor_id"] = contractor.id if contractor is not None else None
     if not payload["invoice_number"]:
         # Left blank: carry on this client's / site's sequence when it has one.
         payload["invoice_number"], _ = next_invoice_number(
-            db, company.id, client_id=payload.get("client_id"), site_id=payload["billed_site_id"]
+            db, company.id, client_id=payload.get("client_id"), site_id=payload["billed_site_id"],
+            contractor_id=payload["billed_contractor_id"],
         )
     # A custom invoice need not name a period: it then spans its lines' dates, or
     # failing those the invoice date, and either end can be given on its own.
@@ -639,7 +672,12 @@ def get_invoices(
     company = get_company_by_user_id(db, user_id)
     q = (
         db.query(Invoice)
-        .options(noload(Invoice.lines), joinedload(Invoice.client), joinedload(Invoice.company))
+        .options(
+            noload(Invoice.lines),
+            joinedload(Invoice.client),
+            joinedload(Invoice.billed_contractor),
+            joinedload(Invoice.company),
+        )
         .filter(Invoice.company_id == company.id, Invoice.deleted_at.is_(None))
     )
     q = _scope_for_portal_user(db, user_id, q)
@@ -657,7 +695,12 @@ def get_invoices(
     if line_scope.active:
         line_q = db.query(InvoiceLine.id).filter(InvoiceLine.invoice_id == Invoice.id)
         line_q = line_scope.apply(line_q, InvoiceLine.site_id, InvoiceLine.guard_id)
-        q = q.filter(line_q.exists())
+        matched = line_q.exists()
+        billed_to = _as_uuid(contractor_id or sub_contractor_id)
+        if billed_to and not (site_id or guard_id or job_title or (contractor_id and sub_contractor_id)):
+            # An invoice raised to that contractor counts even when its lines name no site.
+            matched = or_(matched, Invoice.billed_contractor_id == billed_to)
+        q = q.filter(matched)
     if status_group == "unpaid":
         q = q.filter(Invoice.status.in_(("sent", "unpaid", "overdue", "partial")))
     elif status_group == "draft":
@@ -728,6 +771,9 @@ def update_invoice(db: Session, invoice_id: int, data: InvoiceUpdate, user_id: i
 
     before = {k: _snap(getattr(inv, k)) for k in payload.keys() if hasattr(inv, k)}
     before["billed_site_id"] = getattr(inv, "billed_site_id", None)
+    before["billed_contractor_id"] = str(inv.billed_contractor_id) if inv.billed_contractor_id else None
+    before.pop("contractor_id", None)
+    new_contractor_id = payload.pop("contractor_id", None)
     new_client_id = payload.pop("client_id", None)
     new_site_id = payload.pop("site_id", None)
     if "currency" in payload:
@@ -735,7 +781,11 @@ def update_invoice(db: Session, invoice_id: int, data: InvoiceUpdate, user_id: i
         if cur:
             inv.currency = normalize_invoice_currency(cur)
     old_client_id = inv.client_id
-    if new_site_id:
+    if new_contractor_id:
+        inv.billed_contractor_id = _billed_contractor(db, company.id, new_contractor_id).id
+        inv.client_id = None
+        inv.billed_site_id = None
+    elif new_site_id:
         site = db.query(Site).filter(Site.id == new_site_id, Site.company_id == company.id).first()
         if not site:
             raise HTTPException(status_code=404, detail="Site not found")
@@ -743,6 +793,7 @@ def update_invoice(db: Session, invoice_id: int, data: InvoiceUpdate, user_id: i
         # every line goes on the site, as when it is created that way.
         inv.client_id = site.client_id
         inv.billed_site_id = site.id
+        inv.billed_contractor_id = None
         for ln in inv.lines:
             ln.site_id = site.id
     elif new_client_id:
@@ -751,6 +802,7 @@ def update_invoice(db: Session, invoice_id: int, data: InvoiceUpdate, user_id: i
             raise HTTPException(status_code=404, detail="Client not found")
         inv.client_id = client.id
         inv.billed_site_id = None
+        inv.billed_contractor_id = None
         # Lines on another client's site cannot stay on this client's bill.
         for ln in inv.lines:
             s = getattr(ln, "site", None)
@@ -808,7 +860,8 @@ def update_invoice(db: Session, invoice_id: int, data: InvoiceUpdate, user_id: i
             + (["client_bank_account_id"] if bank_account_id is not ... else [])
             + (["company_bank_account_id"] if company_account_id else [])
             + (["client_id"] if new_client_id else [])
-            + (["site_id"] if new_site_id else []),
+            + (["site_id"] if new_site_id else [])
+            + (["contractor_id"] if new_contractor_id else []),
         },
     )
     db.commit()
@@ -935,6 +988,7 @@ def _rota_invoice_shift_lines(
     site_id: Optional[int] = None,
     scope=None,
     break_mode: str = "shift",
+    site_ids: Optional[list[int]] = None,
 ) -> list[dict]:
     """Billable shift rows from published rota planner data (not Assignment rows).
 
@@ -946,10 +1000,13 @@ def _rota_invoice_shift_lines(
     any further contractor / staff / job-title narrowing.
 
     ``client_id`` may be None when billing a single site that belongs to no client; the
-    site alone is then in play, so ``site_id`` is required in that case.
+    site alone is then in play, so ``site_id`` is required in that case. Billing a
+    contractor passes its sites as ``site_ids`` instead of either.
     """
     sites_q = db.query(Site).filter(Site.company_id == company_id)
-    if client_id:
+    if site_ids is not None:
+        sites_q = sites_q.filter(Site.id.in_(site_ids))
+    elif client_id:
         sites_q = sites_q.filter(Site.client_id == client_id)
     elif not site_id:
         return []
@@ -1112,10 +1169,12 @@ def generate_from_rota(
     currency: str = "GBP",
     due_date: Optional[date] = None,
     invoice_number: Optional[str] = None,
+    bill_contractor_id: Any = None,
 ) -> Invoice:
     """Create a draft invoice from published rota planner shifts for a client/site period.
 
-    Generating by client covers every site assigned to that client. The optional
+    Generating by client covers every site assigned to that client, and by contractor
+    (``bill_contractor_id``) every site of that contractor. The optional
     contractor, sub-contractor, staff and job-title filters narrow which of those shifts
     are billed, in any combination.
     """
@@ -1126,8 +1185,13 @@ def generate_from_rota(
         raise HTTPException(status_code=400, detail="break_mode must be shift, without_break or deduct")
     company = get_company_by_user_id(db, user_id)
     invoice_number = clean_invoice_number(db, company.id, invoice_number)
+    billed = _billed_contractor(db, company.id, bill_contractor_id) if bill_contractor_id else None
+    if billed is not None:
+        client_id = site_id = None
     if not invoice_number:
-        invoice_number, _ = next_invoice_number(db, company.id, client_id=client_id, site_id=site_id)
+        invoice_number, _ = next_invoice_number(
+            db, company.id, client_id=client_id, site_id=site_id, contractor_id=billed.id if billed else None
+        )
     # A site with no client is billable on its own: the invoice simply carries no
     # customer record, and the site name stands in for one wherever it is displayed.
     site = None
@@ -1136,8 +1200,8 @@ def generate_from_rota(
         if not site:
             raise HTTPException(status_code=404, detail="Site not found")
         client_id = site.client_id
-    if not client_id and not site_id:
-        raise HTTPException(status_code=400, detail="client_id or site_id required")
+    if not client_id and not site_id and billed is None:
+        raise HTTPException(status_code=400, detail="Choose a client, site or contractor to invoice")
     client = None
     if client_id:
         client = db.query(Client).filter(Client.id == client_id, Client.company_id == company.id).first()
@@ -1150,6 +1214,13 @@ def generate_from_rota(
             raise HTTPException(
                 status_code=400,
                 detail="No published rota shifts found for this client: it has no sites on the rota.",
+            )
+    elif billed is not None:
+        sites = _contractor_sites(db, company.id, billed)
+        if not sites:
+            raise HTTPException(
+                status_code=400,
+                detail="No published rota shifts found for this contractor: no sites are assigned to it.",
             )
     else:
         sites = [site]
@@ -1171,6 +1242,7 @@ def generate_from_rota(
         site_id=site_id,
         scope=scope,
         break_mode=break_mode,
+        site_ids=[s.id for s in sites] if billed is not None else None,
     )
     allowance_inv = db.query(Allowance).filter(Allowance.company_id == company.id, Allowance.in_invoice == True).all()
     # Allowances ride along with billed work; they are never a reason to raise an invoice
@@ -1182,7 +1254,7 @@ def generate_from_rota(
         raise HTTPException(
             status_code=400,
             detail=(
-                f"No published rota shifts found for {'this site' if client is None else 'this client'} in the selected period"
+                f"No published rota shifts found for {'this contractor' if billed is not None else 'this site' if client is None else 'this client'} in the selected period"
                 + (" with the filters applied." if scope.active else ". Publish the rota first.")
             ),
         )
@@ -1198,14 +1270,26 @@ def generate_from_rota(
             Invoice.period_end == period_end,
             Invoice.deleted_at.is_(None),
         )
-        dup_q = dup_q.filter(Invoice.client_id == client_id) if client_id else dup_q.filter(Invoice.client_id.is_(None))
+        if client_id:
+            dup_q = dup_q.filter(Invoice.client_id == client_id)
+        elif billed is None:
+            dup_q = dup_q.filter(Invoice.client_id.is_(None))
         existing = None
+        billed_sites = {d["site_id"] for d in details}
         for cand in dup_q.order_by(Invoice.id.desc()).all():
             # Billing one site does not duplicate an invoice for a different site of the
             # same client, or for a different client-less site. Matching on client and
             # period alone would block the second site every time, so when a single site
             # is being billed the candidate has to actually carry that site.
-            if site_id:
+            if billed is not None:
+                # The same contractor, or an invoice already raised for one of these sites.
+                if cand.billed_contractor_id != billed.id and not (
+                    db.query(InvoiceLine.id)
+                    .filter(InvoiceLine.invoice_id == cand.id, InvoiceLine.site_id.in_(billed_sites))
+                    .first()
+                ):
+                    continue
+            elif site_id:
                 hit = (
                     db.query(InvoiceLine.id)
                     .filter(InvoiceLine.invoice_id == cand.id, InvoiceLine.site_id == site_id)
@@ -1235,6 +1319,7 @@ def generate_from_rota(
         invoice_date=today,
         invoice_number=invoice_number,
         billed_site_id=site_id or None,
+        billed_contractor_id=billed.id if billed is not None else None,
         due_date=due,
         total=0,
         subtotal=0,
@@ -1266,6 +1351,7 @@ def generate_from_rota(
         {
             "client_id": client_id,
             "site_id": site_id,
+            "bill_contractor_id": str(billed.id) if billed is not None else None,
             "period_start": str(period_start),
             "period_end": str(period_end),
             "source": "rota",
@@ -1352,7 +1438,14 @@ def regenerate_from_rota(db: Session, invoice_id: int, user_id: int, period_star
     site_id = meta.get("site_id") or None
     client_id = meta.get("client_id") or inv.client_id
     site = None
-    if site_id:
+    billed = None
+    if meta.get("bill_contractor_id"):
+        billed = _billed_contractor(db, company.id, meta["bill_contractor_id"])
+        site_id = client_id = None
+        sites = _contractor_sites(db, company.id, billed)
+        if not sites:
+            raise HTTPException(status_code=400, detail="No published rota shifts found for this contractor: no sites are assigned to it.")
+    elif site_id:
         site = db.query(Site).filter(Site.id == site_id, Site.company_id == company.id).first()
         if not site:
             raise HTTPException(status_code=404, detail="The site this invoice was generated for no longer exists.")
@@ -1385,12 +1478,13 @@ def regenerate_from_rota(db: Session, invoice_id: int, user_id: int, period_star
         site_id=site_id,
         scope=scope,
         break_mode=break_mode,
+        site_ids=[s.id for s in sites] if billed is not None else None,
     )
     if not details:
         raise HTTPException(
             status_code=400,
             detail=(
-                f"No published rota shifts found for {'this site' if client is None else 'this client'} "
+                f"No published rota shifts found for {'this contractor' if billed is not None else 'this site' if client is None else 'this client'} "
                 f"from {period_start:%d/%m/%Y} to {period_end:%d/%m/%Y}. Nothing was changed."
             ),
         )
@@ -1547,7 +1641,7 @@ def duplicate_invoice(db: Session, invoice_id: int, user_id: int) -> Invoice:
     shift = timedelta(0)
     if src.period_start and src.period_end and src.period_end >= src.period_start:
         shift = timedelta(days=(src.period_end - src.period_start).days + 1)
-    number, _ = next_invoice_number(db, company.id, client_id=src.client_id, site_id=billed_site_id)
+    number, _ = next_invoice_number(db, company.id, client_id=src.client_id, site_id=billed_site_id, contractor_id=src.billed_contractor_id)
     today = _today_in_zone()
     due = src.due_date
     if src.due_date and src.invoice_date:
@@ -1557,6 +1651,7 @@ def duplicate_invoice(db: Session, invoice_id: int, user_id: int) -> Invoice:
         company_id=company.id,
         client_id=src.client_id,
         billed_site_id=billed_site_id,
+        billed_contractor_id=src.billed_contractor_id,
         client_bank_account_id=src.client_bank_account_id,
         invoice_number=number,
         period_start=src.period_start + shift if src.period_start else None,

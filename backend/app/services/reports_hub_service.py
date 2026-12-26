@@ -95,7 +95,7 @@ def financial_invoice_rows(db: Session, user_id: int, start_date: date, end_date
     company = get_company_by_user_id(db, user_id)
     rows = (
         db.query(Invoice)
-        .options(joinedload(Invoice.client))
+        .options(joinedload(Invoice.client), joinedload(Invoice.billed_contractor))
         .filter(Invoice.company_id == company.id, Invoice.period_end >= start_date, Invoice.period_end <= end_date)
         .order_by(Invoice.id.desc())
         .all()
@@ -112,7 +112,7 @@ def financial_invoice_rows(db: Session, user_id: int, start_date: date, end_date
                 "invoice_id": inv.id,
                 "invoice_number": invoice_no(inv),
                 "client_id": inv.client_id,
-                "billed_to": billing_party(inv.client, site)["name"],
+                "billed_to": billing_party(inv.client, site, inv.billed_contractor)["name"],
                 "site": site.name if site else line_sites.get(inv.id, ""),
                 "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else "",
                 "period_start": inv.period_start.isoformat() if inv.period_start else "",

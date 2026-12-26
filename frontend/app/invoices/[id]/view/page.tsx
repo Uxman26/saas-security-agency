@@ -48,7 +48,11 @@ export default function InvoiceViewPage() {
   // "Edit site" when the invoice is billed to a site, otherwise "Edit client".
   const editBillTo =
     inv && user
-      ? inv.billed_site_id != null
+      ? inv.billed_contractor_id
+        ? canModule(user, 'contractors', 'edit')
+          ? { href: '/contractors', label: 'Edit contractor' }
+          : null
+        : inv.billed_site_id != null
         ? canModule(user, 'sites', 'edit')
           ? { href: `/sites?edit=${inv.billed_site_id}`, label: 'Edit site' }
           : null

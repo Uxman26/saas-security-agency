@@ -277,7 +277,7 @@ def tenant_search(db: Session, user: User, q: str, *, limit: int = 8) -> dict:
                     i.id,
                     invoice_label(i),
                     f"/invoices/{i.id}/view",
-                    (i.client.name if i.client else None) or (i.po_number and f"PO {i.po_number}") or i.status,
+                    i.customer_name or (i.po_number and f"PO {i.po_number}") or i.status,
                 )
                 for i in invoices
             ],

@@ -59,8 +59,16 @@ def _main_address_of(row) -> str:
     )
 
 
-def billing_party(client, site) -> dict[str, str]:
+def billing_party(client, site, contractor=None) -> dict[str, str]:
     """Name, address (multi-line), contact, email and phone for "Bill to"."""
+    if contractor is not None:
+        return {
+            "name": _s(contractor.billing_name) or _s(contractor.name) or "—",
+            "address": _billing_address_of(contractor, "billing_address") or _main_address_of(contractor),
+            "contact": _s(contractor.contact_person),
+            "email": _s(contractor.contact_email),
+            "phone": _s(contractor.contact_phone) or _s(contractor.mobile),
+        }
     site_name = _s(getattr(site, "billing_name", None)) if site else ""
     site_addr = _billing_address_of(site, "invoice_address")
     client_name = _s(getattr(client, "billing_name", None)) if client else ""

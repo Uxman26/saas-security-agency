@@ -1950,9 +1950,11 @@ class InvoiceBase(BaseModel):
 
 class InvoiceCreate(InvoiceBase):
     # Bill a client, or a single site (client_id then follows the site's own client,
-    # if it has one, and every line is put on that site). One of the two is required.
+    # if it has one, and every line is put on that site). One of client, site or contractor is required.
     client_id: Optional[int] = None
     site_id: Optional[int] = None
+    # Or bill a contractor from the directory.
+    contractor_id: Optional[UUID] = None
     # Optional on a custom invoice: left out, the period follows the line dates
     # (or the invoice date when no line has one).
     period_start: Optional[date] = None
@@ -1975,6 +1977,8 @@ class InvoiceUpdate(BaseModel):
     # onto that site). Send one of the two.
     client_id: Optional[int] = None
     site_id: Optional[int] = None
+    # Or re-bill it to a contractor.
+    contractor_id: Optional[UUID] = None
     currency: Optional[str] = None
     tax_rate: Optional[float] = None
     status: Optional[str] = None
@@ -1987,6 +1991,7 @@ class InvoiceResponse(InvoiceBase):
     company_id: int
     client_id: Optional[int] = None
     billed_site_id: Optional[int] = None
+    billed_contractor_id: Optional[UUID] = None
     pdf_path: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None

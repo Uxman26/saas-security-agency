@@ -1633,6 +1633,7 @@ export const api = {
         company_bank_account_id?: number;
         client_id?: number;
         site_id?: number;
+        contractor_id?: string;
         currency?: string;
         tax_rate?: number;
         status?: string;
@@ -1665,10 +1666,11 @@ export const api = {
     create: (data: Record<string, unknown>): Promise<Invoice> =>
       request<Invoice>('/invoices', { method: 'POST', body: JSON.stringify(data) }),
     /** Next number in a client's (or billed site's) own sequence; null before the first one is typed. */
-    nextNumber: (params: { client_id?: number; site_id?: number }): Promise<{ next_number: string | null; last_number: string | null; last_bank?: string | null }> => {
+    nextNumber: (params: { client_id?: number; site_id?: number; contractor_id?: string }): Promise<{ next_number: string | null; last_number: string | null; last_bank?: string | null }> => {
       const q = new URLSearchParams();
       if (params.client_id) q.set('client_id', String(params.client_id));
       if (params.site_id) q.set('site_id', String(params.site_id));
+      if (params.contractor_id) q.set('contractor_id', params.contractor_id);
       // last_bank: "co:<id>" / "cl:<id>" — the account on this customer's latest invoice.
       return request<{ next_number: string | null; last_number: string | null; last_bank?: string | null }>(`/invoices/next-number?${q.toString()}`);
     },
@@ -1681,6 +1683,8 @@ export const api = {
       currency?: string;
       due_date?: string;
       invoice_number?: string;
+      /** Bill this contractor for its sites (contractor_id only narrows the shifts). */
+      bill_contractor_id?: string;
     } & WorkFilterParams): Promise<Invoice> => {
       const q = appendWorkFilters(
         new URLSearchParams({ period_start: params.period_start, period_end: params.period_end }),
@@ -1691,6 +1695,7 @@ export const api = {
       if (params.currency) q.append('currency', params.currency);
       if (params.due_date) q.append('due_date', params.due_date);
       if (params.invoice_number?.trim()) q.append('invoice_number', params.invoice_number.trim());
+      if (params.bill_contractor_id) q.append('bill_contractor_id', params.bill_contractor_id);
       return request<Invoice>(`/invoices/generate?${q.toString()}`, { method: 'POST' });
     },
     /** Rebuild a rota-generated invoice's rota lines for a new period; hand-added lines stay. */

@@ -568,7 +568,7 @@ def ar_aging(db: Session, company_id: int, as_of: Optional[date] = None) -> dict
         rows.append(
             {
                 "invoice_id": inv.id,
-                "client": inv.client.name if inv.client else "—",
+                "client": inv.customer_name or "—",
                 "due_date": due.isoformat() if due else None,
                 "days_overdue": max(0, days),
                 "balance": round(bal, 2),

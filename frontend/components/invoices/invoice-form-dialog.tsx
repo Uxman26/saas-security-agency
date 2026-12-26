@@ -14,6 +14,7 @@ import {
   Coins,
   FilePlus2,
   FileText,
+  HardHat,
   Hash,
   Landmark,
   Layers,
@@ -47,7 +48,7 @@ import { localDateKey } from '@/lib/date-format';
 import { invoiceLabel, syncPaymentTermsNote } from '@/lib/invoice-utils';
 import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
 import { CLIENT_BILLING_KEYS, SITE_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
-import type { Client, ClientBankAccount, CompanyBankAccount, CompanyProfile, Guard, Invoice, InvoiceLine, Site } from '@/lib/types';
+import type { Client, ClientBankAccount, CompanyBankAccount, CompanyProfile, DirectoryContractor, DirectoryContractorList, Guard, Invoice, InvoiceLine, Site } from '@/lib/types';
 
 /**
  * Fills the invoice number with the next one in the chosen client's (or site's) own
@@ -98,12 +99,14 @@ export function useNextInvoiceNumber({
   enabled,
   clientId,
   siteId,
+  contractorId,
   value,
   onChange,
 }: {
   enabled: boolean;
   clientId?: string;
   siteId?: string;
+  contractorId?: string;
   value: string;
   onChange: (v: string) => void;
 }) {
@@ -120,14 +123,20 @@ export function useNextInvoiceNumber({
   });
 
   useEffect(() => {
-    if (!enabled || (!clientId && !siteId)) return;
+    if (!enabled || (!clientId && !siteId && !contractorId)) return;
     let cancelled = false;
     api.invoices
-      .nextNumber(siteId ? { site_id: parseInt(siteId, 10) } : { client_id: parseInt(clientId as string, 10) })
+      .nextNumber(
+        contractorId
+          ? { contractor_id: contractorId }
+          : siteId
+            ? { site_id: parseInt(siteId, 10) }
+            : { client_id: parseInt(clientId as string, 10) }
+      )
       .then(({ next_number, last_number, last_bank }) => {
         if (cancelled) return;
         setLast(last_number);
-        setLastBank({ key: `${clientId ?? ''}|${siteId ?? ''}`, value: last_bank ?? null });
+        setLastBank({ key: `${clientId ?? ''}|${siteId ?? ''}|${contractorId ?? ''}`, value: last_bank ?? null });
         const current = valueRef.current.trim();
         // Only overwrite an empty box or our own earlier suggestion.
         if (!current || current === suggested.current) {
@@ -141,14 +150,14 @@ export function useNextInvoiceNumber({
     return () => {
       cancelled = true;
     };
-  }, [enabled, clientId, siteId]);
+  }, [enabled, clientId, siteId, contractorId]);
 
   /** Forget the suggestion, e.g. when the form is reset. */
   const resetSuggestion = () => {
     suggested.current = null;
     setLast(null);
   };
-  const customerKey = `${clientId ?? ''}|${siteId ?? ''}`;
+  const customerKey = `${clientId ?? ''}|${siteId ?? ''}|${contractorId ?? ''}`;
   return {
     last: enabled && (clientId || siteId) ? last : null,
     /** Bank account on this customer's last invoice ("co:1" / "cl:2"), null if none. */
@@ -166,7 +175,21 @@ export function invoiceNumberHint(last: string | null, hasCustomer: boolean): st
 const STATUSES = ['draft', 'sent', 'paid', 'partial', 'unpaid', 'overdue', 'cancelled'];
 
 /** Who the invoice is raised against. */
-export type BillTo = 'client' | 'site';
+export type BillTo = 'client' | 'site' | 'contractor';
+
+export const BILL_TO_ICONS: Record<BillTo, LucideIcon> = { client: Users, site: Building2, contractor: HardHat };
+
+/** Who an invoice is raised against, as the API takes it. */
+export function billToPayload(billTo: BillTo, ids: { clientId: string; siteId: string; contractorId: string }) {
+  if (billTo === 'contractor') return { contractor_id: ids.contractorId };
+  return billTo === 'site' ? { site_id: parseInt(ids.siteId, 10) } : { client_id: parseInt(ids.clientId, 10) };
+}
+
+export function contractorBillOptions(contractors: DirectoryContractorList[]): Option[] {
+  return [...contractors]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((c) => ({ value: c.id, label: c.type === 'sub' ? `${c.name} (sub-contractor)` : c.name }));
+}
 
 export type FormLine = {
   /** Stable React key; survives removal. */
@@ -382,11 +405,12 @@ export function InvoiceDialogHeader({ icon: Icon, title, description }: { icon: 
   );
 }
 
-/** Client / Site switch for who the invoice is raised against. */
+/** Client / Site / Contractor switch for who the invoice is raised against. */
 export function BillToTabs({ value, onChange, disabled }: { value: BillTo; onChange: (v: BillTo) => void; disabled?: boolean }) {
   const tabs: { key: BillTo; label: string; icon: LucideIcon }[] = [
-    { key: 'client', label: 'Client', icon: Users },
-    { key: 'site', label: 'Site', icon: Building2 },
+    { key: 'client', label: 'Client', icon: BILL_TO_ICONS.client },
+    { key: 'site', label: 'Site', icon: BILL_TO_ICONS.site },
+    { key: 'contractor', label: 'Contractor', icon: BILL_TO_ICONS.contractor },
   ];
   return (
     <div role="tablist" aria-label="Invoice for" className="inline-flex rounded-lg border border-primary/30 bg-primary/5 p-0.5">
@@ -756,6 +780,22 @@ export function InvoiceFormDialog({
     }
   }, [open, isEdit, initialClientId]);
   const [siteId, setSiteId] = useState('');
+  const [contractorId, setContractorId] = useState('');
+  const [contractors, setContractors] = useState<DirectoryContractorList[]>([]);
+  /** Full record of the chosen contractor, for its billing details in the preview. */
+  const [contractor, setContractor] = useState<DirectoryContractor | null>(null);
+  useEffect(() => {
+    setContractor(null);
+    if (!contractorId) return;
+    let cancelled = false;
+    api.directoryContractors
+      .getContractor(contractorId)
+      .then((c) => !cancelled && setContractor(c))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [contractorId]);
   const [invoiceDate, setInvoiceDate] = useState(() => localDateKey());
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
@@ -776,6 +816,7 @@ export function InvoiceFormDialog({
     enabled: open && !isEdit,
     clientId: billTo === 'client' ? clientId : undefined,
     siteId: billTo === 'site' ? siteId : undefined,
+    contractorId: billTo === 'contractor' ? contractorId : undefined,
     value: invoiceNumber,
     onChange: setInvoiceNumber,
   });
@@ -786,6 +827,7 @@ export function InvoiceFormDialog({
     setBillTo('site');
     setClientId('');
     setSiteId('');
+    setContractorId('');
     setInvoiceDate(localDateKey());
     setPeriodStart('');
     setPeriodEnd('');
@@ -811,6 +853,7 @@ export function InvoiceFormDialog({
     api.sites.list().then(setSites).catch(() => {});
     api.guards.list().then(setGuards).catch(() => {});
     api.clients.list().then(setClients).catch(() => {});
+    api.directoryContractors.getContractors({ is_active: true }).then(setContractors).catch(() => {});
     api.company.bankAccounts().then(setCompanyBanks).catch(() => setCompanyBanks([]));
     api.company.profile().then(setProfile).catch(() => setProfile(null));
   }, [open]);
@@ -827,7 +870,12 @@ export function InvoiceFormDialog({
         const formLines = (inv.lines ?? []).map(fromServerLine);
         setOriginal(inv);
         // Raised for one site (or with no client): bill to that site.
-        if (inv.billed_site_id != null || inv.client_id == null) {
+        setContractorId(inv.billed_contractor_id ?? '');
+        if (inv.billed_contractor_id) {
+          setBillTo('contractor');
+          setClientId('');
+          setSiteId('');
+        } else if (inv.billed_site_id != null || inv.client_id == null) {
           setBillTo('site');
           setClientId('');
           setSiteId(inv.billed_site_id != null ? String(inv.billed_site_id) : (formLines.find((l) => l.site_id)?.site_id ?? ''));
@@ -867,16 +915,23 @@ export function InvoiceFormDialog({
 
   const selectedSite = useMemo(() => sites.find((s) => String(s.id) === siteId), [sites, siteId]);
   /** Who the saved invoice is billed to, to tell whether the user changed it. */
-  const originalTarget = original
+  const originalTarget = original?.billed_contractor_id
+    ? `contractor:${original.billed_contractor_id}`
+    : original
     ? original.billed_site_id != null || original.client_id == null
       ? `site:${original.billed_site_id ?? lines.find((l) => l.id != null && l.site_id)?.site_id ?? ''}`
       : `client:${original.client_id}`
     : '';
-  const currentTarget = billTo === 'site' ? `site:${siteId}` : `client:${clientId}`;
+  const targetId = billTo === 'contractor' ? contractorId : billTo === 'site' ? siteId : clientId;
+  const currentTarget = `${billTo}:${targetId}`;
   const customerChanged = isEdit && !!original && currentTarget !== originalTarget;
   // The client whose bank accounts apply: the chosen client, or the billed site's client.
   const bankClientId =
-    billTo === 'client' ? clientId : selectedSite?.client_id != null ? String(selectedSite.client_id) : '';
+    billTo === 'client'
+      ? clientId
+      : billTo === 'site' && selectedSite?.client_id != null
+        ? String(selectedSite.client_id)
+        : '';
 
   // The client's own accounts (if the invoice has a client) sit beside the company's.
   useEffect(() => {
@@ -941,6 +996,13 @@ export function InvoiceFormDialog({
   }, [open, isEdit, loadingInvoice, original, bankOptions, banks, companyBanks, bankId, customerChanged, customerLastBank]);
 
   const clientOptions = useMemo(() => clients.map((c) => ({ value: String(c.id), label: c.name })), [clients]);
+  const contractorOptions = useMemo(() => {
+    const opts = contractorBillOptions(contractors);
+    // An invoice already billed to a contractor since deactivated still shows its name.
+    const saved = original?.billed_contractor_id;
+    if (saved && !opts.some((o) => o.value === saved)) opts.push({ value: saved, label: original?.client_name || 'Contractor' });
+    return opts;
+  }, [contractors, original]);
   const siteBillOptions = useMemo(() => billToSiteOptions(sites, clients), [sites, clients]);
   const lineSites = useMemo(() => lineSiteOptions(sites, clients, clientId), [sites, clients, clientId]);
   const guardOptions = useMemo(() => guards.map((g) => ({ value: String(g.id), label: g.full_name })), [guards]);
@@ -964,8 +1026,7 @@ export function InvoiceFormDialog({
    * asks first (save as draft / discard); nothing is saved without the user choosing it.
    */
   const draftWorthy = () => {
-    const target = billTo === 'client' ? clientId : siteId;
-    if (isEdit || saving || !target) return false;
+    if (isEdit || saving || !targetId) return false;
     const chosen = lines.filter((l) => !isBlankLine(l));
     return (
       chosen.length > 0 || !!periodStart || !!periodEnd || !!po.trim() || !!notes.trim() || !!rotaReview.trim() || !!invoiceNumber.trim()
@@ -981,7 +1042,7 @@ export function InvoiceFormDialog({
     const chosen = lines.filter((l) => !isBlankLine(l));
     try {
       const inv = await api.invoices.create({
-        ...(billTo === 'site' ? { site_id: parseInt(siteId, 10) } : { client_id: parseInt(clientId, 10) }),
+        ...billToPayload(billTo, { clientId, siteId, contractorId }),
         period_start: periodStart || undefined,
         period_end: periodEnd || undefined,
         invoice_date: invoiceDate || undefined,
@@ -1069,7 +1130,7 @@ export function InvoiceFormDialog({
       return;
     }
     const inv = await api.invoices.create({
-      ...(billTo === 'site' ? { site_id: parseInt(siteId, 10) } : { client_id: parseInt(clientId, 10) }),
+      ...billToPayload(billTo, { clientId, siteId, contractorId }),
       period_start: periodStart || undefined,
       period_end: periodEnd || undefined,
       invoice_date: invoiceDate || undefined,
@@ -1096,9 +1157,7 @@ export function InvoiceFormDialog({
 
     await api.invoices.patch(id, {
       ...(customerChanged
-        ? billTo === 'site'
-          ? { site_id: parseInt(siteId, 10) }
-          : { client_id: parseInt(clientId, 10) }
+        ? billToPayload(billTo, { clientId, siteId, contractorId })
         : {}),
       ...(original && currency !== (original.currency || 'GBP') ? { currency } : {}),
       invoice_date: invoiceDate || null,
@@ -1148,7 +1207,7 @@ export function InvoiceFormDialog({
     !saving &&
     !loadingInvoice &&
     !(periodStart && periodEnd && periodStart > periodEnd) &&
-    (billTo === 'client' ? !!clientId : !!siteId) &&
+    !!targetId &&
     (isEdit ? !!original : lines.some((l) => !isBlankLine(l)));
 
   const title = isEdit ? `Edit Invoice ${original ? invoiceLabel(original) : `#${invoiceId}`}` : 'Create Custom Invoice';
@@ -1160,7 +1219,7 @@ export function InvoiceFormDialog({
           icon={isEdit ? Pencil : FilePlus2}
           title={title}
           description={
-            isEdit ? 'Change the invoice details and its lines, then save.' : 'Raise an invoice for a client or a site with your own lines.'
+            isEdit ? 'Change the invoice details and its lines, then save.' : 'Raise an invoice for a client, a site or a contractor with your own lines.'
           }
         />
 
@@ -1172,7 +1231,7 @@ export function InvoiceFormDialog({
             <InvoiceFormCard className="grid gap-4 sm:grid-cols-[1.4fr_1fr] sm:divide-x sm:divide-primary/15">
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <InvoiceFieldLabel icon={billTo === 'client' ? Users : Building2} required>
+                  <InvoiceFieldLabel icon={BILL_TO_ICONS[billTo]} required>
                     Invoice for
                   </InvoiceFieldLabel>
                   <BillToTabs
@@ -1181,6 +1240,7 @@ export function InvoiceFormDialog({
                       setBillTo(v);
                       setClientId('');
                       setSiteId('');
+                      setContractorId('');
                     }}
                   />
                 </div>
@@ -1191,6 +1251,16 @@ export function InvoiceFormDialog({
                     placeholder="Select client"
                     searchPlaceholder="Search clients…"
                     onChange={setClientId}
+                  />
+                ) : billTo === 'contractor' ? (
+                  <SearchableSelect
+                    value={contractorId}
+                    options={contractorOptions}
+                    placeholder={contractorOptions.length ? 'Select contractor' : 'No contractors yet'}
+                    searchPlaceholder="Search contractors…"
+                    emptyText="No matching contractors"
+                    onChange={setContractorId}
+                    disabled={contractorOptions.length === 0}
                   />
                 ) : (
                   <SearchableSelect
@@ -1215,9 +1285,9 @@ export function InvoiceFormDialog({
                     value={invoiceNumber}
                     onChange={(e) => setInvoiceNumber(e.target.value)}
                   />
-                  {!isEdit && invoiceNumberHint(lastNumber, billTo === 'client' ? !!clientId : !!siteId) ? (
+                  {!isEdit && invoiceNumberHint(lastNumber, !!targetId) ? (
                     <p className="text-xs text-muted-foreground">
-                      {invoiceNumberHint(lastNumber, billTo === 'client' ? !!clientId : !!siteId)}
+                      {invoiceNumberHint(lastNumber, !!targetId)}
                     </p>
                   ) : null}
                 </div>
@@ -1314,7 +1384,7 @@ export function InvoiceFormDialog({
             <LineItemsEditor
               lines={lines}
               onChange={setLines}
-              showSite={billTo === 'client'}
+              showSite={billTo !== 'site'}
               siteOptions={lineSites}
               guardOptions={guardOptions}
               money={money}
@@ -1333,7 +1403,7 @@ export function InvoiceFormDialog({
                 variant="outline"
                 className="h-11 text-base shadow-sm sm:w-56"
                 onClick={() => setPreviewOpen(true)}
-                disabled={loadingInvoice || (isEdit && !original) || (billTo === 'client' ? !clientId : !siteId)}
+                disabled={loadingInvoice || (isEdit && !original) || !targetId}
               >
                 <Eye className="size-4 mr-2" />
                 Preview Invoice
@@ -1416,10 +1486,11 @@ export function InvoiceFormDialog({
                   client:
                     billTo === 'client'
                       ? clients.find((c) => String(c.id) === clientId)
-                      : selectedSite?.client_id != null
+                      : billTo === 'site' && selectedSite?.client_id != null
                         ? clients.find((c) => c.id === selectedSite.client_id)
                         : undefined,
                   site: billTo === 'site' ? selectedSite : undefined,
+                  contractor: billTo === 'contractor' ? (contractor ?? undefined) : undefined,
                   account: bankOptions.find((o) => o.value === bankId)?.account,
                   fields: {
                     invoice_number: invoiceNumber.trim() || null,
@@ -1473,6 +1544,7 @@ function buildPreviewInvoice({
   profile,
   client,
   site,
+  contractor,
   account,
   fields,
   lines,
@@ -1488,6 +1560,8 @@ function buildPreviewInvoice({
   profile: CompanyProfile | null;
   client?: Client;
   site?: Site;
+  /** Set when the invoice is billed to a contractor, in place of a client or site. */
+  contractor?: DirectoryContractor;
   account?: CompanyBankAccount | ClientBankAccount;
   fields: {
     invoice_number: string | null;
@@ -1558,6 +1632,16 @@ function buildPreviewInvoice({
         client_postcode: original.client_postcode,
         client_contact_person: original.client_contact_person,
       }
+    : contractor
+      ? {
+          client_name: contractor.name,
+          client_email: contractor.contact_email ?? undefined,
+          client_phone: contractor.contact_phone ?? contractor.mobile ?? undefined,
+          client_address: contractor.address ?? undefined,
+          client_town: contractor.town_city ?? undefined,
+          client_postcode: contractor.postcode ?? undefined,
+          client_contact_person: contractor.contact_person ?? undefined,
+        }
     : client
       ? {
           client_name: client.name,
@@ -1582,6 +1666,12 @@ function buildPreviewInvoice({
   const billTo =
     original && !customerChanged
       ? { bill_to_name: original.bill_to_name, bill_to_address: original.bill_to_address }
+      : contractor
+      ? {
+          bill_to_name: contractor.billing_name?.trim() || contractor.name,
+          bill_to_address:
+            formatAddress(readAddress(contractor, CLIENT_BILLING_KEYS)) || formatAddress(readAddress(contractor, STD_ADDRESS_KEYS)),
+        }
       : {
           bill_to_name:
             site?.billing_name?.trim() || client?.billing_name?.trim() || client?.name || site?.name || null,

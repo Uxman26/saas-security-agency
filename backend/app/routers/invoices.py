@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
+from uuid import UUID
 from datetime import date
 from app.database import get_db
 from app.models import AuditLog, User, Invoice, InvoiceLine, Payment, CreditNote
@@ -101,6 +102,8 @@ def _split_cc(raw: Optional[str]) -> list[str]:
 def _default_cc(inv: Invoice, cl, bs, db: Session | None) -> list[str]:
     """CC addresses saved on the client and the billed site, de-duplicated (max 10)."""
     site = bs
+    if inv.billed_contractor is not None:
+        return []
     if site is None and db is not None:
         from app.models import Site
 
@@ -192,10 +195,11 @@ def _serialize_invoice(
     co = inv.company
     cl = inv.client
     # The site an invoice is billed to (or, with no client, the site standing in for one).
-    bs = _bill_site(inv, db) if include_lines and (cl is None or getattr(inv, "billed_site_id", None)) else None
+    ct = inv.billed_contractor if cl is None else None
+    bs = _bill_site(inv, db) if include_lines and ct is None and (cl is None or getattr(inv, "billed_site_id", None)) else None
     if cl is not None and bs is not None and bs.id != getattr(inv, "billed_site_id", None):
         bs = None
-    party = billing_party(cl, bs) if include_lines else None
+    party = billing_party(cl, bs, ct) if include_lines else None
     admin = None
     if db and co:
         admin = db.query(User).filter(User.id == co.admin_id).first()
@@ -295,6 +299,7 @@ def _serialize_invoice(
         company_id=inv.company_id,
         client_id=inv.client_id,
         billed_site_id=getattr(inv, "billed_site_id", None),
+        billed_contractor_id=inv.billed_contractor_id,
         period_start=inv.period_start,
         period_end=inv.period_end,
         invoice_date=inv.invoice_date or (inv.created_at.date() if inv.created_at else None),
@@ -315,7 +320,7 @@ def _serialize_invoice(
         pdf_path=inv.pdf_path,
         created_at=inv.created_at,
         updated_at=inv.updated_at,
-        client_name=cl.name if cl else _site_stand_in_name(inv, db),
+        client_name=inv.customer_name or _site_stand_in_name(inv, db),
         company_name=co.name if co else None,
         company_email=company_email,
         company_phone=company_phone,
@@ -330,16 +335,16 @@ def _serialize_invoice(
         account_number=account_number,
         iban=iban,
         swift_code=swift_code,
-        client_email=cl.email if cl else (bs.contact_email if bs else None),
+        client_email=cl.email if cl else ct.contact_email if ct else (bs.contact_email if bs else None),
         default_cc=_default_cc(inv, cl, bs, db),
         last_sent_to=last_to,
         last_sent_cc=last_cc,
         rota_generated=rota_generated,
-        client_phone=cl.phone if cl else (bs.contact_phone if bs else None),
+        client_phone=cl.phone if cl else (ct.contact_phone or ct.mobile) if ct else (bs.contact_phone if bs else None),
         client_address=cl.address if cl else (bs.address if bs else None),
-        client_town=getattr(cl, "town_city", None) if cl else (bs.town_city if bs else None),
-        client_postcode=cl.postcode if cl else (bs.postcode if bs else None),
-        client_contact_person=cl.contact_person if cl else (bs.contact_person if bs else None),
+        client_town=getattr(cl, "town_city", None) if cl else ct.town_city if ct else (bs.town_city if bs else None),
+        client_postcode=cl.postcode if cl else ct.postcode if ct else (bs.postcode if bs else None),
+        client_contact_person=cl.contact_person if cl else ct.contact_person if ct else (bs.contact_person if bs else None),
         bill_to_name=party["name"] if party else None,
         bill_to_address=party["address"] if party else None,
         lines=lines_out,
@@ -390,11 +395,12 @@ def generate_invoice(
     currency: str = "GBP",
     due_date: Optional[date] = None,
     invoice_number: Optional[str] = None,
+    bill_contractor_id: Optional[UUID] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("invoices", "generate")),
 ):
     """Generate from published rota shifts. By client this covers all of the client's
-    sites; the contractor, sub-contractor, staff and job title filters narrow it.
+    sites, and by contractor (``bill_contractor_id``) all of the contractor's; the contractor, sub-contractor, staff and job title filters narrow it.
 
     ``break_mode`` sets the client's chargeable hours apart from staff pay: ``shift``
     follows each shift's "Invoice without break" setting, ``without_break`` bills every
@@ -415,6 +421,7 @@ def generate_invoice(
         currency=currency,
         due_date=due_date,
         invoice_number=invoice_number,
+        bill_contractor_id=bill_contractor_id,
     )
     inv = invoice_service.get_invoice(db, inv.id, current_user.id)
     return _serialize_invoice(inv, True, db)
@@ -442,6 +449,7 @@ def regenerate_invoice(
 def next_invoice_number(
     client_id: Optional[int] = None,
     site_id: Optional[int] = None,
+    contractor_id: Optional[UUID] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("invoices", "view")),
 ):
@@ -450,10 +458,10 @@ def next_invoice_number(
     from app.services.company_service import get_company_by_user_id
 
     company = get_company_by_user_id(db, current_user.id)
-    nxt, last = invoice_service.next_invoice_number(db, company.id, client_id=client_id, site_id=site_id)
+    nxt, last = invoice_service.next_invoice_number(db, company.id, client_id=client_id, site_id=site_id, contractor_id=contractor_id)
     # The account this customer was last invoiced into: the form starts there, and on
     # the company's default account when the customer has no earlier invoice.
-    last_bank = invoice_service.last_bank_choice(db, company.id, client_id=client_id, site_id=site_id)
+    last_bank = invoice_service.last_bank_choice(db, company.id, client_id=client_id, site_id=site_id, contractor_id=contractor_id)
     return {"next_number": nxt, "last_number": last, "last_bank": last_bank}
 
 
@@ -577,7 +585,7 @@ def _unpaid_positions(db: Session, company_id: int) -> dict[int, tuple[int, int]
     out over all the company's invoices, so it holds however the list is filtered.
     """
     rows = (
-        db.query(Invoice.id, Invoice.client_id, Invoice.billed_site_id, Invoice.invoice_date)
+        db.query(Invoice.id, Invoice.client_id, Invoice.billed_site_id, Invoice.billed_contractor_id, Invoice.invoice_date)
         .filter(
             Invoice.company_id == company_id,
             Invoice.deleted_at.is_(None),
@@ -587,7 +595,12 @@ def _unpaid_positions(db: Session, company_id: int) -> dict[int, tuple[int, int]
     )
     groups: dict = {}
     for r in rows:
-        key = ("c", r.client_id) if r.client_id else (("s", r.billed_site_id) if r.billed_site_id else None)
+        if r.client_id:
+            key = ("c", r.client_id)
+        elif r.billed_contractor_id:
+            key = ("k", r.billed_contractor_id)
+        else:
+            key = ("s", r.billed_site_id) if r.billed_site_id else None
         if key is None:
             continue
         groups.setdefault(key, []).append(r)

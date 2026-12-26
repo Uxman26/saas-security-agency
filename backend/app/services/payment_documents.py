@@ -225,6 +225,8 @@ def _billed_party(inv: Invoice) -> tuple[str, str]:
     """Name and email the invoice is addressed to; a client-less invoice bills its site."""
     if inv.client:
         return inv.client.name or "—", (inv.client.email or "").strip()
+    if inv.billed_contractor:
+        return inv.billed_contractor.name or "—", (inv.billed_contractor.contact_email or "").strip()
     site = None
     if getattr(inv, "billed_site_id", None):
         from sqlalchemy.orm import object_session

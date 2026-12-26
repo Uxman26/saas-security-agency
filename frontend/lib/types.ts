@@ -2083,6 +2083,8 @@ export interface Invoice {
   client_id: number | null;
   /** The site the invoice is billed to, when it was raised for one site. */
   billed_site_id?: number | null;
+  /** The contractor the invoice is billed to; it then has no client or billed site. */
+  billed_contractor_id?: string | null;
   client_bank_account_id?: number | null;
   period_start: string;
   period_end: string;

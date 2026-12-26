@@ -25,7 +25,8 @@ from app.services import (
     report_service,
     staff_report_service,
     reports_hub_service,
-    export_service,
+    report_document_service,
+    report_export_service,
     reports_extended_service,
     shift_adjustment_service,
     shift_audit_service,
@@ -249,6 +250,7 @@ def export_report(
         "attendance": "reports.attendance_reports",
         "shift-hours": "reports.staff_reports",
         "staff-monthly": "reports.staff_reports",
+        "contract-overtime": "reports.staff_reports",
         "shift-overtime": "reports.view",
         "shift-early-finish": "reports.view",
         "shift-lateness": "reports.view",
@@ -260,144 +262,19 @@ def export_report(
     }.get(report_type)
     if type_perm and not user_has_permission_db(db, current_user, type_perm):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
-    title = f"{report_type} report"
-    columns: list[tuple[str, str]] = []
-    rows: list[dict] = []
-    if report_type == "attendance":
-        rows = staff_report_service.attendance_report_rows(db, current_user.id, start_date, end_date, guard_id)
-        columns = [("guard", "Guard"), ("site", "Site"), ("date", "Date"), ("shift", "Shift"), ("hours", "Scheduled hours"), ("actual_hours", "Actual hours"), ("status", "Status"), ("late_minutes", "Late mins")]
-    elif report_type == "invoices":
-        rows = reports_hub_service.financial_invoice_rows(db, current_user.id, start_date, end_date)
-        columns = [("invoice_id", "Invoice"), ("period_end", "Period end"), ("total", "Total"), ("amount_paid", "Paid"), ("balance", "Balance"), ("status", "Status"), ("due_date", "Due")]
-    elif report_type == "staff-monthly":
-        if group_by not in ("guard", "site", "client", "site_client"):
-            group_by = "guard"
-        data = staff_report_service.staff_monthly_report(db, current_user.id, start_date, end_date, group_by)
-        if group_by == "guard":
-            rows = data["by_employee"]
-            columns = [("guard_name", "Employee"), ("total_hours", "Hours"), ("late_arrivals", "Late"), ("overtime_hours", "Overtime"), ("committed_hours", "Committed")]
-        else:
-            rows = data["grouped_summary"]
-            columns = [("key", "Group"), ("total_shifts", "Shifts"), ("total_hours", "Hours"), ("guard_count", "Staff")]
-        title = "Monthly staff summary"
-    elif report_type == "shift-hours":
-        data = staff_report_service.shift_hours_report(
-            db, current_user.id, start_date, end_date, guard_id=guard_id, site_id=site_id
-        )
-        # Per-shift detail so exported hours match each shift (not a padded staff list of zeros)
-        rows = data["shifts"]
-        columns = [
-            ("guard", "Employee"),
-            ("site", "Site"),
-            ("date", "Date"),
-            ("shift_start", "Start"),
-            ("shift_end", "End"),
-            ("break_minutes", "Break mins"),
-            ("hours", "Hours"),
-            ("status", "Status"),
-        ]
-        title = "Shift hours detail"
-    elif report_type == "shift-overtime":
-        rows = shift_adjustment_service.overtime_report_rows(db, current_user.id, start_date, end_date, guard_id)
-        columns = [
-            ("date", "Date"),
-            ("guard", "Employee"),
-            ("site", "Site"),
-            ("shift_start", "Start"),
-            ("scheduled_end", "Scheduled end"),
-            ("new_end", "New end"),
-            ("extra_minutes", "Extra mins"),
-            ("reason", "Reason"),
-            ("recorded_by", "Recorded by"),
-            ("recorded_at", "Recorded at"),
-        ]
-        title = "Overtime report"
-    elif report_type == "shift-early-finish":
-        rows = shift_adjustment_service.early_finish_report_rows(db, current_user.id, start_date, end_date, guard_id)
-        columns = [
-            ("date", "Date"),
-            ("guard", "Employee"),
-            ("site", "Site"),
-            ("shift_start", "Start"),
-            ("scheduled_end", "Scheduled end"),
-            ("actual_end", "Actual end"),
-            ("early_minutes", "Early mins"),
-            ("reason", "Reason"),
-            ("recorded_by", "Recorded by"),
-            ("recorded_at", "Recorded at"),
-        ]
-        title = "Finished early report"
-    elif report_type == "shift-lateness":
-        rows = shift_adjustment_service.lateness_report_rows(db, current_user.id, start_date, end_date, guard_id)
-        columns = [
-            ("date", "Date"),
-            ("guard", "Employee"),
-            ("site", "Site"),
-            ("scheduled_start", "Scheduled start"),
-            ("actual_start", "Actual start"),
-            ("late_minutes", "Late mins"),
-            ("note", "Note"),
-            ("recorded_by", "Recorded by"),
-            ("recorded_at", "Recorded at"),
-        ]
-        title = "Lateness report"
-    elif report_type == "shift-history":
-        rows = shift_audit_service.shift_history_rows(
-            db,
-            current_user.id,
-            start_date,
-            end_date,
-            guard_id=guard_id,
-            site_id=site_id,
-            action=action,
-            limit=5000,
-        )
-        columns = [
-            ("action_date", "Date"),
-            ("action_time", "Time"),
-            ("action_label", "Action"),
-            ("shift_ref", "Shift ref"),
-            ("rota_name", "Rota"),
-            ("site", "Site"),
-            ("guard", "Staff"),
-            ("shift_date", "Shift date"),
-            ("previous_values", "Previous values"),
-            ("new_values", "New values"),
-            ("user", "Changed by"),
-            ("user_email", "User email"),
-            ("user_role", "User role"),
-            ("source", "Source"),
-        ]
-        title = "Shift history"
-    elif report_type == "login-logs":
-        rows = reports_extended_service.login_report_rows(db, current_user.id, start_date, end_date)
-        columns = [("login_at", "Login at"), ("email", "Email"), ("full_name", "Name"), ("status", "Status"), ("ip_address", "IP")]
-        title = "Login activity"
-    elif report_type == "subscription":
-        rows = reports_extended_service.subscription_invoice_rows(db, current_user.id, start_date, end_date)
-        columns = [("invoice_number", "Invoice"), ("tier", "Plan"), ("total", "Total"), ("amount_paid", "Paid"), ("status", "Status"), ("due_date", "Due")]
-        title = "Subscription invoices"
-    elif report_type == "sms":
-        from app.services import sms_service
-
-        logs = sms_service.list_sms_logs(db, current_user.id, 500, start_date=start_date, end_date=end_date)
-        rows = [
-            {
-                "recipient": l.recipient,
-                "status": l.status,
-                "sent_at": l.sent_at.isoformat() if l.sent_at else "",
-                "body": (l.body or "")[:80],
-            }
-            for l in logs
-        ]
-        columns = [("sent_at", "Sent"), ("recipient", "Recipient"), ("status", "Status"), ("body", "Message")]
-        title = "SMS logs"
-    else:
+    doc = report_document_service.build(
+        db,
+        current_user.id,
+        report_type,
+        start_date,
+        end_date,
+        guard_id=guard_id,
+        site_id=site_id,
+        group_by=group_by if group_by in ("guard", "site", "client", "site_client") else "guard",
+        action=action,
+    )
+    if doc is None:
         raise HTTPException(status_code=404, detail="Unknown report type")
-    if fmt == "csv":
-        body = export_service.to_csv(rows, columns)
-    elif fmt == "xlsx":
-        body = export_service.to_xlsx(rows, columns, report_type)
-    else:
-        body = export_service.to_pdf_table(title, rows, columns)
-    return _export_response(body, fmt, f"{report_type}-{start_date}-{end_date}.{fmt}")
+    return _export_response(
+        report_export_service.render(doc, fmt), fmt, f"{report_type}-{start_date}-{end_date}.{fmt}"
+    )

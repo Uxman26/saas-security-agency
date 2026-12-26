@@ -9,6 +9,17 @@ from app.services.company_service import get_company_by_user_id
 from app.services.rota_service import list_rota_details, rota_summary
 
 
+# Outcomes where nobody worked the shift, whatever clock time is still on the record.
+NOT_WORKED_STATUSES = frozenset({"absent", "no_show", "cancelled", "cancelled_paid"})
+
+
+def worked_hours(detail) -> Optional[float]:
+    """Hours actually worked on a shift, or None when nobody has booked on (or it was missed)."""
+    if detail.attendance_status in NOT_WORKED_STATUSES or detail.actual_hours is None:
+        return None
+    return round(float(detail.actual_hours), 2)
+
+
 def _committed_hours(guard: Optional[Guard], start_date: date, end_date: date) -> float:
     days = (end_date - start_date).days + 1
     if days < 1:
@@ -148,7 +159,7 @@ def shift_hours_report(
             "break_minutes": d.break_minutes or 0,
             "hours": round(float(d.hours or 0), 2),
             "scheduled_hours": round(float(d.hours or 0), 2),
-            "actual_hours": d.actual_hours if getattr(d, "actual_hours", None) is not None else "",
+            "actual_hours": worked if (worked := worked_hours(d)) is not None else "",
             "status": d.attendance_status,
             "late_minutes": d.late_minutes if d.late_minutes is not None else "",
         }
@@ -175,10 +186,12 @@ def attendance_report_rows(db: Session, user_id: int, start_date: date, end_date
             "guard": d.guard_name,
             "site": d.site_name,
             "date": d.date.isoformat(),
-            "shift": f"{d.shift_start}-{d.shift_end}",
+            "shift": f"{d.shift_start or ''}-{d.shift_end or ''}",
+            "shift_start": d.shift_start or "",
+            "shift_end": d.shift_end or "",
             "hours": d.hours,
             "scheduled_hours": d.hours,
-            "actual_hours": getattr(d, "actual_hours", None) if getattr(d, "actual_hours", None) is not None else "",
+            "actual_hours": worked if (worked := worked_hours(d)) is not None else "",
             "status": d.attendance_status,
             "late_minutes": d.late_minutes or "",
         }

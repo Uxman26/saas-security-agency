@@ -2225,6 +2225,13 @@ export interface SubscriptionReportSummary {
   outstanding: number;
 }
 
+export interface ShiftHoursReport {
+  shifts: Record<string, unknown>[];
+  by_employee: Record<string, unknown>[];
+  total_shifts: number;
+  workforce_total_hours: number;
+}
+
 /** A portal login attached to a client or pinned to a site. */
 export interface PortalLogin {
   id: number;

@@ -1394,16 +1394,15 @@ export const api = {
       request<import('./types').StaffIndividualReport>(`/reports/staff/${guard_id}?start_date=${start_date}&end_date=${end_date}`),
     staffMonthly: (start_date: string, end_date: string, group_by = 'guard') =>
       request<import('./types').StaffMonthlyReport>(`/reports/staff/monthly?start_date=${start_date}&end_date=${end_date}&group_by=${group_by}`),
-    shiftHours: (start_date: string, end_date: string, guard_id?: number, site_id?: number) => {
+    shiftHours: (
+      start_date: string,
+      end_date: string,
+      opts: { guard_id?: number; site_id?: number } = {}
+    ) => {
       const q = new URLSearchParams({ start_date, end_date });
-      if (guard_id) q.append('guard_id', String(guard_id));
-      if (site_id) q.append('site_id', String(site_id));
-      return request<{
-        shifts: Record<string, unknown>[];
-        by_employee: Record<string, unknown>[];
-        total_shifts: number;
-        workforce_total_hours: number;
-      }>(`/reports/staff/shift-hours?${q}`);
+      if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
+      if (opts.site_id) q.append('site_id', String(opts.site_id));
+      return request<import('./types').ShiftHoursReport>(`/reports/staff/shift-hours?${q}`);
     },
     attendance: (start_date: string, end_date: string, guard_id?: number) => {
       const q = new URLSearchParams({ start_date, end_date });
@@ -1455,16 +1454,13 @@ export const api = {
       start_date: string,
       end_date: string,
       format: string,
-      guard_id?: number,
-      site_id?: number,
-      group_by?: string,
-      action?: string
+      opts: { guard_id?: number; site_id?: number; group_by?: string; action?: string } = {}
     ) => {
       const q = new URLSearchParams({ start_date, end_date, format });
-      if (guard_id) q.append('guard_id', String(guard_id));
-      if (site_id) q.append('site_id', String(site_id));
-      if (group_by) q.append('group_by', group_by);
-      if (action) q.append('action', action);
+      if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
+      if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.group_by) q.append('group_by', opts.group_by);
+      if (opts.action) q.append('action', opts.action);
       return requestBlob(`/reports/export/${report_type}?${q}`);
     },
   },

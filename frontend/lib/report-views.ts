@@ -1,4 +1,5 @@
 import { api } from '@/lib/api';
+import { formatDateUK } from '@/lib/date-format';
 
 export type ReportColumnKind = 'text' | 'date' | 'datetime' | 'money' | 'hours' | 'int' | 'status';
 
@@ -8,6 +9,8 @@ export type ReportColumn = {
   kind?: ReportColumnKind;
   /** Long text that should wrap rather than widen the table. */
   wrap?: boolean;
+  /** Where a cell links to, if anywhere. */
+  href?: (row: ReportRow) => string | null;
 };
 
 export type ReportRow = Record<string, unknown>;
@@ -77,7 +80,8 @@ export async function loadReport(
   id: string,
   start: string,
   end: string,
-  f: ReportFilters
+  f: ReportFilters,
+  opts: { invoiceLinks: boolean }
 ): Promise<ReportView> {
   switch (id) {
     case 'attendance': {
@@ -277,23 +281,65 @@ export async function loadReport(
       };
     }
     case 'invoices': {
-      const rows = await api.reports.financialInvoices(start, end);
+      const rows: ReportRow[] = (await api.reports.financialInvoices(start, end)).map((r) => ({
+        ...r,
+        period: [r.period_start, r.period_end].filter(Boolean).map((d) => formatDateUK(String(d))).join(' to '),
+      }));
+      const issued = rows.filter((r) => r.issued);
+      const currencies = new Set(rows.map((r) => String(r.currency || 'GBP')));
+      const currency = [...currencies][0] ?? 'GBP';
+      // Adding pounds to euros would show a figure that means nothing.
+      const oneCurrency = currencies.size <= 1;
+      const total = (key: string) => sum(issued, key);
       return {
-        stats: [{ label: 'Invoices', value: rows.length, kind: 'int' }],
-        notes: [],
+        stats: [
+          { label: 'Invoices', value: rows.length, kind: 'int' },
+          ...(oneCurrency
+            ? ([
+                { label: 'Invoiced', value: total('total'), kind: 'money', currency },
+                { label: 'Paid', value: total('amount_paid'), kind: 'money', currency },
+                { label: 'Outstanding', value: total('balance'), kind: 'money', currency },
+              ] as ReportStat[])
+            : []),
+        ],
+        notes: [
+          ...(oneCurrency ? [] : ['These invoices use more than one currency, so no combined total is shown.']),
+          ...(issued.length < rows.length ? ['Totals leave out draft and cancelled invoices.'] : []),
+          'Invoices are included by the end of their service period.',
+        ],
         sections: [
           {
             title: 'Invoices',
             columns: [
-              { key: 'invoice_id', label: 'Invoice' },
-              { key: 'period_end', label: 'Period end', kind: 'date' },
+              {
+                key: 'invoice_number',
+                label: 'Invoice no.',
+                href: (r) => (opts.invoiceLinks && r.invoice_id ? `/invoices/${r.invoice_id}/view` : null),
+              },
+              { key: 'status', label: 'Status', kind: 'status' },
+              { key: 'billed_to', label: 'Billed to', wrap: true },
+              { key: 'site', label: 'Site', wrap: true },
+              { key: 'invoice_date', label: 'Invoice date', kind: 'date' },
+              { key: 'period', label: 'Service period', wrap: true },
               { key: 'due_date', label: 'Due date', kind: 'date' },
               { key: 'total', label: 'Total', kind: 'money' },
               { key: 'amount_paid', label: 'Paid', kind: 'money' },
+              ...(rows.some((r) => Number(r.credit_applied) > 0)
+                ? [{ key: 'credit_applied', label: 'Credited', kind: 'money' } as ReportColumn]
+                : []),
               { key: 'balance', label: 'Balance', kind: 'money' },
-              { key: 'status', label: 'Status', kind: 'status' },
             ],
             rows,
+            totals: oneCurrency
+              ? {
+                  invoice_number: 'Total',
+                  currency,
+                  total: total('total'),
+                  amount_paid: total('amount_paid'),
+                  credit_applied: total('credit_applied'),
+                  balance: total('balance'),
+                }
+              : undefined,
           },
         ],
       };

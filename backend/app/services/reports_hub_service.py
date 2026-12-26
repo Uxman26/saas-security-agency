@@ -2,15 +2,17 @@ from datetime import date
 from typing import Any, Optional
 
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
-from app.models import Invoice, Payment, User, SmsLog, EmailLog
+from app.models import Invoice, InvoiceLine, Payment, Site, User, SmsLog, EmailLog
 from app.services.company_service import get_company_by_user_id
 from app.services.expense_service import _expense_totals, _invoice_vat_total
 from app.services.invoice_payment_service import (
     batch_invoice_settlements,
     invoice_balance_due,
 )
+from app.services.invoice_billto import billing_party
+from app.services.invoice_ref import invoice_no
 from app.services.rota_service import rota_summary
 from app.services import reports_extended_service
 
@@ -66,27 +68,63 @@ def reports_hub(db: Session, user_id: int, start_date: date, end_date: date) -> 
     }
 
 
+# Not money anyone owes: a draft has not been issued and a cancelled invoice is void.
+UNISSUED_STATUSES = ("draft", "cancelled")
+
+
+def _invoice_sites(db: Session, invoices: list[Invoice]) -> tuple[dict[int, Site], dict[int, str]]:
+    """The sites invoices were raised for, by site id, and each invoice's line sites."""
+    ids = [inv.id for inv in invoices]
+    if not ids:
+        return {}, {}
+    billed_ids = {inv.billed_site_id for inv in invoices if inv.billed_site_id}
+    billed = {s.id: s for s in db.query(Site).filter(Site.id.in_(billed_ids))} if billed_ids else {}
+    from_lines: dict[int, list[str]] = {}
+    for iid, name in (
+        db.query(InvoiceLine.invoice_id, Site.name)
+        .join(Site, Site.id == InvoiceLine.site_id)
+        .filter(InvoiceLine.invoice_id.in_(ids))
+        .distinct()
+        .order_by(Site.name)
+    ):
+        from_lines.setdefault(iid, []).append(name)
+    return billed, {iid: ", ".join(names) for iid, names in from_lines.items()}
+
+
 def financial_invoice_rows(db: Session, user_id: int, start_date: date, end_date: date) -> list[dict]:
     company = get_company_by_user_id(db, user_id)
     rows = (
         db.query(Invoice)
+        .options(joinedload(Invoice.client))
         .filter(Invoice.company_id == company.id, Invoice.period_end >= start_date, Invoice.period_end <= end_date)
         .order_by(Invoice.id.desc())
         .all()
     )
     settlements = batch_invoice_settlements(db, [inv.id for inv in rows])
+    billed_sites, line_sites = _invoice_sites(db, rows)
     out = []
     for inv in rows:
         paid, credited = settlements.get(inv.id, (0.0, 0.0))
+        site = billed_sites.get(inv.billed_site_id)
+        issued = (inv.status or "").strip().lower() not in UNISSUED_STATUSES
         out.append(
             {
                 "invoice_id": inv.id,
+                "invoice_number": invoice_no(inv),
                 "client_id": inv.client_id,
+                "billed_to": billing_party(inv.client, site)["name"],
+                "site": site.name if site else line_sites.get(inv.id, ""),
+                "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else "",
+                "period_start": inv.period_start.isoformat() if inv.period_start else "",
                 "period_end": inv.period_end.isoformat(),
-                "total": inv.total,
+                "currency": inv.currency or "GBP",
+                "subtotal": round(float(inv.subtotal or 0), 2),
+                "tax_amount": round(float(inv.tax_amount or 0), 2),
+                "total": round(float(inv.total or 0), 2),
                 "amount_paid": paid,
                 "credit_applied": credited,
-                "balance": invoice_balance_due(db, inv, paid=paid, credited=credited),
+                "balance": invoice_balance_due(db, inv, paid=paid, credited=credited) if issued else 0.0,
+                "issued": issued,
                 "status": inv.status,
                 "due_date": inv.due_date.isoformat() if inv.due_date else "",
             }

@@ -310,20 +310,50 @@ def build(
     elif report_type == "invoices":
         title = "Invoice"
         rows = reports_hub_service.financial_invoice_rows(db, user_id, start, end)
+        issued = [r for r in rows if r["issued"]]
+        money = ("subtotal", "tax_amount", "total", "amount_paid", "credit_applied", "balance")
+        # One currency only: adding pounds to euros would print a figure that means nothing.
+        currencies = {r["currency"] for r in rows}
+        same_currency = len(currencies) <= 1
         summary = [("Invoices", len(rows), "int")]
+        if same_currency:
+            unit = f"money:{next(iter(currencies), 'GBP')}"
+            summary += [
+                ("Invoiced", _sum(issued, "total"), unit),
+                ("Paid", _sum(issued, "amount_paid"), unit),
+                ("Outstanding", _sum(issued, "balance"), unit),
+            ]
+        else:
+            notes.append("These invoices use more than one currency, so no combined total is shown.")
+        if len(issued) < len(rows):
+            notes.append("Totals leave out draft and cancelled invoices.")
+        notes.append("Invoices are included by the end of their service period.")
         sections = [
             Section(
                 "Invoices",
                 [
-                    Col("invoice_id", "Invoice"),
-                    Col("period_end", "Period end", "date"),
-                    Col("due_date", "Due date", "date"),
-                    Col("total", "Total", "money"),
-                    Col("amount_paid", "Paid", "money"),
-                    Col("balance", "Balance", "money"),
-                    Col("status", "Status", "status"),
+                    Col("invoice_number", "Invoice no.", width=1.3),
+                    Col("billed_to", "Billed to", width=1.8),
+                    Col("site", "Site", width=1.8),
+                    Col("invoice_date", "Invoice date", "date", 1.2),
+                    Col("period_start", "Period from", "date", 1.2),
+                    Col("period_end", "Period to", "date", 1.2),
+                    Col("due_date", "Due date", "date", 1.2),
+                    Col("subtotal", "Net", "money", 1.2),
+                    Col("tax_amount", "VAT", "money", 1.1),
+                    Col("total", "Total", "money", 1.2),
+                    Col("amount_paid", "Paid", "money", 1.2),
+                    Col("credit_applied", "Credited", "money", 1.1),
+                    Col("balance", "Balance", "money", 1.2),
+                    Col("status", "Status", "status", 1.1),
                 ],
                 rows,
+                (
+                    {"invoice_number": "Total", "currency": next(iter(currencies), "GBP")}
+                    | {k: _sum(issued, k) for k in money}
+                )
+                if same_currency
+                else None,
             )
         ]
     elif report_type == "subscription":

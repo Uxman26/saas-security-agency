@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import Link from 'next/link';
+import { ExternalLink, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { formatDateTimeUK, formatDateUK } from '@/lib/date-format';
@@ -89,6 +90,17 @@ function Cell({ column, row }: { column: ReportColumn; row: ReportRow }) {
   const text = display(value, column.kind, row.currency);
   if (!text) return <span className="text-muted-foreground">—</span>;
   if (column.key === 'status') return <StatusBadge value={String(value)} />;
+  const href = column.href?.(row);
+  if (href) {
+    // A new tab, so the generated report is still there to come back to.
+    return (
+      <Link href={href} target="_blank" className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+        {text}
+        <ExternalLink className="size-3" aria-hidden />
+        <span className="sr-only">(opens in a new tab)</span>
+      </Link>
+    );
+  }
   return <>{text}</>;
 }
 

@@ -62,7 +62,7 @@ const REPORTS: ReportDef[] = [
   { id: 'overtime', title: 'Contract overtime', desc: 'Overtime hours calculated against contracted weekly hours.', category: 'staff', icon: BarChart3, exportType: 'contract-overtime', perm: 'staff_reports' },
   { id: 'staff-monthly', title: 'Monthly summary', desc: 'Total shifts and hours by employee, site, or client.', category: 'staff', icon: Users, exportType: 'staff-monthly', perm: 'staff_reports' },
   { id: 'shift-history', title: 'Shift History', desc: 'Audit trail of every shift created, assigned, reassigned, re-timed, or deleted — with the user who did it and when.', category: 'audit', icon: History, exportType: 'shift-history', perm: 'shift_history_reports' },
-  { id: 'invoices', title: 'Invoice report', desc: 'All invoices with paid amounts, balances, and status.', category: 'financial', icon: FileText, exportType: 'invoices', perm: 'financial_reports' },
+  { id: 'invoices', title: 'Invoice report', desc: 'Invoice numbers, dates, amounts paid, balances and status, with a link to each invoice.', category: 'financial', icon: FileText, exportType: 'invoices', perm: 'financial_reports' },
   { id: 'expenses', title: 'Expense & VAT', desc: 'Business expenses and VAT breakdown by category or period.', category: 'financial', icon: Receipt, exportType: 'expenses', noExport: true, perm: 'view' },
   { id: 'subscription', title: 'Subscription billing', desc: 'Your platform subscription status, invoices, and outstanding balance.', category: 'subscription', icon: CreditCard, exportType: 'subscription', perm: 'subscription_reports' },
   { id: 'subscription-active', title: 'Active subscription', desc: 'Current plan, billing cycle, and renewal date.', category: 'subscription', icon: CreditCard, exportType: 'subscription', noExport: true, perm: 'subscription_reports' },
@@ -172,7 +172,9 @@ export default function ReportsPage() {
     const request = requestRef.current;
     setLoading(true);
     try {
-      const view = await loadReport(selected.id, startDate, endDate, filters);
+      const view = await loadReport(selected.id, startDate, endDate, filters, {
+        invoiceLinks: canModule(user, 'invoices', 'view'),
+      });
       if (requestRef.current === request) setResult(view);
     } catch (e) {
       if (requestRef.current === request) {

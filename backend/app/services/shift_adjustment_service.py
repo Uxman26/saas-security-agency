@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
@@ -771,6 +771,31 @@ def early_finish_report_rows(
     return rows
 
 
+def current_late_logs(logs: Iterable[ShiftLateLog]) -> List[ShiftLateLog]:
+    """One entry per late shift, in the order given.
+
+    Republishing a rota saves its lateness again against the new assignment rows and
+    leaves the earlier entries behind with no assignment, so a shift published twenty
+    times has twenty entries. The ones still attached to an assignment are current. Where
+    none is (the shift has since gone), the latest entry for each start time stands.
+    """
+    groups: dict[tuple, list[ShiftLateLog]] = {}
+    for log in logs:
+        groups.setdefault((log.guard_id, log.shift_date, log.site_id), []).append(log)
+    keep: set[int] = set()
+    for group in groups.values():
+        linked = [log for log in group if log.assignment_id]
+        if linked:
+            keep.update(log.id for log in linked)
+            continue
+        latest: dict[str, int] = {}
+        for log in group:
+            start = (log.scheduled_start or "").strip()
+            latest[start] = max(latest.get(start, 0), log.id)
+        keep.update(latest.values())
+    return [log for log in logs if log.id in keep]
+
+
 def lateness_report_rows(
     db: Session,
     user_id: int,
@@ -792,7 +817,7 @@ def lateness_report_rows(
     if guard_id:
         q = q.filter(ShiftLateLog.guard_id == guard_id)
     rows = []
-    for log in q.all():
+    for log in current_late_logs(q.all()):
         rows.append(
             {
                 "date": log.shift_date.isoformat(),

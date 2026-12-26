@@ -1645,7 +1645,7 @@ export interface InvoiceStatementLine {
   status?: string | null;
   method?: string | null;
   /** Payment status as at the statement end date. */
-  pay_status?: 'paid' | 'part_paid' | 'overdue' | 'due' | 'received' | 'credited' | null;
+  pay_status?: 'paid' | 'part_paid' | 'overdue' | 'due' | 'credited' | null;
   /** Day the line was paid off (or the payment/credit date itself). */
   paid_date?: string | null;
   overdue_days?: number | null;

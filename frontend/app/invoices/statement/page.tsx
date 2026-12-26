@@ -66,8 +66,6 @@ function StatusCell({ ln }: { ln: InvoiceStatementLine }) {
   switch (ln.pay_status) {
     case 'paid':
       return <Pill tone="green">Paid</Pill>;
-    case 'received':
-      return <Pill tone="green">Received</Pill>;
     case 'credited':
       return <Pill tone="green">Credited</Pill>;
     case 'part_paid':

@@ -411,8 +411,6 @@ def render_statement_pdf(data: dict[str, Any]) -> bytes:
         s = ln.get("pay_status")
         if s == "paid":
             return pill("Paid", GREEN_HEX, GREEN_SOFT_HEX)
-        if s == "received":
-            return pill("Received", GREEN_HEX, GREEN_SOFT_HEX)
         if s == "credited":
             return pill("Credited", GREEN_HEX, GREEN_SOFT_HEX)
         if s == "part_paid":

@@ -340,7 +340,7 @@ def _annotate_status(lines, invoices, site_id, as_of: date, pre_period, opening:
     for ln in lines:
         kind = ln.get("kind")
         if kind in ("payment", "credit"):
-            ln["pay_status"] = "received" if kind == "payment" else "credited"
+            ln["pay_status"] = "paid" if kind == "payment" else "credited"
             ln["paid_date"] = ln["date"]
         elif kind == "invoice":
             inv = by_id.get(ln.get("invoice_id"))

@@ -1,6 +1,6 @@
 'use client';
 
-import type { StaffIndividualReport, StaffMonthlyReport, SubscriptionReportSummary, UsageSummary } from '@/lib/types';
+import type { StaffIndividualReport, StaffMonthlyReport, SubscriptionReportSummary } from '@/lib/types';
 import { stackTable } from '@/lib/stacked-table';
 
 type Col = { key: string; label: string; fmt?: (v: unknown) => string };
@@ -9,7 +9,6 @@ type ReportView =
   | { kind: 'individual'; data: StaffIndividualReport }
   | { kind: 'monthly'; data: StaffMonthlyReport }
   | { kind: 'subscription'; summary: SubscriptionReportSummary; rows: Record<string, unknown>[] }
-  | { kind: 'usage'; data: UsageSummary }
   | { kind: 'rows'; title?: string; columns: Col[]; rows: Record<string, unknown>[] };
 
 const WRAP_KEYS = new Set([
@@ -131,18 +130,6 @@ export function ReportResultView({ view }: { view: ReportView }) {
           ]}
           rows={view.rows}
         />
-      </div>
-    );
-  }
-  if (view.kind === 'usage') {
-    const u = view.data;
-    return (
-      <div className="grid grid-cols-2 gap-3 text-sm">
-        <div className="rounded-md border p-3"><p className="text-muted-foreground text-xs">Logins</p><p className="text-lg font-bold">{u.successful_logins}</p></div>
-        <div className="rounded-md border p-3"><p className="text-muted-foreground text-xs">API requests</p><p className="text-lg font-bold">{u.api_requests}</p></div>
-        <div className="rounded-md border p-3"><p className="text-muted-foreground text-xs">SMS sent</p><p className="text-lg font-bold">{u.sms_sent}</p></div>
-        <div className="rounded-md border p-3"><p className="text-muted-foreground text-xs">Emails sent</p><p className="text-lg font-bold">{u.emails_sent}</p></div>
-        <div className="rounded-md border p-3 col-span-2"><p className="text-muted-foreground text-xs">Storage</p><p className="text-lg font-bold">{u.storage_mb} MB</p></div>
       </div>
     );
   }

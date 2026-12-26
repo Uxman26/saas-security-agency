@@ -28,7 +28,6 @@ type ReportView =
   | { kind: 'individual'; data: import('@/lib/types').StaffIndividualReport }
   | { kind: 'monthly'; data: import('@/lib/types').StaffMonthlyReport }
   | { kind: 'subscription'; summary: import('@/lib/types').SubscriptionReportSummary; rows: Record<string, unknown>[] }
-  | { kind: 'usage'; data: import('@/lib/types').UsageSummary }
   | { kind: 'rows'; columns: { key: string; label: string; fmt?: (v: unknown) => string }[]; rows: Record<string, unknown>[] };
 
 type ReportMeta = {
@@ -98,7 +97,7 @@ export function ReportGenerateDialog({
   const showAction = report ? ACTION_FILTER_REPORTS.has(report.id) && !!onAction : false;
   const wide = report ? WIDE_REPORTS.has(report.id) : false;
   const canExport =
-    exportAllowed && report && !report.noExport && report.exportType !== 'expenses' && report.exportType !== 'usage';
+    exportAllowed && report && !report.noExport && report.exportType !== 'expenses';
 
   const staffOptions = guards.map((g) => ({ value: String(g.id), label: g.full_name }));
   const siteOptions = sites.map((s) => ({ value: String(s.id), label: s.name }));

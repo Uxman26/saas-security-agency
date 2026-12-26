@@ -19,7 +19,6 @@ from app.schemas import (
     StaffIndividualReportResponse,
     StaffMonthlyReportResponse,
     SubscriptionReportSummary,
-    UsageSummaryResponse,
 )
 from app.services import (
     dashboard_insights_service,
@@ -223,11 +222,6 @@ def subscription_invoices(start_date: date, end_date: date, db: Session = Depend
 @router.get("/usage/logins")
 def usage_logins(start_date: date, end_date: date, db: Session = Depends(get_db), current_user: User = Depends(require_internal_module("reports", "usage_reports"))):
     return reports_extended_service.login_report_rows(db, current_user.id, start_date, end_date)
-
-
-@router.get("/usage/summary", response_model=UsageSummaryResponse)
-def usage_summary(start_date: date, end_date: date, db: Session = Depends(get_db), current_user: User = Depends(require_internal_module("reports", "usage_reports"))):
-    return UsageSummaryResponse(**reports_extended_service.usage_summary(db, current_user.id, start_date, end_date))
 
 
 def _export_response(data: bytes, fmt: str, filename: str):

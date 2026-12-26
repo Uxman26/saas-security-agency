@@ -19,7 +19,6 @@ import type {
   StaffIndividualReport,
   StaffMonthlyReport,
   SubscriptionReportSummary,
-  UsageSummary,
 } from '@/lib/types';
 import {
   BarChart3,
@@ -29,7 +28,6 @@ import {
   Receipt,
   MessageSquare,
   CreditCard,
-  Activity,
   LogIn,
   FileText,
   History,
@@ -60,7 +58,7 @@ const CATEGORIES = [
   { id: 'audit', label: 'Audit & history' },
   { id: 'financial', label: 'Financial' },
   { id: 'subscription', label: 'Subscription' },
-  { id: 'usage', label: 'Resource usage' },
+  { id: 'logs', label: 'Activity logs' },
 ] as const;
 
 const REPORTS: ReportDef[] = [
@@ -76,16 +74,14 @@ const REPORTS: ReportDef[] = [
   { id: 'expenses', title: 'Expense & VAT', desc: 'Business expenses and VAT breakdown by category or period.', category: 'financial', icon: Receipt, exportType: 'expenses', noExport: true, perm: 'view' },
   { id: 'subscription', title: 'Subscription billing', desc: 'Your platform subscription status, invoices, and outstanding balance.', category: 'subscription', icon: CreditCard, exportType: 'subscription', perm: 'subscription_reports' },
   { id: 'subscription-active', title: 'Active subscription', desc: 'Current plan, billing cycle, and renewal date.', category: 'subscription', icon: CreditCard, exportType: 'subscription', noExport: true, perm: 'subscription_reports' },
-  { id: 'login-logs', title: 'Login activity', desc: 'User login attempts with IP address and status.', category: 'usage', icon: LogIn, exportType: 'login-logs', perm: 'usage_reports' },
-  { id: 'usage-summary', title: 'Resource usage', desc: 'SMS, email, API requests, logins, and storage for the period.', category: 'usage', icon: Activity, exportType: 'usage', noExport: true, perm: 'usage_reports' },
-  { id: 'sms-logs', title: 'SMS logs', desc: 'Outbound SMS delivery records and status.', category: 'usage', icon: MessageSquare, exportType: 'sms', perm: 'usage_reports' },
+  { id: 'login-logs', title: 'Login activity', desc: 'User login attempts with IP address and status.', category: 'logs', icon: LogIn, exportType: 'login-logs', perm: 'usage_reports' },
+  { id: 'sms-logs', title: 'SMS logs', desc: 'Outbound SMS delivery records and status.', category: 'logs', icon: MessageSquare, exportType: 'sms', perm: 'usage_reports' },
 ];
 
 type ReportView =
   | { kind: 'individual'; data: StaffIndividualReport }
   | { kind: 'monthly'; data: StaffMonthlyReport }
   | { kind: 'subscription'; summary: SubscriptionReportSummary; rows: Record<string, unknown>[] }
-  | { kind: 'usage'; data: UsageSummary }
   | { kind: 'rows'; columns: { key: string; label: string; fmt?: (v: unknown) => string }[]; rows: Record<string, unknown>[] };
 
 function monthRange() {
@@ -242,9 +238,6 @@ export default function ReportsPage() {
           ],
           rows: data,
         };
-      } else if (selected.id === 'usage-summary') {
-        const data = await api.reports.usageSummary(startDate, endDate);
-        view = { kind: 'usage', data };
       } else if (selected.id === 'shift-overtime') {
         const data = await api.reports.shiftOvertime(startDate, endDate, guardId ? parseInt(guardId) : undefined);
         view = {
@@ -341,7 +334,7 @@ export default function ReportsPage() {
   };
 
   const exportFmt = async (format: string) => {
-    if (!selected?.exportType || selected.noExport || selected.exportType === 'expenses' || selected.exportType === 'usage') return;
+    if (!selected?.exportType || selected.noExport || selected.exportType === 'expenses') return;
     try {
       const blob = await api.reports.export(
         selected.exportType,

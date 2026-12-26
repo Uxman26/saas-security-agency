@@ -2909,17 +2909,6 @@ class SubscriptionReportSummary(BaseModel):
     outstanding: float = 0
 
 
-class UsageSummaryResponse(BaseModel):
-    period_start: date
-    period_end: date
-    sms_sent: int = 0
-    emails_sent: int = 0
-    successful_logins: int = 0
-    api_requests: int = 0
-    active_users: int = 0
-    storage_mb: float = 0
-
-
 class StaffIndividualReportResponse(BaseModel):
     guard_id: int
     guard_name: str

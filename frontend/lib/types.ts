@@ -2225,17 +2225,6 @@ export interface SubscriptionReportSummary {
   outstanding: number;
 }
 
-export interface UsageSummary {
-  period_start: string;
-  period_end: string;
-  sms_sent: number;
-  emails_sent: number;
-  successful_logins: number;
-  api_requests: number;
-  active_users: number;
-  storage_mb: number;
-}
-
 /** A portal login attached to a client or pinned to a site. */
 export interface PortalLogin {
   id: number;

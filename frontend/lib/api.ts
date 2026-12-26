@@ -1450,10 +1450,6 @@ export const api = {
       const q = new URLSearchParams({ start_date, end_date });
       return request<Record<string, unknown>[]>(`/reports/usage/logins?${q}`);
     },
-    usageSummary: (start_date: string, end_date: string) => {
-      const q = new URLSearchParams({ start_date, end_date });
-      return request<import('./types').UsageSummary>(`/reports/usage/summary?${q}`);
-    },
     export: async (
       report_type: string,
       start_date: string,

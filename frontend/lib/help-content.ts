@@ -332,13 +332,13 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     slug: 'reports',
     title: 'Reports',
-    description: 'Attendance, shifts, overtime, invoices, usage, and custom reports.',
+    description: 'Attendance, shifts, overtime, invoices, and custom reports.',
     category: 'features',
     order: 6,
     body: [
       {
         type: 'paragraph',
-        text: 'Reports opens a library of operational and finance reports — for example attendance, shift lateness, overtime, early finish, invoices, and usage. Pick a report, set the date range, and export or review on screen.',
+        text: 'Reports opens a library of operational and finance reports — for example attendance, shift lateness, overtime, early finish, and invoices. Pick a report, set the date range, and export or review on screen.',
       },
       {
         type: 'tip',

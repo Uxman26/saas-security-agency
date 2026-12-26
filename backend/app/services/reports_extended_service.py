@@ -1,5 +1,5 @@
 from calendar import monthrange
-from datetime import date, timedelta
+from datetime import date
 from typing import Any
 
 from sqlalchemy import func
@@ -7,11 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import (
-    ApiUsageLog,
-    EmailLog,
     LoginLog,
     Payment,
-    SmsLog,
     SubscriptionInvoice,
 )
 from app.services.company_service import get_company_by_user_id
@@ -172,53 +169,3 @@ def login_report_rows(db: Session, user_id: int, start_date: date, end_date: dat
         }
         for r in rows
     ]
-
-
-def usage_summary(db: Session, user_id: int, start_date: date, end_date: date) -> dict[str, Any]:
-    company = get_company_by_user_id(db, user_id)
-    sms = (
-        db.query(func.count(SmsLog.id))
-        .filter(SmsLog.company_id == company.id, func.date(SmsLog.sent_at) >= start_date, func.date(SmsLog.sent_at) <= end_date)
-        .scalar()
-    )
-    email = (
-        db.query(func.count(EmailLog.id))
-        .filter(EmailLog.company_id == company.id, func.date(EmailLog.sent_at) >= start_date, func.date(EmailLog.sent_at) <= end_date)
-        .scalar()
-    )
-    logins = (
-        db.query(func.count(LoginLog.id))
-        .filter(
-            LoginLog.company_id == company.id,
-            LoginLog.status == "success",
-            func.date(LoginLog.login_at) >= start_date,
-            func.date(LoginLog.login_at) <= end_date,
-        )
-        .scalar()
-    )
-    # Half-open range on the raw column rather than date(logged_at), which wraps the
-    # column in a function and so cannot use an index — this counted by scanning every
-    # row in the table. `< end_date + 1 day` selects exactly the same rows as
-    # `date(logged_at) <= end_date`: the whole of the end day, boundary included.
-    api = (
-        db.query(func.count(ApiUsageLog.id))
-        .filter(
-            ApiUsageLog.company_id == company.id,
-            ApiUsageLog.logged_at >= start_date,
-            ApiUsageLog.logged_at < end_date + timedelta(days=1),
-        )
-        .scalar()
-    )
-    from app.services.tenant_usage_service import company_usage
-
-    usage = company_usage(db, company.id)
-    return {
-        "period_start": start_date,
-        "period_end": end_date,
-        "sms_sent": int(sms or 0),
-        "emails_sent": int(email or 0),
-        "successful_logins": int(logins or 0),
-        "api_requests": int(api or 0),
-        "active_users": usage.get("active_users", 0),
-        "storage_mb": usage.get("storage_mb", 0),
-    }

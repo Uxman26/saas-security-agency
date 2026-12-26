@@ -30,7 +30,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.models import Assignment, Guard, RotaPlan, Site
-from app.services.assistant_rota import _parse_times, _today_in_zone, intervals_overlap
+from app.services.assistant_rota import _parse_times, _today_in_zone, intervals_overlap, same_person_name
 from app.services.company_service import get_company_by_user_id
 
 MAX_ROWS = 400
@@ -121,6 +121,18 @@ def _best(options: list[tuple[int, str]], query: str, floor: float) -> tuple[lis
     if len(close) > 1:
         return scored, None
     return scored, top if top["score"] >= floor + 8 else None
+
+
+def _best_person(options: list[tuple[int, str]], query: str, floor: float) -> tuple[list[dict], Optional[dict]]:
+    """Like :func:`_best`, but only ever picks somebody whose name fits word for word.
+
+    Scored as a whole, "Muhammad Uzair" is 93% "Muhammad Zubair" because the first name is
+    shared, and shifts went to the wrong person. Near misses like that are still offered as
+    choices, for the user to pick or to add the typed name as new staff."""
+    cands, _ = _best(options, query, floor)
+    fits, pick = _best([o for o in options if same_person_name(query, o[1])], query, floor)
+    ids = {c["id"] for c in fits}
+    return (fits + [c for c in cands if c["id"] not in ids])[:6], pick
 
 
 # --- splitting the request ---------------------------------------------------------------
@@ -359,7 +371,7 @@ def parse_for_rota(db: Session, user_id: int, plan_id: int, message: str) -> dic
             notes.append(f"No date found in “{instr[:80]}”.")
             continue
         for person in _people(who):
-            g_cands, g = _best(guard_opts, person, 60)
+            g_cands, g = _best_person(guard_opts, person, 60)
             vacant = g is None and _OPEN_RE.fullmatch(person) is not None
             for when, start, end in pairs:
                 if len(rows) >= MAX_ROWS:

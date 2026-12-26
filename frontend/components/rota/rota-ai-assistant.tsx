@@ -529,7 +529,12 @@ export function RotaAiAssistant({ canCreateStaff, onCreateStaff, planId, rotaDay
                           {r.vacant ? (
                             <span className="text-muted-foreground">Open shift (nobody yet)</span>
                           ) : r.guard_id && r.guard_options.length <= 1 ? (
-                            <span className="font-medium">{r.guard_name}</span>
+                            <>
+                              <span className="font-medium">{r.guard_name}</span>
+                              {r.typed_name && r.typed_name.toLowerCase() !== (r.guard_name || '').toLowerCase() ? (
+                                <span className="block text-xs text-muted-foreground">You typed “{r.typed_name}”</span>
+                              ) : null}
+                            </>
                           ) : (
                             <SearchableSelect
                               value={r.guard_id ? String(r.guard_id) : isNew(r) ? NEW_STAFF : ''}

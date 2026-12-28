@@ -29,6 +29,7 @@ from app.schemas import (
 )
 from app.services import audit_service, shift_audit_service
 from app.services.company_service import get_company_by_user_id
+from app.services.rota_service import infer_shift_type_from_start
 from app.services.staff_request_service import OPEN_EMP, OPEN_EMP_ID, SHIFT_COLOR
 
 _AVATAR_COLORS = ("#f59e0b", "#3b82f6", "#10b981", "#8b5cf6", "#ef4444", "#14b8a6")
@@ -521,6 +522,16 @@ def delete_booking(db: Session, user_id: int, booking_id: int) -> None:
 # --- adding to a rota ------------------------------------------------------------------
 
 
+def fill_shift_types(planner: dict) -> bool:
+    """Give booking shifts added before the type was set one from their start time."""
+    changed = False
+    for _emp, _dk, sh in _iter_shifts(planner):
+        if sh.get("bookingSlot") and not sh.get("shiftType") and sh.get("start"):
+            sh["shiftType"] = infer_shift_type_from_start(sh["start"])
+            changed = True
+    return changed
+
+
 def clear_booking_text(db: Session, company_id: int, planner: dict) -> bool:
     """Blank the booking's own wording on shifts that were added before it stopped being copied.
 
@@ -689,6 +700,8 @@ def import_to_rota(db: Session, user_id: int, data: UpcomingBookingImport) -> Up
             "breakM": (b.break_minutes or 0) % 60,
             "color": b.site.color or SHIFT_COLOR,
             "label": "",
+            # As the shift form does; it can be changed on the shift.
+            "shiftType": infer_shift_type_from_start(b.shift_start),
             "bookingSlot": _slot_key(b.id, n),
             "awaitingPublish": True,
         }

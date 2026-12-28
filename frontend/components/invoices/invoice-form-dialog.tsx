@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   Building2,
   Calculator,
   CalendarDays,
@@ -325,6 +327,21 @@ export const isBlankLine = (l: FormLine) =>
 const lineSignature = (l: FormLine) =>
   JSON.stringify([l.site_id, l.guard_id, l.shift_date, l.shift_start, l.shift_end, l.break_minutes, l.description, l.service_detail, l.quantity, l.hours, l.rate, l.rate ? '' : l.amount]);
 
+/**
+ * Whether the lines print exactly as arranged in the form (one row each, in this order).
+ * Always so for typed-in lines. An invoice made from the rota keeps its grouped-by-day
+ * layout until its lines are moved, or one is added between them.
+ */
+function printsAsArranged(lines: FormLine[], original: Invoice | null): boolean {
+  const saved = original?.lines ?? [];
+  if (saved.some((l) => l.position != null)) return true;
+  const fromRota = saved.some((l) => l.guard_id && l.shift_date && !l.show_staff);
+  if (!fromRota) return true;
+  const kept = new Set(lines.map((l) => l.id));
+  const before = saved.filter((l) => kept.has(l.id)).map((l) => l.id);
+  return before.some((id, i) => lines[i]?.id !== id);
+}
+
 /** API body for a line. `forcedSiteId` puts every line on the invoice's own site. */
 export const linePayload = (l: FormLine, forcedSiteId?: string) => {
   const hours = parseFloat(l.hours) || 0;
@@ -504,6 +521,23 @@ export function LineItemsEditor({
       })
     );
 
+  /** Swap a line with the one above (-1) or below (+1). */
+  const moveLine = (key: string, by: -1 | 1) =>
+    onChange((prev) => {
+      const from = prev.findIndex((l) => l.key === key);
+      const to = from + by;
+      if (from < 0 || to < 0 || to >= prev.length) return prev;
+      const next = [...prev];
+      [next[from], next[to]] = [next[to], next[from]];
+      return next;
+    });
+
+  const insertBelow = (key: string) =>
+    onChange((prev) => {
+      const at = prev.findIndex((l) => l.key === key) + 1;
+      return [...prev.slice(0, at), emptyLine(), ...prev.slice(at)];
+    });
+
   const optionsFor = (siteId: string, siteName?: string): Option[] => {
     if (!siteId || siteOptions.some((o) => o.value === siteId)) return siteOptions;
     return [{ value: siteId, label: siteName || `Site #${siteId}` }, ...siteOptions];
@@ -550,18 +584,56 @@ export function LineItemsEditor({
                 >
                   Line {idx + 1}
                 </span>
-                {allowEmpty || lines.length > 1 ? (
+                <div className="flex items-center gap-1">
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    aria-label={`Remove line ${idx + 1}`}
-                    onClick={() => onChange((prev) => prev.filter((l) => l.key !== line.key))}
+                    className="h-7 px-2"
+                    aria-label={`Move line ${idx + 1} up`}
+                    title="Move up"
+                    disabled={idx === 0}
+                    onClick={() => moveLine(line.key, -1)}
                   >
-                    <Trash2 className="size-3.5" />
+                    <ArrowUp className="size-3.5" />
                   </Button>
-                ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2"
+                    aria-label={`Move line ${idx + 1} down`}
+                    title="Move down"
+                    disabled={idx === lines.length - 1}
+                    onClick={() => moveLine(line.key, 1)}
+                  >
+                    <ArrowDown className="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    aria-label={`Add a line below line ${idx + 1}`}
+                    title="Add a line below this one"
+                    onClick={() => insertBelow(line.key)}
+                  >
+                    <Plus className="size-3.5 mr-1" /> Add below
+                  </Button>
+                  {allowEmpty || lines.length > 1 ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      aria-label={`Remove line ${idx + 1}`}
+                      title="Remove line"
+                      onClick={() => onChange((prev) => prev.filter((l) => l.key !== line.key))}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  ) : null}
+                </div>
               </div>
               <div
                 className={cn(
@@ -1178,7 +1250,12 @@ export function InvoiceFormDialog({
       const p = linePayload(l, forcedSite);
       await api.invoices.updateLine(id, l.id as number, p);
     }
-    for (const l of added) await api.invoices.addLine(id, addLinePayload(l, forcedSite));
+    const newIds = new Map<string, number>();
+    for (const l of added) newIds.set(l.key, (await api.invoices.addLine(id, addLinePayload(l, forcedSite))).id);
+    const kept = lines.filter((l) => l.id != null || newIds.has(l.key));
+    if (kept.length && printsAsArranged(kept, original)) {
+      await api.invoices.orderLines(id, kept.map((l) => l.id ?? (newIds.get(l.key) as number)));
+    }
     const inv = await api.invoices.get(id);
     toast.success(`Invoice ${invoiceLabel(inv)} saved`);
     return inv;
@@ -1582,6 +1659,7 @@ function buildPreviewInvoice({
 }): Invoice {
   const now = new Date().toISOString();
   const siteName = new Map(sites.map((s) => [String(s.id), s.name]));
+  const arranged = printsAsArranged(lines, original);
   const previewLines: InvoiceLine[] = lines.map((l, i) => {
     const siteId = forcedSite || l.site_id;
     return {
@@ -1608,6 +1686,7 @@ function buildPreviewInvoice({
       amount: lineAmount(l),
       allowance_amount: l.allowance || 0,
       created_at: now,
+      position: arranged ? i : null,
       site_name: (siteId && siteName.get(siteId)) || l.site_name || null,
     };
   });

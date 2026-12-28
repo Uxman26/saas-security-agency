@@ -1987,9 +1987,14 @@ class InvoiceLineResponse(InvoiceLineBase):
     guard_name: Optional[str] = None
     show_staff: Optional[bool] = None
     shift_timing: Optional[str] = None
+    position: Optional[int] = None
 
     class Config:
         from_attributes = True
+
+class InvoiceLineOrder(BaseModel):
+    """Every line of the invoice, in the order it should print."""
+    line_ids: List[int] = Field(min_length=1, max_length=2000)
 
 class InvoiceLineUpdate(BaseModel):
     site_id: Optional[int] = None

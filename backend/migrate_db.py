@@ -506,7 +506,7 @@ def _ensure_contractor_general_columns():
 
 
 def _ensure_invoice_cc_and_line_flags():
-    """clients/sites.invoice_cc_emails; invoice_lines.show_staff and break_minutes."""
+    """clients/sites.invoice_cc_emails; invoice_lines.show_staff, break_minutes and position."""
     try:
         from sqlalchemy import inspect, text
         from app.database import engine
@@ -518,6 +518,8 @@ def _ensure_invoice_cc_and_line_flags():
             # NULL = hidden: existing (rota) lines stop showing staff names.
             ("invoice_lines", "show_staff", "BOOLEAN"),
             ("invoice_lines", "break_minutes", "INTEGER"),
+            # NULL = not arranged by hand: existing invoices keep their layout until saved.
+            ("invoice_lines", "position", "INTEGER"),
         ):
             if not insp.has_table(table):
                 continue

@@ -1,5 +1,6 @@
 import json
 from datetime import date, datetime, timedelta, timezone
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, noload
 from fastapi import HTTPException
 from typing import List, Optional, Any, Dict
@@ -554,7 +555,7 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: 
         client_bank_service.apply_account_to_invoice(db, inv, account=account, company=company if not account else None)
     db.add(inv)
     db.flush()
-    for ld in lines_data:
+    for position, ld in enumerate(lines_data):
         site_id = ld.get("site_id") if isinstance(ld, dict) else ld.site_id
         if invoice_site is not None:
             site_id = invoice_site.id
@@ -615,6 +616,7 @@ def create_invoice(db: Session, data: InvoiceCreate, user_id: int, fill_blanks: 
                 # Staff picked by hand on a custom line: print their name.
                 show_staff=True if guard_id else None,
                 break_minutes=break_minutes or None,
+                position=position,
             )
         )
     recalc_invoice_totals(db, inv)
@@ -868,6 +870,30 @@ def update_invoice(db: Session, invoice_id: int, data: InvoiceUpdate, user_id: i
     return inv
 
 
+def ordered_lines(lines) -> list:
+    """Lines in the order they were arranged, else by date with undated ones last."""
+    lines = list(lines)
+    if any(ln.position is not None for ln in lines):
+        return sorted(lines, key=lambda x: (x.position is None, x.position or 0, x.id))
+    return sorted(lines, key=lambda x: (x.shift_date is None, x.shift_date or date.min, x.id))
+
+
+def reorder_invoice_lines(db: Session, invoice_id: int, line_ids: List[int], user_id: int) -> Invoice:
+    """Store the order the lines were arranged in. Lines not named go after the named ones."""
+    inv = get_invoice(db, invoice_id, user_id)
+    by_id = {ln.id: ln for ln in inv.lines}
+    if len(set(line_ids)) != len(line_ids) or any(i not in by_id for i in line_ids):
+        raise HTTPException(status_code=400, detail="The invoice's lines have changed. Reload it and try again.")
+    named = set(line_ids)
+    rest = [ln.id for ln in ordered_lines(inv.lines) if ln.id not in named]
+    for position, line_id in enumerate([*line_ids, *rest]):
+        by_id[line_id].position = position
+    log_invoice_audit(db, inv.company_id, user_id, inv.id, "lines_reordered", {"line_ids": [*line_ids, *rest]})
+    db.commit()
+    db.refresh(inv)
+    return inv
+
+
 def add_invoice_line(db: Session, invoice_id: int, data: InvoiceLineBase, user_id: int) -> InvoiceLine:
     company = get_company_by_user_id(db, user_id)
     inv = db.query(Invoice).filter(Invoice.id == invoice_id, Invoice.company_id == company.id).first()
@@ -886,8 +912,11 @@ def add_invoice_line(db: Session, invoice_id: int, data: InvoiceLineBase, user_i
     amount = round(hours * rate + allowance, 2)
     if data.amount and rate == 0:
         amount = round(float(data.amount), 2)
+    # On an invoice arranged by hand a new line goes last; otherwise it has no fixed place.
+    last_position = db.query(func.max(InvoiceLine.position)).filter(InvoiceLine.invoice_id == invoice_id).scalar()
     line = InvoiceLine(
         invoice_id=invoice_id,
+        position=None if last_position is None else last_position + 1,
         site_id=data.site_id,
         guard_id=data.guard_id,
         shift_date=data.shift_date,
@@ -1495,6 +1524,9 @@ def regenerate_from_rota(db: Session, invoice_id: int, user_id: int, period_star
         if _is_rota_line(ln):
             db.delete(ln)
             removed += 1
+        else:
+            # Back to the grouped-by-day layout: the old arrangement was of the old shifts.
+            ln.position = None
     db.flush()
     allowance_inv = db.query(Allowance).filter(Allowance.company_id == company.id, Allowance.in_invoice == True).all()
     _add_rota_lines(db, company.id, inv, details, sites, client, allowance_inv)
@@ -1695,6 +1727,7 @@ def duplicate_invoice(db: Session, invoice_id: int, user_id: int) -> Invoice:
                 allowance_amount=ln.allowance_amount or 0,
                 show_staff=getattr(ln, "show_staff", None),
                 break_minutes=getattr(ln, "break_minutes", None),
+                position=ln.position,
             )
         )
     db.flush()

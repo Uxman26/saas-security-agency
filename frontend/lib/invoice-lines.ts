@@ -52,7 +52,62 @@ function fmtDayLabel(iso: string) {
   return formatDateUK(iso) || iso;
 }
 
+function dayRow(key: string, group: InvoiceLine[]): InvoiceDayRow {
+  const first = group[0];
+  const iso = first.shift_date!;
+  const timing = lineTiming(first);
+  // Operatives is the Qty typed in: left blank (or 0), none are shown, even with staff picked.
+  const qty = group.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
+  return {
+    key: `d:${key}`,
+    shiftDate: iso,
+    label: fmtDayLabel(iso),
+    description: (first.description || '').trim() || 'Security services',
+    siteNames: [...new Set(group.map((l) => l.site_name).filter((s): s is string => !!s))],
+    timings: timing ? [timing] : [],
+    operatives: qty || null,
+    hours: group.reduce((n, l) => n + (l.hours || 0), 0),
+    rate: Number(first.rate || 0),
+    rateIsBlended: false,
+    amount: group.reduce((n, l) => n + (l.amount || 0), 0),
+    serviceDetail: (first.service_detail || '').trim(),
+    staffNames: staffNames(group),
+  };
+}
+
+function undatedRow(ln: InvoiceLine): InvoiceDayRow {
+  // No description typed: the Date cell stays blank ("—") rather than saying "Charge".
+  const label = ln.description || ((ln.allowance_amount ?? 0) > 0 ? 'Allowance' : '');
+  return {
+    key: `u:${ln.id}`,
+    shiftDate: null,
+    label,
+    description: label,
+    siteNames: ln.site_name ? [ln.site_name] : [],
+    timings: [lineTiming(ln)].filter((t): t is string => !!t),
+    // A hand-entered line's Qty is the number of staff; a bare allowance has none.
+    operatives: ln.hours || ln.rate ? Number(ln.quantity) || null : null,
+    hours: ln.hours || 0,
+    rate: ln.rate ? Number(ln.rate) : null,
+    rateIsBlended: false,
+    amount: ln.amount || 0,
+    serviceDetail: (ln.service_detail || '').trim(),
+    staffNames: staffNames([ln]),
+  };
+}
+
+/**
+ * The rows an invoice prints. Mirrored for the PDF and email by _group_lines_by_day() in
+ * backend/app/services/invoice_pdf.py.
+ */
 export function groupInvoiceLines(lines: InvoiceLine[]): InvoiceDayRow[] {
+  // Lines arranged by hand: one row each, in that order, never merged.
+  if (lines.some((l) => l.position != null)) {
+    return [...lines]
+      .sort((a, b) => (a.position ?? Infinity) === (b.position ?? Infinity) ? a.id - b.id : (a.position ?? Infinity) - (b.position ?? Infinity))
+      .map((l) => (l.shift_date ? dayRow(String(l.id), [l]) : undatedRow(l)));
+  }
+
   // One row per kind of shift on a day: same date, description, timing, rate and site.
   // Several operatives on the same shift share a row; a night shift and an afternoon
   // shift on the same day stay separate, so the bill shows what was actually worked.
@@ -77,60 +132,12 @@ export function groupInvoiceLines(lines: InvoiceLine[]): InvoiceDayRow[] {
     }
   }
 
-  const rows: InvoiceDayRow[] = [];
-
   const ordered = [...groups.entries()].sort(([, a], [, b]) => {
     const d = a[0].shift_date!.localeCompare(b[0].shift_date!);
     if (d) return d;
     return (a[0].shift_start || '').localeCompare(b[0].shift_start || '');
   });
 
-  for (const [key, group] of ordered) {
-    const first = group[0];
-    const iso = first.shift_date!;
-    const hours = group.reduce((n, l) => n + (l.hours || 0), 0);
-    const amount = group.reduce((n, l) => n + (l.amount || 0), 0);
-    // Operatives is the Qty typed in: left blank (or 0), none are shown, even with staff picked.
-    const qty = group.reduce((n, l) => n + (Number(l.quantity) || 0), 0);
-    const siteNames = [...new Set(group.map((l) => l.site_name).filter((s): s is string => !!s))];
-    const timing = lineTiming(first);
-    rows.push({
-      key: `d:${key}`,
-      shiftDate: iso,
-      label: fmtDayLabel(iso),
-      description: (first.description || '').trim() || 'Security services',
-      siteNames,
-      timings: timing ? [timing] : [],
-      operatives: qty || null,
-      hours,
-      rate: Number(first.rate || 0),
-      rateIsBlended: false,
-      amount,
-      serviceDetail: (first.service_detail || '').trim(),
-      staffNames: staffNames(group),
-    });
-  }
-
   // Allowances and hand-entered charges keep their own row, after the work.
-  for (const ln of undated) {
-    rows.push({
-      key: `u:${ln.id}`,
-      shiftDate: null,
-      // No description typed: the Date cell stays blank ("—") rather than saying "Charge".
-      label: ln.description || ((ln.allowance_amount ?? 0) > 0 ? 'Allowance' : ''),
-      description: ln.description || ((ln.allowance_amount ?? 0) > 0 ? 'Allowance' : ''),
-      siteNames: ln.site_name ? [ln.site_name] : [],
-      timings: [lineTiming(ln)].filter((t): t is string => !!t),
-      // A hand-entered line's Qty is the number of staff; a bare allowance has none.
-      operatives: ln.hours || ln.rate ? Number(ln.quantity) || null : null,
-      hours: ln.hours || 0,
-      rate: ln.rate ? Number(ln.rate) : null,
-      rateIsBlended: false,
-      amount: ln.amount || 0,
-      serviceDetail: (ln.service_detail || '').trim(),
-      staffNames: staffNames([ln]),
-    });
-  }
-
-  return rows;
+  return [...ordered.map(([key, group]) => dayRow(key, group)), ...undated.map(undatedRow)];
 }

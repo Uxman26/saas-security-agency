@@ -1732,6 +1732,9 @@ class InvoiceLine(Base):
     show_staff = Column(Boolean, nullable=True)
     # Unpaid break taken off a custom line's Start-End hours; display only (hours is stored).
     break_minutes = Column(Integer, nullable=True)
+    # Place on the invoice, as arranged in the form. Once any line has one, lines print one
+    # row each in this order; NULL throughout (rota invoices) keeps the grouped-by-day view.
+    position = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     invoice = relationship("Invoice", back_populates="lines")
     site = relationship("Site", back_populates="invoice_lines")

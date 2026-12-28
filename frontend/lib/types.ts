@@ -2415,6 +2415,8 @@ export interface InvoiceLine {
   show_staff?: boolean | null;
   /** Unpaid break (minutes) taken off a custom line's Start-End hours. */
   break_minutes?: number | null;
+  /** Place on the invoice when the lines were arranged by hand; null = grouped by day. */
+  position?: number | null;
 }
 
 export interface InvoiceAuditEntry {

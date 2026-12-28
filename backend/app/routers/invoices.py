@@ -18,6 +18,7 @@ from app.schemas import (
     InvoiceLineBase,
     InvoiceLineResponse,
     InvoiceUpdate,
+    InvoiceLineOrder,
     InvoiceLineUpdate,
     InvoiceAuditEntry,
     InvoiceStatementResponse,
@@ -165,7 +166,7 @@ def _serialize_invoice(
         rota_generated = invoice_service.rota_generation_meta(db, inv.company_id, inv.id) is not None
     lines_out: list[InvoiceLineResponse] = []
     if include_lines:
-        for ln in sorted(inv.lines, key=lambda x: (x.shift_date is None, x.shift_date or date.min, x.id)):
+        for ln in invoice_service.ordered_lines(inv.lines):
             site = getattr(ln, "site", None)
             g = getattr(ln, "guard", None)
             lines_out.append(
@@ -190,6 +191,7 @@ def _serialize_invoice(
                     show_staff=bool(getattr(ln, "show_staff", None)),
                     break_minutes=getattr(ln, "break_minutes", None),
                     shift_timing=_shift_timing(ln),
+                    position=ln.position,
                 )
             )
     co = inv.company
@@ -703,6 +705,17 @@ def update_line(
         show_staff=bool(getattr(line, "show_staff", None)),
         break_minutes=getattr(line, "break_minutes", None),
     )
+
+
+@router.put("/{invoice_id}/line-order", response_model=InvoiceResponse)
+def reorder_lines(
+    invoice_id: int,
+    data: InvoiceLineOrder,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "line_edit")),
+):
+    inv = invoice_service.reorder_invoice_lines(db, invoice_id, data.line_ids, current_user.id)
+    return _serialize_invoice(inv, True, db)
 
 
 @router.delete("/{invoice_id}/lines/{line_id}", status_code=status.HTTP_204_NO_CONTENT)

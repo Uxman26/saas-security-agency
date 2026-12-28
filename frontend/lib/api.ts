@@ -1671,6 +1671,9 @@ export const api = {
       request<import('./types').InvoiceLine>(`/invoices/${invoiceId}/lines/${lineId}`, { method: 'PUT', body: JSON.stringify(data) }),
     deleteLine: (invoiceId: number, lineId: number): Promise<void> =>
       request<void>(`/invoices/${invoiceId}/lines/${lineId}`, { method: 'DELETE' }),
+    /** Stores the order the lines print in; `lineIds` is every line, first to last. */
+    orderLines: (invoiceId: number, lineIds: number[]): Promise<Invoice> =>
+      request<Invoice>(`/invoices/${invoiceId}/line-order`, { method: 'PUT', body: JSON.stringify({ line_ids: lineIds }) }),
     create: (data: Record<string, unknown>): Promise<Invoice> =>
       request<Invoice>('/invoices', { method: 'POST', body: JSON.stringify(data) }),
     /** Next number in a client's (or billed site's) own sequence; null before the first one is typed. */

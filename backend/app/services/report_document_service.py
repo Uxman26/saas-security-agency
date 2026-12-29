@@ -201,7 +201,7 @@ def build(
                     Col("shift_end", "End", width=0.7),
                     Col("hours", "Scheduled hours", "hours"),
                     Col("actual_hours", "Hours worked", "hours"),
-                    Col("status", "Status", "status", 1.3),
+                    Col("outcome", "Status", "status", 1.3),
                     Col("late_minutes", "Late mins", "int", 0.8),
                 ],
                 rows,
@@ -228,7 +228,7 @@ def build(
                     Col("break_minutes", "Break mins", "int", 0.8),
                     Col("hours", "Scheduled hours", "hours"),
                     Col("actual_hours", "Hours worked", "hours"),
-                    Col("status", "Status", "status", 1.3),
+                    Col("outcome", "Status", "status", 1.3),
                 ],
                 data["shifts"],
                 {

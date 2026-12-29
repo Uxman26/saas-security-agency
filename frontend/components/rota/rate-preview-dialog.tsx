@@ -194,6 +194,7 @@ export function RatePreviewDialog({
         scheduledPay,
         payable,
         status,
+        cancelReason: att?.cancelReason,
         source: `${payType === 'per_job' ? 'Per job' : 'Hourly job'} · ${rateSourceLabel(sh, employee, rate)}`,
       };
     });
@@ -226,7 +227,7 @@ export function RatePreviewDialog({
             <div className="space-y-3">
               {dayRows.map(({ dk, lines }) => (
                 <div key={dk} className="rounded-xl border bg-card p-4 space-y-4">
-                  {lines.map(({ i, sh, hrs, rate, scheduledPay, payable, status, source }, idx) => {
+                  {lines.map(({ i, sh, hrs, rate, scheduledPay, payable, status, cancelReason, source }, idx) => {
                     const siteName = shiftSiteLine(sh);
                     return (
                       <div key={i} className={idx > 0 ? 'space-y-3 border-t pt-4' : 'space-y-3'}>
@@ -270,7 +271,7 @@ export function RatePreviewDialog({
                         </div>
                         <p className="text-[11px] text-muted-foreground break-words">
                           {source}
-                          {status ? ` · Attendance: ${attStatusLabel(status)}` : ' · No attendance'}
+                          {status ? ` · Attendance: ${attStatusLabel(status, cancelReason)}` : ' · No attendance'}
                           {status === 'on_time' || status === 'late'
                             ? ` · Payable ${formatMoney(payable)}`
                             : ' · Payable £0.00'}

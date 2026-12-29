@@ -19,7 +19,7 @@ import { downloadPlannerRotaCsv, downloadPlannerRotaPdf } from '@/lib/rota-plann
 import { renderShiftPreviewPng } from '@/lib/shift-preview-image';
 import { downloadBlob } from '@/lib/download-blob';
 import type { AttStatus, AttendanceRec, EmployeeRec, RotaViewMode, ShiftAdjustment, ShiftRec, ShiftType } from '@/lib/rota-shifts-types';
-import { OPEN_EMP_ID, SHIFT_COLOR_OPTS, SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, classifyShiftType, hasAgreedHours, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
+import { CANCEL_REASON_OPTS, OPEN_EMP_ID, SHIFT_COLOR_OPTS, SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, classifyShiftType, hasAgreedHours, isCancelledStatus, normalizeCancelReason, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
 import type { OvertimeRequest, RotaPlanListItem } from '@/lib/types';
 import { OvertimeReviewDialog } from '@/components/overtime/overtime-parts';
 import { AddBookingsDialog } from '@/components/rota/add-bookings-dialog';
@@ -177,21 +177,21 @@ const ROTA_STICKY_PUBLISH_BG = {
   isolation: 'isolate',
 } as const;
 
-// Cancelled appears once in the Status list. Whether it was paid is a second question,
-// asked underneath, because the two cancellations behave differently in payroll and the
-// planner stores them as separate statuses.
 /** Toolbar filters shrink together so they stay on one line. */
 const filterCls =
   'h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-1.5 text-xs max-sm:h-9 max-sm:w-full sm:max-w-[190px]';
 /** Marks a filter dropdown that is narrowing the grid, so a leftover filter is easy to spot. */
 const FILTER_ACTIVE_CLS = 'border-primary bg-primary/10 font-semibold text-primary';
 
+// "Others" appears once in the Status list. What happened, and whether it was paid, are
+// asked underneath: the paid and unpaid ones behave differently in payroll, so the planner
+// stores them as separate statuses (cancelled / cancelled_paid).
 const ATT_STATUS_OPTIONS: { value: AttStatus; label: string }[] = [
   { value: 'on_time', label: 'On time' },
   { value: 'late', label: 'Late' },
   { value: 'absent', label: 'Absent' },
   { value: 'no_show', label: 'No show' },
-  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'cancelled', label: 'Others' },
   // Booked at short notice and already on site (counts as present): staff and client hours
   // are entered separately, and the arrival time is the book-on.
   { value: 'last_min_cover', label: 'Last-Minute Booking' },
@@ -202,7 +202,7 @@ const ATT_PAYMENT_OPTIONS: { value: AttStatus; label: string }[] = [
   { value: 'cancelled_paid', label: 'Paid' },
 ];
 
-/** What the Status select shows: both cancellations sit under the one "Cancelled" entry. */
+/** What the Status select shows: paid and unpaid cancellations sit under the one "Others" entry. */
 function attStatusChoice(status: AttStatus | string): AttStatus {
   return isCancelledStatus(status) ? 'cancelled' : (status as AttStatus);
 }
@@ -947,7 +947,7 @@ export function RotaCalendarClient() {
     (f: PlannerFilters, empId: string, dk: string, idx: number, sh: ShiftRec) => {
       if (f.status !== 'all') {
         const a = state.attendance[attKey(empId, dk, idx)];
-        if (!a || normalizeAttStatus(a.status) !== f.status) return false;
+        if (!a || attStatusChoice(normalizeAttStatus(a.status) ?? '') !== f.status) return false;
       }
       if (f.site !== 'all' && (sh.site || '').trim().toLowerCase() !== f.site.toLowerCase()) return false;
       if (f.type !== 'all' && normalizeShiftType(sh.shiftType) !== f.type) return false;
@@ -1095,7 +1095,7 @@ export function RotaCalendarClient() {
     forEachPassingShift(without('status'), (e, dk, idx) => {
       const a = state.attendance[attKey(e.id, dk, idx)];
       const st = a ? normalizeAttStatus(a.status) : null;
-      if (st) present.add(st);
+      if (st) present.add(attStatusChoice(st));
     });
     if (statusFilter !== 'all') present.add(statusFilter);
     return ATT_STATUS_OPTIONS.filter((o) => present.has(o.value));
@@ -1669,6 +1669,7 @@ export function RotaCalendarClient() {
           paidHours: hasAgreedHours(status) ? ex.paidHours ?? '' : undefined,
           clientHours: hasAgreedHours(status) ? ex.clientHours ?? '' : undefined,
           arrivedAt: status === 'last_min_cover' ? ex.arrivedAt : undefined,
+          cancelReason: isCancelledStatus(status) ? normalizeCancelReason(ex.cancelReason) : undefined,
           note: isCancelledStatus(status) ? ex.note ?? '' : ex.note,
         }
       : null;
@@ -1685,6 +1686,7 @@ export function RotaCalendarClient() {
             si: idx,
             paidHours: hasAgreedHours(status) ? '' : undefined,
             clientHours: hasAgreedHours(status) ? '' : undefined,
+            cancelReason: isCancelledStatus(status) ? 'cancelled' : undefined,
           }
     );
     setAttOpen(true);
@@ -1724,11 +1726,7 @@ export function RotaCalendarClient() {
     const status = normalizeAttStatus(attRec.status) || attRec.status;
     const noteTrimmed = (attRec.note || '').trim();
     if (status !== 'on_time' && !noteTrimmed) {
-      toast.error(
-        isCancelledStatus(status)
-          ? 'A cancellation note is required'
-          : 'Note is required for Late, Absent, No show and Last-Minute Booking'
-      );
+      toast.error('Note is required for Late, Absent, No show, Others and Last-Minute Booking');
       return;
     }
     // A paid cancellation / Last-Minute Booking needs separate staff-pay and client-bill
@@ -1736,7 +1734,7 @@ export function RotaCalendarClient() {
     let paidHours: string | undefined;
     let clientHours: string | undefined;
     if (hasAgreedHours(status)) {
-      const what = status === 'last_min_cover' ? 'this last-minute booking' : 'this cancellation';
+      const what = status === 'last_min_cover' ? 'this last-minute booking' : 'this shift';
       const rawPaid = String(attRec.paidHours ?? '').trim();
       const nPaid = Number(rawPaid);
       if (!rawPaid || !Number.isFinite(nPaid) || nPaid < 0 || nPaid > 24) {
@@ -1770,6 +1768,7 @@ export function RotaCalendarClient() {
       paidHours,
       clientHours,
       arrivedAt: status === 'last_min_cover' ? attRec.arrivedAt : undefined,
+      cancelReason: isCancelledStatus(status) ? normalizeCancelReason(attRec.cancelReason) : undefined,
     };
     if (isCancelledStatus(status) || status === 'last_min_cover') {
       // Cancelled: nothing was worked. Last-Minute Booking: on site, paid the hours entered.
@@ -1871,6 +1870,7 @@ export function RotaCalendarClient() {
               hours: rec.hours,
               paid_hours: rec.paidHours,
               client_hours: rec.clientHours,
+              cancel_reason: rec.cancelReason,
               arrived_at: rec.status === 'last_min_cover' ? rec.arrivedAt : undefined,
             });
             attOk = true;
@@ -1985,6 +1985,7 @@ export function RotaCalendarClient() {
             hours: rec.hours,
             paid_hours: rec.paidHours,
             client_hours: rec.clientHours,
+            cancel_reason: rec.cancelReason,
             ...(time ? { clock_out: time } : { clear_clock_out: true }),
           });
           ok = true;
@@ -3625,6 +3626,7 @@ export function RotaCalendarClient() {
                               att
                                 ? attendanceStatusLine({
                                     status: att.status,
+                                    cancelReason: att.cancelReason,
                                     lateMinutes:
                                       normalizeAttStatus(att.status) === 'late' ? att.lateMinutes : 0,
                                   })
@@ -5009,6 +5011,7 @@ export function RotaCalendarClient() {
                         ...attRec,
                         status: next,
                         arrivedAt,
+                        cancelReason: undefined,
                         paidHours: sh ? calcHours({ ...sh, start: arrivedAt || sh.start }).toFixed(2) : '',
                         clientHours: sh ? clientChargeableHours({ ...sh, start: sh.scheduledStart || sh.start }).toFixed(2) : '',
                       });
@@ -5026,7 +5029,7 @@ export function RotaCalendarClient() {
                         start: lateM > 0 ? addMinutesToTime(scheduled, lateM) : scheduled,
                       }).toFixed(2);
                     }
-                    // Leaving Cancelled drops the agreed figure, so a shift that goes back
+                    // Leaving Others drops the agreed figure, so a shift that goes back
                     // to worked cannot be paid on hours nobody agreed to any more.
                     setAttRec({
                       ...attRec,
@@ -5035,6 +5038,7 @@ export function RotaCalendarClient() {
                       arrivedAt: undefined,
                       paidHours: isCancelledStatus(next) ? attRec.paidHours : undefined,
                       clientHours: isCancelledStatus(next) ? attRec.clientHours : undefined,
+                      cancelReason: isCancelledStatus(next) ? normalizeCancelReason(attRec.cancelReason) : undefined,
                     });
                   }}
                 >
@@ -5047,6 +5051,21 @@ export function RotaCalendarClient() {
               </div>
               {isCancelledStatus(attRec.status) ? (
                 <>
+                  <div className="space-y-1">
+                    <LabelMini>Reason</LabelMini>
+                    <select
+                      aria-label="Reason"
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                      value={normalizeCancelReason(attRec.cancelReason)}
+                      onChange={(e) => setAttRec({ ...attRec, cancelReason: normalizeCancelReason(e.target.value) })}
+                    >
+                      {CANCEL_REASON_OPTS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="space-y-1">
                     <LabelMini>Payment Status</LabelMini>
                     <select
@@ -5209,7 +5228,7 @@ export function RotaCalendarClient() {
               )}
               <div className="space-y-1">
                 <LabelMini>
-                  {isCancelledStatus(attRec.status) ? 'Cancellation Note' : 'Note'}
+                  Note
                   {attRec.status !== 'on_time' ? ' (required)' : ' (optional)'}
                 </LabelMini>
                 <textarea
@@ -5218,7 +5237,7 @@ export function RotaCalendarClient() {
                   onChange={(e) => setAttRec({ ...attRec, note: e.target.value })}
                   placeholder={
                     isCancelledStatus(attRec.status)
-                      ? 'Enter cancellation reason or notes'
+                      ? 'What happened'
                       : attRec.status === 'on_time'
                         ? 'Optional note'
                         : attRec.status === 'last_min_cover'
@@ -5447,7 +5466,7 @@ export function RotaCalendarClient() {
               hasEarlyFinish && canLogEarlyFinish
                 ? item('ef-undo', Undo2, 'Undo Finished Early', () => clearShiftEarlyFinish(empId, dk, idx), 'danger')
                 : null,
-              canEditRota ? item('cancel', Ban, 'Cancelled', () => startCancel(empId, dk, idx)) : null,
+              canEditRota ? item('cancel', Ban, 'Others', () => startCancel(empId, dk, idx)) : null,
             ].filter(Boolean);
             return (
               <>

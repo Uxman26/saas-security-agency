@@ -4,14 +4,13 @@ from io import BytesIO
 from typing import Any, List
 
 from app.schemas import RotaDetailResponse, RotaSummaryRow
+from app.services.cancel_reasons import cancelled_label
 
 _STATUS_LABELS = {
     "on_time": "On time",
     "late": "Late",
     "absent": "Absent",
     "no_show": "No show",
-    "cancelled": "Cancelled (not paid)",
-    "cancelled_paid": "Cancelled (paid)",
     "last_min_cover": "Last-minute booking",
 }
 
@@ -93,7 +92,10 @@ def _shift_cell_html(shift: dict[str, Any], att: dict[str, Any] | None) -> str:
         lines.append(f"<i>{escape(label)}</i>")
     status = (att or {}).get("status")
     if status:
-        text = escape(_STATUS_LABELS.get(str(status), str(status).replace("_", " ").title()))
+        text = escape(
+            cancelled_label(status, (att or {}).get("cancelReason"))
+            or _STATUS_LABELS.get(str(status), str(status).replace("_", " ").title())
+        )
         color = _STATUS_COLORS.get(str(status))
         lines.append(f'<font color="{color}"><b>{text}</b></font>' if color else text)
     note = ((att or {}).get("note") or "").strip()
@@ -349,7 +351,7 @@ def export_rota_xlsx(details: List[RotaDetailResponse], summary: List[RotaSummar
                 d.break_minutes,
                 d.shift_type,
                 d.hours,
-                d.attendance_status,
+                cancelled_label(d.attendance_status, d.cancel_reason) or d.attendance_status,
                 d.late_minutes or "",
             ]
         )
@@ -399,7 +401,7 @@ def export_rota_pdf(details: List[RotaDetailResponse], summary: List[RotaSummary
                     sh,
                     d.shift_type,
                     f"{d.hours:.1f}",
-                    d.attendance_status,
+                    cancelled_label(d.attendance_status, d.cancel_reason) or d.attendance_status,
                 ]
             )
         t = Table(data, repeatRows=1)

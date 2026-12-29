@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Company, Guard
 from app.services import payroll_service
+from app.services.cancel_reasons import cancelled_label
 
 PAYMENT_MODE_LABELS = {
     "100_bank": "100% Bank",
@@ -27,8 +28,6 @@ ATT_LABELS = {
     "late": "Late",
     "absent": "Absent",
     "no_show": "No show",
-    "cancelled": "Cancelled (not paid)",
-    "cancelled_paid": "Cancelled (paid)",
     "last_min_cover": "Last-minute booking",
     "pending": "Not marked",
     "scheduled": "Upcoming",
@@ -351,7 +350,8 @@ def render_payroll_preview_pdf(
                 f"{s.shift_start or ''}–{s.shift_end or ''}",
                 f"-{s.break_minutes}m" if s.break_minutes else "—",
                 f"{s.hours:.2f}",
-                ATT_LABELS.get(s.attendance_status, s.attendance_status),
+                cancelled_label(s.attendance_status, s.cancel_reason)
+                or ATT_LABELS.get(s.attendance_status, s.attendance_status),
                 (_money(s.shift_rate) + ("/job" if getattr(s, "pay_type", None) == "per_job" else "/hr")) if s.shift_rate else "—",
                 _money(s.amount),
             ]

@@ -110,6 +110,29 @@ export type AttStatus =
 
 export const CANCELLED_STATUSES: readonly AttStatus[] = ['cancelled', 'cancelled_paid'];
 
+/**
+ * "Others" on the rota: what happened on a shift stored as cancelled / cancelled_paid. The
+ * status alone still decides pay and billing. To offer another reason, add it here and to
+ * CANCEL_REASONS in backend/app/services/cancel_reasons.py.
+ */
+export const CANCEL_REASON_OPTS = [
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'fell_asleep', label: 'Fell asleep' },
+  { value: 'late_arrival', label: 'Late arrival' },
+] as const;
+
+export type CancelReason = (typeof CANCEL_REASON_OPTS)[number]['value'];
+
+/** Cancellations recorded before reasons existed read as plain "Cancelled". */
+export function normalizeCancelReason(value: unknown): CancelReason {
+  return CANCEL_REASON_OPTS.find((o) => o.value === value)?.value ?? 'cancelled';
+}
+
+export function cancelReasonLabel(value: unknown): string {
+  const reason = normalizeCancelReason(value);
+  return CANCEL_REASON_OPTS.find((o) => o.value === reason)!.label;
+}
+
 export function isCancelledStatus(s: AttStatus | string | null | undefined): boolean {
   return s === 'cancelled' || s === 'cancelled_paid';
 }
@@ -132,6 +155,8 @@ export type AttendanceRec = {
   paidHours?: string;
   /** Hours billed to the client on a paid cancellation / Last-Minute Booking. */
   clientHours?: string;
+  /** "Others" (cancelled) only: what happened. */
+  cancelReason?: CancelReason;
   /** Last-Minute Booking only: when the cover arrived (HH:MM); paid hours are worked out from it. */
   arrivedAt?: string;
   /** HH:MM they clocked out (booked off). Unset until a clock out is recorded. */

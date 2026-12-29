@@ -9,6 +9,7 @@ from datetime import datetime, date, timezone, timedelta, time
 from zoneinfo import ZoneInfo
 from app.models import Attendance, Assignment, Guard, Site, User, ShiftOvertimeLog, ShiftEarlyFinishLog, ShiftLateLog
 from app.schemas import AttendanceCreate, BookingOnOff, AttendanceUpdate, AttendanceByShiftRequest, AttendanceClearByShiftRequest, AttendanceResponse
+from app.services.cancel_reasons import planner_cancel_reason, validated_cancel_reason
 from app.services.company_service import get_company_by_user_id
 from app.services.shift_adjustment_service import find_assignment
 
@@ -43,7 +44,7 @@ ALLOWED_STATUS = {
 }
 STATUS_ALIASES = {"present": "on_time", "cancelled_unpaid": CANCELLED_UNPAID}
 
-NOTE_REQUIRED_DETAIL = "Note is required for Late, Absent, No show, and Cancelled"
+NOTE_REQUIRED_DETAIL = "Note is required for Late, Absent, No show, and Others"
 # Keep in sync with mobile `BookOnRules.earlyWindow` (5 minutes).
 EARLY_BOOK_ON_MINUTES = 5
 # Late only after the scheduled start minute has fully passed (11:15 → late from 11:16).
@@ -493,6 +494,7 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance], company=None) -
                 note=att.note,
                 paid_hours=att.paid_hours,
                 client_hours=att.client_hours,
+                cancel_reason=att.cancel_reason,
                 created_at=att.created_at,
                 updated_at=att.updated_at,
                 updated_by_user_id=att.updated_by_user_id,
@@ -622,6 +624,7 @@ def create_attendance(db: Session, data: AttendanceCreate, user_id: int) -> Atte
     status = payload.get("status") or ""
     payload["paid_hours"] = validated_paid_hours(status, payload.get("paid_hours"))
     payload["client_hours"] = validated_client_hours(status, payload.get("client_hours"))
+    payload["cancel_reason"] = validated_cancel_reason(status, payload.get("cancel_reason"))
     note = (payload.get("note") or "").strip()
     if payload.get("status") and payload["status"] != "on_time" and not note:
         # require note for non-default statuses when creating with status
@@ -1086,6 +1089,10 @@ def update_attendance(db: Session, attendance_id: int, data: AttendanceUpdate, u
         payload["client_hours"] = validated_client_hours(
             status, payload.get("client_hours", att.client_hours)
         )
+    if "status" in payload or "cancel_reason" in payload:
+        payload["cancel_reason"] = validated_cancel_reason(
+            payload.get("status", att.status), payload.get("cancel_reason", att.cancel_reason)
+        )
     now = _utc_now()
     if "booked_at" in payload and payload["booked_at"] is not None:
         if _as_utc_naive(payload["booked_at"]) > now:
@@ -1128,6 +1135,7 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
         raise HTTPException(status_code=400, detail=NOTE_REQUIRED_DETAIL)
     paid_hours = validated_paid_hours(status, data.paid_hours)
     client_hours = validated_client_hours(status, data.client_hours)
+    cancel_reason = validated_cancel_reason(status, data.cancel_reason)
     a = find_assignment(db, company.id, data.guard_id, data.date, data.shift_start, data.site_name or "")
     if not a:
         a = _ensure_assignment_from_published_rota(
@@ -1150,6 +1158,8 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
     att.note = note or None
     att.paid_hours = paid_hours
     att.client_hours = client_hours
+    # A caller that does not send a reason leaves the recorded one alone.
+    att.cancel_reason = cancel_reason if data.cancel_reason else validated_cancel_reason(status, att.cancel_reason)
     att.updated_by_user_id = user_id
     if status != "late":
         # No longer late (e.g. Late corrected to On time): drop the lateness and put the
@@ -1324,6 +1334,9 @@ def sync_published_plan_attendance(db: Session, user_id: int, plan) -> None:
             existing[(assignment.id, guard_id)] = attendance
         attendance.status = status
         attendance.note = note or None
+        attendance.cancel_reason = planner_cancel_reason(
+            status, record.get("cancelReason") or attendance.cancel_reason
+        )
         attendance.updated_by_user_id = user_id
         if status in {"on_time", "late"} and not attendance.booked_at:
             attendance.booked_at = datetime.utcnow()

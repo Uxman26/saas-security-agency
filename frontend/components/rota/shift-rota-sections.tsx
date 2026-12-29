@@ -1,7 +1,7 @@
 'use client';
 
 import type { AttendanceRec, ShiftRec } from '@/lib/rota-shifts-types';
-import { hasAgreedHours, isCancelledStatus, shiftTypeOption } from '@/lib/rota-shifts-types';
+import { hasAgreedHours, shiftTypeOption } from '@/lib/rota-shifts-types';
 import {
   agreedClientHours,
   agreedPaidHours,
@@ -112,6 +112,7 @@ export function ShiftRotaSections({
   const worked = attStatus === 'on_time' || attStatus === 'late';
   const baseLine = attendanceStatusLine({
     status: attStatus || rawStatus,
+    cancelReason: attendance?.cancelReason,
     lateMinutes: attStatus === 'late' || rawStatus.toLowerCase() === 'late' ? lateMins : 0,
   });
   // A worked shift reads as its clock in and clock out.
@@ -217,7 +218,7 @@ export function ShiftRotaSections({
               ) : null}
               {attNote ? (
                 <div className={noteCls}>
-                  {isCancelledStatus(attStatus) ? 'Cancellation note' : 'Note'}: {attNote}
+                  Note: {attNote}
                 </div>
               ) : null}
             </div>

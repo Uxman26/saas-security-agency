@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Client, Guard, Site
+from app.services.cancel_reasons import cancelled_label
 from app.services.company_service import get_company_by_user_id
 from app.services.rota_service import list_rota_details, rota_summary
 
@@ -252,6 +253,8 @@ def shift_hours_report(
             "scheduled_hours": round(float(d.hours or 0), 2),
             "actual_hours": worked if (worked := worked_hours(d)) is not None else "",
             "status": d.attendance_status,
+            # What the Status column prints: a cancelled shift says what happened.
+            "outcome": cancelled_label(d.attendance_status, d.cancel_reason) or d.attendance_status,
             "late_minutes": d.late_minutes if d.late_minutes is not None else "",
         }
         for d in details
@@ -287,6 +290,8 @@ def attendance_report_rows(db: Session, user_id: int, start_date: date, end_date
             "scheduled_hours": d.hours,
             "actual_hours": worked if (worked := worked_hours(d)) is not None else "",
             "status": d.attendance_status,
+            # What the Status column prints: a cancelled shift says what happened.
+            "outcome": cancelled_label(d.attendance_status, d.cancel_reason) or d.attendance_status,
             "late_minutes": d.late_minutes or "",
         }
         for d in details

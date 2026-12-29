@@ -392,6 +392,7 @@ def list_rota_details(
                     att.paid_hours if att and status in AGREED_HOURS_STATUSES else None if redact_rates else agreed_early
                 ),
                 client_hours=att.client_hours if att and status in AGREED_HOURS_STATUSES else agreed_early_client,
+                cancel_reason=att.cancel_reason if att else None,
                 note=(att.note if att and att.note else None),
                 gps_verified=gps_verified_for(
                     getattr(att, "latitude", None),

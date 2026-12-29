@@ -915,7 +915,7 @@ def _ensure_company_smtp_cc_email():
 
 
 def _ensure_clock_location_columns():
-    """Site clock-in QR, company geofence rule, and how each clock event was accepted."""
+    """Site clock-in QR, company geofence rule, how each clock event was accepted, and why a shift was cancelled."""
     try:
         from sqlalchemy import inspect, text
         from app.database import engine
@@ -932,6 +932,7 @@ def _ensure_clock_location_columns():
                 ("clock_out_method", short),
                 ("clock_in_distance_m", num),
                 ("clock_out_distance_m", num),
+                ("cancel_reason", "VARCHAR(32)"),
             ],
         }
         for table, columns in wanted.items():

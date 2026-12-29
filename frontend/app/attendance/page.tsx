@@ -16,7 +16,7 @@ import { api } from '@/lib/api';
 import { BulkActionBar, BulkDeleteButton, RowCheckbox, SelectAllCheckbox, useBulkSelection } from '@/components/bulk-select';
 import type { Attendance, Guard, Assignment, Site } from '@/lib/types';
 import { attStatusLabel, lateMinutesLabel, normalizeAttStatus } from '@/lib/rota-shifts-utils';
-import { hasAgreedHours, isCancelledStatus } from '@/lib/rota-shifts-types';
+import { CANCEL_REASON_OPTS, hasAgreedHours, isCancelledStatus, normalizeCancelReason } from '@/lib/rota-shifts-types';
 import { SortableHead, TablePaginationBar } from '@/components/table-controls';
 import { DEFAULT_TABLE_PAGE_SIZE, useTableList, useTableSort } from '@/lib/use-table-list';
 import { ModulePage, ModuleTabs } from '@/components/module-layout';
@@ -94,13 +94,13 @@ const STATUS_OPTIONS = [
   { value: 'late', label: 'Late' },
   { value: 'absent', label: 'Absent' },
   { value: 'no_show', label: 'No Show' },
-  { value: 'cancelled', label: 'Cancelled - Not Paid' },
-  { value: 'cancelled_paid', label: 'Cancelled - Paid' },
+  { value: 'cancelled', label: 'Others - Not Paid' },
+  { value: 'cancelled_paid', label: 'Others - Paid' },
   { value: 'last_min_cover', label: 'Last-Minute Booking' },
 ];
 
-function displayStatus(status?: string | null) {
-  return attStatusLabel(normalizeAttStatus(status));
+function displayStatus(a: Attendance) {
+  return attStatusLabel(normalizeAttStatus(a.status), a.cancel_reason);
 }
 
 function attendanceLocation(a: Attendance): { name?: string; lat?: number; lng?: number } {
@@ -176,6 +176,7 @@ export default function AttendancePage() {
   const [bookOpen, setBookOpen] = useState(false);
   const [editRec, setEditRec] = useState<Attendance | null>(null);
   const [editStatus, setEditStatus] = useState('on_time');
+  const [editReason, setEditReason] = useState('cancelled');
   const [editNote, setEditNote] = useState('');
   const [editPaidHours, setEditPaidHours] = useState('');
   const [editClientHours, setEditClientHours] = useState('');
@@ -314,6 +315,7 @@ export default function AttendancePage() {
   const openEdit = (a: Attendance) => {
     setEditRec(a);
     setEditStatus(normalizeAttStatus(a.status) ?? 'on_time');
+    setEditReason(normalizeCancelReason(a.cancel_reason));
     setEditNote(a.note ?? '');
     setEditPaidHours(a.paid_hours == null ? '' : String(a.paid_hours));
     setEditClientHours(a.client_hours == null ? '' : String(a.client_hours));
@@ -325,11 +327,7 @@ export default function AttendancePage() {
   const handleEditSave = async () => {
     if (!editRec) return;
     if (editStatus !== 'on_time' && !editNote.trim()) {
-      toast.error(
-        isCancelledStatus(editStatus)
-          ? 'A cancellation note is required'
-          : 'Note is required for Late, Absent, No show and Last-Minute Booking'
-      );
+      toast.error('Note is required for Late, Absent, No show, Others and Last-Minute Booking');
       return;
     }
     let paidHours: number | null = null;
@@ -364,6 +362,7 @@ export default function AttendancePage() {
         note: editNote.trim() || null,
         paid_hours: paidHours,
         client_hours: clientHours,
+        cancel_reason: isCancelledStatus(editStatus) ? editReason : null,
         booked_at: fromLocalInput(editBookedAt),
         booked_off_at: fromLocalInput(editBookedOffAt),
       });
@@ -595,10 +594,10 @@ export default function AttendancePage() {
     { key: 'early', label: 'Finished Early', value: metrics.finishedEarly, icon: Clock, tone: 'warning', action: viewRecords('finished_early') },
     { key: 'ot', label: 'Overtime', value: metrics.overtime, icon: Clock, tone: 'info', action: viewRecords('overtime') },
     { key: 'late_off', label: 'Late Booked Off', value: metrics.lateBookOff, icon: Clock, tone: 'warning', action: viewRecords('late_book_off') },
-    { key: 'c_paid', label: 'Cancelled - Paid', value: metrics.cancelledPaid, icon: PoundSterling, tone: 'info', action: viewRecords('cancelled_paid') },
+    { key: 'c_paid', label: 'Others - Paid', value: metrics.cancelledPaid, icon: PoundSterling, tone: 'info', action: viewRecords('cancelled_paid') },
     {
       key: 'c_unpaid',
-      label: 'Cancelled - Not Paid',
+      label: 'Others - Not Paid',
       value: metrics.cancelledNotPaid,
       icon: AlertTriangle,
       tone: metrics.cancelledNotPaid ? 'warning' : 'muted',
@@ -864,8 +863,8 @@ export default function AttendancePage() {
                     { name: 'Late', value: metrics.late },
                     { name: 'Last-Minute Booking', value: metrics.lastMinute },
                     { name: 'No Show', value: metrics.noShow },
-                    { name: 'Cancelled - Paid', value: metrics.cancelledPaid },
-                    { name: 'Cancelled - Not Paid', value: metrics.cancelledNotPaid },
+                    { name: 'Others - Paid', value: metrics.cancelledPaid },
+                    { name: 'Others - Not Paid', value: metrics.cancelledNotPaid },
                     { name: 'Finished Early', value: metrics.finishedEarly },
                     { name: 'Overtime', value: metrics.overtime },
                   ].filter((d) => d.value > 0)}
@@ -892,7 +891,7 @@ export default function AttendancePage() {
                   {
                     key: 'payroll',
                     title: 'Payroll',
-                    description: 'On time, Late, Last-Minute Booking and Cancelled - Paid feed payable hours.',
+                    description: 'On time, Late, Last-Minute Booking and Others - Paid feed payable hours.',
                     icon: PoundSterling,
                     tone: 'positive',
                     action: { label: 'Open payroll', href: '/payroll' },
@@ -1044,7 +1043,7 @@ export default function AttendancePage() {
                               </TableCell>
                               <TableCell>{a.site_name || '—'}</TableCell>
                               <TableCell>
-                                <Pill tone={statusTone(a.status)}>{displayStatus(a.status)}</Pill>
+                                <Pill tone={statusTone(a.status)}>{displayStatus(a)}</Pill>
                               </TableCell>
                               <TableCell className="max-w-[240px] truncate">{a.note || '—'}</TableCell>
                               <TableCell className="text-right">
@@ -1300,7 +1299,7 @@ export default function AttendancePage() {
                                 {a.status ? (
                                   <div className="flex flex-col gap-1">
                                     <Pill dot tone={statusTone(a.status)}>
-                                      {displayStatus(a.status)}
+                                      {displayStatus(a)}
                                     </Pill>
                                     {hasAgreedHours(a.status) && a.paid_hours != null ? (
                                       <span className="text-xs text-muted-foreground">
@@ -1422,6 +1421,23 @@ export default function AttendancePage() {
                       </SelectContent>
                     </Select>
                   </div>
+                  {isCancelledStatus(editStatus) ? (
+                    <div className="space-y-1">
+                      <Label>Reason</Label>
+                      <Select value={editReason} onValueChange={setEditReason}>
+                        <SelectTrigger aria-label="Reason">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CANCEL_REASON_OPTS.map((o) => (
+                            <SelectItem key={o.value} value={o.value}>
+                              {o.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
                   {hasAgreedHours(editStatus) ? (
                     <>
                       <div className="space-y-1">
@@ -1458,7 +1474,7 @@ export default function AttendancePage() {
                   ) : null}
                   <div className="space-y-1">
                     <Label>
-                      {isCancelledStatus(editStatus) ? 'Cancellation Note' : 'Note'}
+                      Note
                       {editStatus !== 'on_time' ? <span className="text-destructive"> *</span> : ' (optional)'}
                     </Label>
                     <Textarea
@@ -1466,7 +1482,7 @@ export default function AttendancePage() {
                       onChange={(e) => setEditNote(e.target.value)}
                       placeholder={
                         isCancelledStatus(editStatus)
-                          ? 'Enter cancellation reason or notes'
+                          ? 'What happened'
                           : editStatus === 'on_time'
                             ? 'Optional note'
                             : 'Required for Late / Absent / No show'

@@ -2022,6 +2022,8 @@ export interface PayrollPreviewShift {
   paid_hours: number | null;
   /** Hours agreed with the client for billing on a paid cancellation. */
   client_hours?: number | null;
+  /** What happened on a cancelled shift; null on every other status. */
+  cancel_reason?: string | null;
   /** The shift's own rota'd span, kept for reference when `hours` is an agreed figure. */
   scheduled_hours: number;
   payable: boolean;
@@ -2465,6 +2467,8 @@ export interface Attendance {
   paid_hours?: number | null;
   /** Hours agreed with the client for billing on a cancelled-but-paid shift. */
   client_hours?: number | null;
+  /** What happened on a cancelled shift; null on every other status. */
+  cancel_reason?: string | null;
   updated_at?: string | null;
   updated_by_user_id?: number | null;
   updated_by_name?: string | null;

@@ -1,5 +1,6 @@
 import type { Assignment, Attendance, Guard, Site } from '@/lib/types';
 import { parseApiInstant } from '@/lib/date-format';
+import { cancelReasonLabel, isCancelledStatus } from '@/lib/rota-shifts-types';
 import { isAttendanceMarked, normalizeAttStatus } from '@/lib/rota-shifts-utils';
 
 export type AttStatusFilter =
@@ -24,9 +25,9 @@ export const ATT_STATUS_FILTERS: { value: AttStatusFilter; label: string }[] = [
   { value: 'finished_early', label: 'Finished Early' },
   { value: 'overtime', label: 'Overtime' },
   { value: 'late_book_off', label: 'Late Booked Off' },
-  { value: 'cancelled_paid', label: 'Cancelled - Paid' },
+  { value: 'cancelled_paid', label: 'Others - Paid' },
   { value: 'last_min_cover', label: 'Last-Minute Booking' },
-  { value: 'cancelled', label: 'Cancelled - Not Paid' },
+  { value: 'cancelled', label: 'Others - Not Paid' },
 ];
 
 export type AttFilters = {
@@ -74,6 +75,7 @@ export function filterAttendance(rows: Attendance[], f: AttFilters): Attendance[
         a.guard_name,
         a.site_name,
         a.status,
+        isCancelledStatus(a.status) ? cancelReasonLabel(a.cancel_reason) : '',
         a.note,
         a.updated_by_name,
         a.shift_start,

@@ -145,8 +145,8 @@ def _attendance_breakdown(db: Session, company_id: int, days: int = 30) -> list[
         "absent": "Absent",
         "present": "Present",
         "no_show": "No show",
-        "cancelled": "Cancelled (not paid)",
-        "cancelled_paid": "Cancelled (paid)",
+        "cancelled": "Others (not paid)",
+        "cancelled_paid": "Others (paid)",
         "last_min_cover": "Last-minute booking",
     }
     return [

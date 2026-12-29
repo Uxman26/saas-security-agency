@@ -55,27 +55,27 @@ function hrs(n: number): string {
 }
 
 /** Why a shift's hours count (or do not) towards totals. */
-function hoursReason(status: string | null, marked: boolean, early: boolean): string {
-  if (status === 'absent' || status === 'no_show' || status === 'cancelled') return `${attStatusLabel(status)} — counts 0`;
-  if (status === 'cancelled_paid') return 'Paid cancellation — agreed paid hours';
+function hoursReason(status: string | null, cancelReason: string | undefined, marked: boolean, early: boolean): string {
+  if (status === 'absent' || status === 'no_show' || status === 'cancelled') return `${attStatusLabel(status, cancelReason)} — counts 0`;
+  if (status === 'cancelled_paid') return `${attStatusLabel(status, cancelReason)} — agreed paid hours`;
   if (status === 'last_min_cover') return 'Last-minute booking — agreed staff hours';
   if (early) return 'Early finish — agreed payable hours';
   if (!marked) return 'Not marked — counted as scheduled';
   return 'Scheduled hours';
 }
 
-function payReason(status: string | null, marked: boolean, early: boolean): string {
-  if (status === 'cancelled_paid') return 'Paid cancellation — agreed paid hours';
+function payReason(status: string | null, cancelReason: string | undefined, marked: boolean, early: boolean): string {
+  if (status === 'cancelled_paid') return `${attStatusLabel(status, cancelReason)} — agreed paid hours`;
   if (status === 'last_min_cover') return 'Last-minute booking — agreed staff hours';
   if (early) return 'Early finish — agreed payable hours';
   if (status === 'on_time' || status === 'late') return 'Worked';
   if (!marked) return 'Not marked — not paid until attendance is marked';
-  return `${attStatusLabel(status)} — not paid`;
+  return `${attStatusLabel(status, cancelReason)} — not paid`;
 }
 
-function chargeReason(status: string | null, marked: boolean, early: boolean): string {
-  if (status === 'cancelled') return 'Cancelled (unpaid) — not charged';
-  if (status === 'cancelled_paid') return 'Paid cancellation — agreed client hours';
+function chargeReason(status: string | null, cancelReason: string | undefined, marked: boolean, early: boolean): string {
+  if (status === 'cancelled') return `${attStatusLabel(status, cancelReason)} — not charged`;
+  if (status === 'cancelled_paid') return `${attStatusLabel(status, cancelReason)} — agreed client hours`;
   if (status === 'last_min_cover') return 'Last-minute booking — agreed client hours';
   if (early) return 'Early finish — agreed chargeable hours';
   if (!marked) return 'Not marked — not charged until attendance is marked';
@@ -119,20 +119,21 @@ export function HoursBreakdownDialog({ empId, focus, onClose, showMoney }: Props
             dk,
             sh,
             status,
+            cancelReason: att?.cancelReason,
             marked,
             spanH,
             breakMin,
             counted,
-            hoursWhy: hoursReason(status, marked, early.payable != null),
+            hoursWhy: hoursReason(status, att?.cancelReason, marked, early.payable != null),
             payHrs,
             payRate,
             payType,
             payAmt,
-            payWhy: payReason(status, marked, early.payable != null),
+            payWhy: payReason(status, att?.cancelReason, marked, early.payable != null),
             chgHrs,
             chgRate,
             chgAmt,
-            chgWhy: chargeReason(status, marked, early.chargeable != null),
+            chgWhy: chargeReason(status, att?.cancelReason, marked, early.chargeable != null),
           };
         })
       );
@@ -196,7 +197,7 @@ export function HoursBreakdownDialog({ empId, focus, onClose, showMoney }: Props
                       </td>
                       <td className="align-top px-2 py-2">
                         {r.marked ? (
-                          <span className="font-medium">{attStatusLabel(r.status)}</span>
+                          <span className="font-medium">{attStatusLabel(r.status, r.cancelReason)}</span>
                         ) : (
                           <span className="font-medium text-red-600">Not marked</span>
                         )}

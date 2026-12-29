@@ -247,7 +247,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         items: [
           'Open Rotas & Shifts and create a new rota (name, date range, employees).',
           'Use Table or Timeline to place shifts with times, site, break, and rate.',
-          'Mark attendance on shifts when needed (for example On time, Late, Absent, No show, Cancelled — where available). A cancelled shift records whether it was paid; a paid cancellation also records agreed payment hours (payroll) and agreed client hours (invoicing).',
+          'Mark attendance on shifts when needed (for example On time, Late, Absent, No show, Others — where available). Others covers shifts that did not go ahead as planned: pick the reason (Cancelled, Fell asleep, Late arrival) and whether it was paid; a paid one also records agreed payment hours (payroll) and agreed client hours (invoicing).',
           'Publish the rota so shifts sync into Assignments.',
         ],
       },

@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useRotaShifts } from '@/contexts/rota-shifts-context';
 import { attKey, attStatusLabel, calcHours, fmtShortDate, initials, normalizeAttStatus } from '@/lib/rota-shifts-utils';
-import { isCancelledStatus } from '@/lib/rota-shifts-types';
+import { cancelReasonLabel, isCancelledStatus } from '@/lib/rota-shifts-types';
 import { ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
@@ -146,7 +146,7 @@ export default function RotaAttendanceReportPage() {
   }, [state, from, to, empId]);
 
   const exportCsv = () => {
-    const lines = ['date,employee,role,scheduled_start,start,end,site,hours,attendance,late_minutes,note'];
+    const lines = ['date,employee,role,scheduled_start,start,end,site,hours,attendance,late_minutes,note,reason'];
     const f = from || state.days[0];
     const t = to || state.days[state.days.length - 1];
     for (const e of state.employees) {
@@ -170,6 +170,7 @@ export default function RotaAttendanceReportPage() {
               status,
               a?.lateMinutes ?? '',
               (a?.note || '').replace(/,/g, ';'),
+              isCancelledStatus(status) ? cancelReasonLabel(a?.cancelReason) : '',
             ].join(',')
           );
         });
@@ -207,7 +208,7 @@ export default function RotaAttendanceReportPage() {
               <td>${time}</td>
               <td>${r.site || '—'}</td>
               <td>${r.hours.toFixed(2)}</td>
-              <td>${status ? attStatusLabel(status) : '—'}</td>
+              <td>${status ? attStatusLabel(status, a?.cancelReason) : '—'}</td>
               <td>${a?.lateMinutes ?? '—'}</td>
             </tr>`;
           })
@@ -217,7 +218,7 @@ export default function RotaAttendanceReportPage() {
             <h2 style="margin:0 0 6px;font-size:16px">${emp.name}</h2>
             <p style="margin:0 0 10px;color:#555;font-size:12px">
               ${emp.role || 'Staff'} · ${totalH.toFixed(1)}h total ·
-              ${onTime} on time · ${lastMin} last-minute booking · ${absent} absent · ${late} late · ${noShow} no show · ${cancelled} cancelled
+              ${onTime} on time · ${lastMin} last-minute booking · ${absent} absent · ${late} late · ${noShow} no show · ${cancelled} others
               ${lateMinutes > 0 ? ` · ${lateMinutes} late mins` : ''}
             </p>
             <table>
@@ -377,7 +378,7 @@ export default function RotaAttendanceReportPage() {
                       <span className="text-xs rounded-full bg-red-500/15 text-red-800 dark:text-red-300 px-2 py-0.5">{absent} absent</span>
                       <span className="text-xs rounded-full bg-amber-500/15 text-amber-900 dark:text-amber-200 px-2 py-0.5">{late} late</span>
                       <span className="text-xs rounded-full bg-red-600/15 text-red-900 dark:text-red-200 px-2 py-0.5">{noShow} no show</span>
-                      <span className="text-xs rounded-full bg-slate-500/15 text-slate-800 dark:text-slate-300 px-2 py-0.5">{cancelled} cancelled</span>
+                      <span className="text-xs rounded-full bg-slate-500/15 text-slate-800 dark:text-slate-300 px-2 py-0.5">{cancelled} others</span>
                       {lateMinutes > 0 ? (
                         <span className="text-xs rounded-full bg-amber-500/15 text-amber-900 dark:text-amber-200 px-2 py-0.5 tabular-nums">
                           {lateMinutes} late mins
@@ -426,7 +427,7 @@ export default function RotaAttendanceReportPage() {
                                     !status && 'bg-muted'
                                   )}
                                 >
-                                  {status ? attStatusLabel(status) : '—'}
+                                  {status ? attStatusLabel(status, a?.cancelReason) : '—'}
                                 </span>
                               </td>
                               <td className="py-2 tabular-nums">{a?.lateMinutes ?? '—'}</td>

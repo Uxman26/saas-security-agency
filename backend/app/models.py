@@ -1593,6 +1593,9 @@ class Attendance(Base):
     # Hours agreed with the client for billing on a paid cancellation. Stored separately
     # from paid_hours so payroll and invoicing can use different negotiated figures.
     client_hours = Column(Float, nullable=True)
+    # What happened on a cancelled shift (see cancel_reasons). Null on other statuses, and on
+    # cancellations recorded before reasons existed.
+    cancel_reason = Column(String(32), nullable=True)
     updated_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

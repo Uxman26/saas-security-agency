@@ -71,7 +71,7 @@ export function downloadPlannerRotaCsv(
             sh.end,
             shiftSiteLine(sh) || sh.site || '',
             hours.toFixed(2),
-            status ? attStatusLabel(status) : '',
+            status ? attStatusLabel(status, a?.cancelReason) : '',
             rate.toFixed(2),
             ...(includePayable ? [payable.toFixed(2)] : []),
             a?.note || '',

@@ -1145,7 +1145,7 @@
         "on_time": "On time",
         "late": "Late",
         "absent": "Absent",
-        "cancelled": "Cancelled",
+        "cancelled": "Others",
         "unrecorded": "Not recorded"
       }
     },
@@ -1189,7 +1189,7 @@
       "late": "Late",
       "completed": "Completed",
       "absent": "Absent",
-      "cancelled": "Cancelled"
+      "cancelled": "Others"
     },
     "today": {
       "title": "Today's shifts",

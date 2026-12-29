@@ -10,6 +10,7 @@ from app.models import Assignment, Attendance, Client, Guard, RotaPlan, ShiftLat
 from app.schemas import OpenShiftResponse, RotaPlanCopy, RotaPlanCreate, RotaPlanDetail, RotaPlanListItem, RotaPlanPublishResult, RotaPlanUpdate
 from app.services import shift_audit_service
 from app.services.recycle_bin import archive as _bin_archive
+from app.services.cancel_reasons import planner_cancel_reason
 from app.services.company_service import get_company_by_user_id
 from app.services.attendance_service import AGREED_HOURS_STATUSES, CANCELLED_PAID, CANCELLED_UNPAID, LAST_MIN_COVER
 from app.services.early_finish_hours import agreed_early_finish_hours
@@ -1241,6 +1242,7 @@ def _attendance_for_assignments(db: Session, slot_by_assignment: dict[int, str],
             "hours": "",
             "paidHours": "" if att.paid_hours is None else str(att.paid_hours),
             "clientHours": "" if att.client_hours is None else str(att.client_hours),
+            "cancelReason": planner_cancel_reason(att.status, att.cancel_reason),
             "note": (att.note or ""),
             "empId": emp_id,
             "dk": dk,
@@ -1316,6 +1318,7 @@ def _recorded_attendance_by_shift(
                 "booked_at": att.booked_at,
                 "paid_hours": att.paid_hours,
                 "client_hours": att.client_hours,
+                "cancel_reason": att.cancel_reason,
             },
         )
     return out
@@ -2109,6 +2112,7 @@ def _publish_guards(
         booked_at = None
         paid_hours = _parse_paid_hours(att_rec.get("paidHours"))
         client_hours = _parse_client_hours(att_rec.get("clientHours"))
+        cancel_reason = att_rec.get("cancelReason")
         if status not in ATTENDANCE_STATUSES:
             carried = prior_attendance.get(
                 _attendance_shift_key(emp_guard_id, assignment.date, sh.get("start"), site_id)
@@ -2117,6 +2121,7 @@ def _publish_guards(
                 status, note, booked_at = carried["status"], carried["note"], carried["booked_at"]
                 paid_hours = carried.get("paid_hours")
                 client_hours = carried.get("client_hours")
+                cancel_reason = carried.get("cancel_reason")
         if status == LAST_MIN_COVER and att_rec.get("arrivedAt"):
             # A last-minute booking records when they actually got to site: that is the book-on.
             from app.services.attendance_service import _company_zone, arrival_booked_at
@@ -2134,6 +2139,7 @@ def _publish_guards(
                 note=note,
                 paid_hours=paid_hours if status in AGREED_HOURS_STATUSES else None,
                 client_hours=client_hours if status in AGREED_HOURS_STATUSES else None,
+                cancel_reason=planner_cancel_reason(status, cancel_reason),
                 updated_by_user_id=user_id,
             )
             if booked_at:

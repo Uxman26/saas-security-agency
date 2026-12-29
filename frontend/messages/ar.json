@@ -1144,7 +1144,7 @@
         "on_time": "في الوقت",
         "late": "متأخر",
         "absent": "غائب",
-        "cancelled": "ملغاة",
+        "cancelled": "أخرى",
         "unrecorded": "غير مسجّل"
       }
     },
@@ -1188,7 +1188,7 @@
       "late": "متأخر",
       "completed": "مكتملة",
       "absent": "غائب",
-      "cancelled": "ملغاة"
+      "cancelled": "أخرى"
     },
     "today": {
       "title": "مناوبات اليوم",

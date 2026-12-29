@@ -3033,6 +3033,7 @@ export const api = {
         note?: string | null;
         paid_hours?: number | null;
         client_hours?: number | null;
+        cancel_reason?: string | null;
       }
     ): Promise<Attendance> =>
       request<Attendance>(`/attendance/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
@@ -3048,6 +3049,8 @@ export const api = {
       paid_hours?: string | number;
       /** Client billable hours; required when status is 'cancelled_paid' or 'last_min_cover'. */
       client_hours?: string | number;
+      /** What happened, when status is 'cancelled' or 'cancelled_paid'. */
+      cancel_reason?: string;
       /** Last-minute booking: HH:MM they got to site; recorded as the book-on time. */
       arrived_at?: string;
       /** HH:MM they clocked out (book-off). */

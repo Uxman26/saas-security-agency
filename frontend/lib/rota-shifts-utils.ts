@@ -1,6 +1,6 @@
 import { addDays, format, parseISO } from 'date-fns';
 import type { AttStatus, PayType, ShiftRec } from './rota-shifts-types';
-import { OPEN_EMP_ID, hasAgreedHours } from './rota-shifts-types';
+import { OPEN_EMP_ID, cancelReasonLabel, hasAgreedHours } from './rota-shifts-types';
 
 export function dateKey(d: Date) {
   return format(d, 'yyyy-MM-dd');
@@ -254,6 +254,7 @@ export function lateMinutesLabel(mins?: number | null): string {
 
 export function attendanceStatusLine(opts: {
   status?: string | null;
+  cancelReason?: string | null;
   lateMinutes?: number | null;
   overtimeMinutes?: number | null;
   earlyMinutes?: number | null;
@@ -268,7 +269,7 @@ export function attendanceStatusLine(opts: {
   }
   if (overtime > 0) return `Attendance: Overtime ${minsLabel(overtime)}`;
   if (early > 0) return `Attendance: Finished Early ${minsLabel(early)}`;
-  const label = attStatusLabel(opts.status);
+  const label = attStatusLabel(opts.status, opts.cancelReason);
   return label && label !== '—' ? `Attendance: ${label}` : '';
 }
 
@@ -302,7 +303,8 @@ export function formatNoteTimestamps(note: string, timeZone?: string): string {
   return (note || '').replace(ISO_TS, (m) => formatDisplayDateTime(m, timeZone));
 }
 
-export function attStatusLabel(s: AttStatus | string | null | undefined): string {
+/** `reason` names what happened on a cancelled shift, e.g. "Fell asleep - Not Paid". */
+export function attStatusLabel(s: AttStatus | string | null | undefined, reason?: string | null): string {
   const raw = (s ?? '').trim().toLowerCase();
   if (raw === 'early_leave' || raw === 'early_finish') return 'Finished early';
   if (raw === 'booked_off' || raw === 'completed') return 'Clocked out';
@@ -317,9 +319,9 @@ export function attStatusLabel(s: AttStatus | string | null | undefined): string
     case 'no_show':
       return 'No show';
     case 'cancelled':
-      return 'Cancelled - Not Paid';
+      return `${cancelReasonLabel(reason)} - Not Paid`;
     case 'cancelled_paid':
-      return 'Cancelled - Paid';
+      return `${cancelReasonLabel(reason)} - Paid`;
     case 'last_min_cover':
       return 'Last-Minute Booking';
     default:

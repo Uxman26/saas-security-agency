@@ -583,6 +583,7 @@ def preview_pay(
                 scheduled_hours=scheduled_hours,
                 paid_hours=d.paid_hours,
                 client_hours=getattr(d, "client_hours", None),
+                cancel_reason=getattr(d, "cancel_reason", None),
                 attendance_status=d.attendance_status,
                 late_minutes=d.late_minutes,
                 shift_rate=rate if rate > 0 else d.shift_rate,

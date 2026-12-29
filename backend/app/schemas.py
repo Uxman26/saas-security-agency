@@ -1195,6 +1195,8 @@ class RotaDetailResponse(BaseModel):
     paid_hours: Optional[float] = None
     # Hours agreed with the client for billing on a paid cancellation.
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
     note: Optional[str] = None
     gps_verified: Optional[bool] = None
 
@@ -1229,6 +1231,8 @@ class PayrollPreviewShift(BaseModel):
     # shift's span. ``scheduled_hours`` keeps the span for reference.
     paid_hours: Optional[float] = None
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
     scheduled_hours: float = 0
     payable: bool = False
     amount: float = 0
@@ -1692,6 +1696,8 @@ class AttendanceBase(BaseModel):
     paid_hours: Optional[float] = None
     # Only meaningful on "cancelled_paid" / "last_min_cover": hours billed to the client.
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
 
 class AttendanceCreate(AttendanceBase):
     pass
@@ -1703,6 +1709,8 @@ class AttendanceUpdate(BaseModel):
     note: Optional[str] = None
     paid_hours: Optional[float] = None
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
 
 class AttendanceResponse(AttendanceBase):
     id: int
@@ -1840,6 +1848,8 @@ class AttendanceByShiftRequest(BaseModel):
     hours: Optional[float] = None
     paid_hours: Optional[float] = None
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
     # Last-minute booking only: HH:MM the staff member got to site; becomes the book-on.
     arrived_at: Optional[str] = None
     # HH:MM they clocked out (book-off), taken nearest the shift end; clear_clock_out removes it.

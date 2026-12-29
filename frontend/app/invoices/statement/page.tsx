@@ -8,9 +8,13 @@ import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { api } from '@/lib/api';
+import { api, type StatementParams } from '@/lib/api';
+import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
+import { useAuth } from '@/contexts/auth-context';
+import { canModule } from '@/lib/permissions';
+import { downloadBlob } from '@/lib/download-blob';
 import type { Client, InvoiceStatement, InvoiceStatementLine, Site } from '@/lib/types';
-import { ArrowLeft, Download, Printer } from 'lucide-react';
+import { ArrowLeft, Download, Printer, Send } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -94,6 +98,9 @@ function StatusCell({ ln }: { ln: InvoiceStatementLine }) {
 }
 
 export default function InvoiceStatementPage() {
+  const { user } = useAuth();
+  const canSend = !!user && canModule(user, 'invoices', 'send');
+  const [sendRequest, setSendRequest] = useState<SendDocumentRequest | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [clientId, setClientId] = useState('');
@@ -177,28 +184,59 @@ export default function InvoiceStatementPage() {
     }
   };
 
+  /** The statement on screen, whatever the form has been changed to since. */
+  const shownParams = (st: InvoiceStatement): StatementParams => ({
+    client_id: st.client.id || undefined,
+    site_id: st.site?.id,
+    date_from: st.date_from,
+    date_to: st.date_to,
+    statement_type: st.statement_type === 'outstanding' ? 'outstanding' : 'all',
+  });
+
   const downloadPdf = async () => {
-    if ((!clientId && !siteId) || !dateFrom || !dateTo) return;
+    if (!statement) return;
     setDownloading(true);
     try {
-      const blob = await api.invoices.statementPdf({
-        client_id: clientId ? parseInt(clientId, 10) : undefined,
-        site_id: siteId ? parseInt(siteId, 10) : undefined,
-        date_from: dateFrom,
-        date_to: dateTo,
-        statement_type: statementType,
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `statement-${statementType}-${siteId || clientId}-${dateFrom}-${dateTo}.pdf`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(await api.invoices.statementPdf(shownParams(statement)), statement.filename);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Download failed');
     } finally {
       setDownloading(false);
     }
+  };
+
+  /** "Save as PDF" in the print window takes its file name from the page title. */
+  const printStatement = () => {
+    if (!statement) return;
+    const title = document.title;
+    document.title = statement.filename.replace(/\.pdf$/, '');
+    window.addEventListener('afterprint', () => { document.title = title; }, { once: true });
+    window.print();
+  };
+
+  const openSend = () => {
+    if (!statement) return;
+    const params = shownParams(statement);
+    const balance = formatMoney(statement.summary.closing_balance);
+    const period = `${fmtLong(statement.date_from)} - ${fmtLong(statement.date_to)}`;
+    setSendRequest({
+      title: 'Send statement',
+      description: [statement.client.name, statement.site?.name].filter(Boolean).join(' · '),
+      verify: [
+        ['', period],
+        ['Outstanding balance', balance],
+      ],
+      email: statement.client.email,
+      documentLabel: `the statement (${balance})`,
+      sendLabel: 'Send statement',
+      pdf: { load: () => api.invoices.statementPdf(params), filename: statement.filename },
+      allowCc: true,
+      cc: statement.client.default_cc ?? [],
+      allowSubject: true,
+      allowMessage: true,
+      emailPreview: (message) => api.invoices.statementEmailPreview(params, message),
+      send: (to, cc, message, _files, subject) => api.invoices.sendStatement(params, to, cc, message, subject),
+    });
   };
 
   return (
@@ -226,13 +264,18 @@ export default function InvoiceStatementPage() {
                 </Link>
               </Button>
               {statement ? (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => window.print()}>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" onClick={printStatement}>
                     <Printer className="size-4 mr-1" /> Print
                   </Button>
-                  <Button size="sm" onClick={() => void downloadPdf()} disabled={downloading}>
+                  <Button variant="outline" size="sm" onClick={() => void downloadPdf()} disabled={downloading}>
                     <Download className="size-4 mr-1" /> {downloading ? 'Downloading…' : 'Download PDF'}
                   </Button>
+                  {canSend ? (
+                    <Button size="sm" onClick={openSend}>
+                      <Send className="size-4 mr-1" /> Send to client
+                    </Button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -528,6 +571,7 @@ export default function InvoiceStatementPage() {
             ) : null}
           </div>
         </div>
+        <SendDocumentDialog request={sendRequest} onClose={() => setSendRequest(null)} />
       </AppShell>
     </ProtectedRoute>
   );

@@ -37,6 +37,13 @@ DEFAULT_TEMPLATES = {
         "<p>If you have already paid, please ignore this message.</p>"
         "<p>Thank you,<br>{company_name}</p>"
     ),
+    "statement": (
+        "<p>Hi {client_name},</p>"
+        "<p>Please find attached your statement of account for {period}. "
+        "The outstanding balance is <strong>{amount}</strong>.</p>"
+        "<p>If you have any questions about this statement, just reply to this email.</p>"
+        "<p>Thank you for your business.<br>{company_name}</p>"
+    ),
     "remittance_advice": "<p>Please find attached our remittance advice confirming a payment of {amount}, reference {reference}.</p>",
     "appointment": "<p>Appointment reminder for {date} at {time}.</p>",
     "alert": "<p>{message}</p>",

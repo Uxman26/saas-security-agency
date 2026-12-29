@@ -1670,9 +1670,13 @@ export interface InvoiceStatement {
     address?: string | null;
     town_city?: string | null;
     postcode?: string | null;
+    /** Where the statement is emailed: the client's address, else the site's. */
     email?: string | null;
+    default_cc?: string[];
   };
   site?: { id: number; name: string; address?: string | null } | null;
+  /** What the PDF is called when downloaded or emailed. */
+  filename: string;
   date_from: string;
   date_to: string;
   currency: string;

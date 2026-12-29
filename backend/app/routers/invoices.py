@@ -30,6 +30,8 @@ from app.schemas import (
 from app.rbac import require_module, require_internal_module, user_has_permission_db
 from app.services import invoice_service, payment_documents
 from app.services.invoice_pdf import render_invoice_pdf
+from app.services.invoice_billto import saved_cc
+from app.services.invoice_statement_email import preview_statement_email, send_statement_email
 from app.services.invoice_statement_service import build_statement
 from app.services.invoice_statement_pdf import render_statement_pdf
 from app.services.invoice_payment_service import (
@@ -96,10 +98,6 @@ def _shift_timing(ln: InvoiceLine) -> Optional[str]:
     return None
 
 
-def _split_cc(raw: Optional[str]) -> list[str]:
-    return [a.strip() for a in (raw or "").replace(";", ",").split(",") if a.strip()]
-
-
 def _default_cc(inv: Invoice, cl, bs, db: Session | None) -> list[str]:
     """CC addresses saved on the client and the billed site, de-duplicated (max 10)."""
     site = bs
@@ -113,12 +111,7 @@ def _default_cc(inv: Invoice, cl, bs, db: Session | None) -> list[str]:
             site = db.query(Site).filter(Site.id == site_id).first()
         elif cl is None:
             site = _bill_site(inv, db)
-    seen, out = set(), []
-    for a in _split_cc(getattr(cl, "invoice_cc_emails", None)) + _split_cc(getattr(site, "invoice_cc_emails", None)):
-        if a.lower() not in seen:
-            seen.add(a.lower())
-            out.append(a)
-    return out[:10]
+    return saved_cc(cl, site)
 
 
 def _last_recipients(db: Session, ids: list[int]) -> dict[int, tuple[str, list[str]]]:
@@ -508,12 +501,64 @@ def statement_pdf(
         statement_type=statement_type,
     )
     body = render_statement_pdf(data)
-    name = f"statement-{statement_type}-{site_id or client_id}-{date_from}-{date_to}.pdf"
     return Response(
         content=body,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        headers={"Content-Disposition": f'attachment; filename="{data["filename"]}"'},
     )
+
+
+@router.post("/statement/email-preview")
+def preview_statement(
+    data: InvoiceEmailPreviewRequest,
+    date_from: date,
+    date_to: date,
+    client_id: Optional[int] = None,
+    site_id: Optional[int] = None,
+    statement_type: str = "all",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "send")),
+):
+    """The statement email as it would be sent, for the Send dialog. Sends nothing."""
+    statement = build_statement(
+        db,
+        current_user.id,
+        client_id=client_id,
+        site_id=site_id,
+        date_from=date_from,
+        date_to=date_to,
+        statement_type=statement_type,
+    )
+    return preview_statement_email(db, current_user.id, statement, data.message)
+
+
+@router.post("/statement/send")
+def send_statement(
+    data: SendPaymentDocumentRequest,
+    date_from: date,
+    date_to: date,
+    client_id: Optional[int] = None,
+    site_id: Optional[int] = None,
+    statement_type: str = "all",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "send")),
+):
+    """Email the statement PDF to the address the user confirmed."""
+    statement = build_statement(
+        db,
+        current_user.id,
+        client_id=client_id,
+        site_id=site_id,
+        date_from=date_from,
+        date_to=date_to,
+        statement_type=statement_type,
+    )
+    cc = [str(a) for a in data.cc]
+    recipient = send_statement_email(
+        db, current_user.id, statement, data.to, cc, message=data.message, subject=data.subject
+    )
+    cc_note = f" (cc {len(cc)})" if cc else ""
+    return {"message": f"Statement sent to {recipient}{cc_note}", "recipient": recipient}
 
 
 @router.get("", response_model=List[InvoiceResponse])

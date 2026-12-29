@@ -2233,6 +2233,8 @@ class InvoiceStatementResponse(BaseModel):
     date_to: str
     currency: str = "GBP"
     statement_type: str = "all"
+    # What the PDF is called when downloaded or emailed.
+    filename: str
     summary: dict
     as_of: Optional[str] = None
     lines: list[InvoiceStatementLine]

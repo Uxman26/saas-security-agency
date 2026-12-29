@@ -223,6 +223,22 @@ function appendWorkFilters(q: URLSearchParams, params?: WorkFilterParams): URLSe
   return q;
 }
 
+export type StatementParams = {
+  client_id?: number;
+  site_id?: number;
+  date_from: string;
+  date_to: string;
+  statement_type?: 'all' | 'outstanding';
+};
+
+function statementQuery(params: StatementParams): string {
+  const q = new URLSearchParams({ date_from: params.date_from, date_to: params.date_to });
+  if (params.client_id) q.append('client_id', String(params.client_id));
+  if (params.site_id) q.append('site_id', String(params.site_id));
+  if (params.statement_type) q.append('statement_type', params.statement_type);
+  return q.toString();
+}
+
 export const api = {
   auth: {
     signup: (data: {
@@ -1594,38 +1610,33 @@ export const api = {
     },
     get: (id: number): Promise<Invoice> => request<Invoice>(`/invoices/${id}`),
     pdf: (id: number): Promise<Blob> => requestBlob(`/invoices/${id}/pdf`),
-    statement: (params: {
-      client_id?: number;
-      site_id?: number;
-      date_from: string;
-      date_to: string;
-      statement_type?: 'all' | 'outstanding';
-    }): Promise<import('./types').InvoiceStatement> => {
-      const q = new URLSearchParams({
-        date_from: params.date_from,
-        date_to: params.date_to,
-      });
-      if (params.client_id) q.append('client_id', String(params.client_id));
-      if (params.site_id) q.append('site_id', String(params.site_id));
-      if (params.statement_type) q.append('statement_type', params.statement_type);
-      return request<import('./types').InvoiceStatement>(`/invoices/statement?${q.toString()}`);
-    },
-    statementPdf: (params: {
-      client_id?: number;
-      site_id?: number;
-      date_from: string;
-      date_to: string;
-      statement_type?: 'all' | 'outstanding';
-    }): Promise<Blob> => {
-      const q = new URLSearchParams({
-        date_from: params.date_from,
-        date_to: params.date_to,
-      });
-      if (params.client_id) q.append('client_id', String(params.client_id));
-      if (params.site_id) q.append('site_id', String(params.site_id));
-      if (params.statement_type) q.append('statement_type', params.statement_type);
-      return requestBlob(`/invoices/statement/pdf?${q.toString()}`);
-    },
+    statement: (params: StatementParams): Promise<import('./types').InvoiceStatement> =>
+      request<import('./types').InvoiceStatement>(`/invoices/statement?${statementQuery(params)}`),
+    statementPdf: (params: StatementParams): Promise<Blob> =>
+      requestBlob(`/invoices/statement/pdf?${statementQuery(params)}`),
+    /** The statement email as it would be sent; sends nothing. */
+    statementEmailPreview: (params: StatementParams, message: string): Promise<{ subject: string; body: string }> =>
+      request(`/invoices/statement/email-preview?${statementQuery(params)}`, {
+        method: 'POST',
+        body: JSON.stringify({ message: message.trim() || null }),
+      }),
+    /** Emails the statement PDF to `to`. */
+    sendStatement: (
+      params: StatementParams,
+      to: string,
+      cc: string[] = [],
+      message?: string,
+      subject?: string
+    ): Promise<{ message: string; recipient: string }> =>
+      request(`/invoices/statement/send?${statementQuery(params)}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          to: to || null,
+          cc,
+          message: message?.trim() || null,
+          subject: subject?.trim() || null,
+        }),
+      }),
     audit: (id: number): Promise<import('./types').InvoiceAuditEntry[]> =>
       request<import('./types').InvoiceAuditEntry[]>(`/invoices/${id}/audit`),
     patch: (

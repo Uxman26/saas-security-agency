@@ -34,6 +34,18 @@ def address_block(
     return "\n".join(lines + [p for p in (_s(town), _s(county), _s(postcode), _s(country)) if p])
 
 
+def saved_cc(client, site) -> list[str]:
+    """CC addresses saved on the client and the site, de-duplicated (max 10)."""
+    seen, out = set(), []
+    for row in (client, site):
+        for a in (getattr(row, "invoice_cc_emails", None) or "").replace(";", ",").split(","):
+            a = a.strip()
+            if a and a.lower() not in seen:
+                seen.add(a.lower())
+                out.append(a)
+    return out[:10]
+
+
 def _billing_address_of(row, street_attr: str) -> str:
     """The registered/billing address of a client or site, or "" when none is entered."""
     if row is None:

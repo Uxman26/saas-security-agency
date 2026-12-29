@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from typing import Any, Optional
 
@@ -10,7 +11,7 @@ from app.models import Client, Invoice, Site
 from app.services.company_service import get_company_by_user_id
 from app.services.credit_note_service import ACTIVE_STATUSES
 from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
-from app.services.invoice_billto import _main_address_of, billing_party
+from app.services.invoice_billto import _main_address_of, billing_party, saved_cc
 
 
 def _as_date(v) -> Optional[date]:
@@ -491,6 +492,15 @@ def _build_outstanding(*, company, client, site, invoices, site_id, date_from, d
     )
 
 
+def statement_filename(client, site, date_from: date, date_to: date, statement_type: str = "all") -> str:
+    """"Statement-SPARK-BY-HILTON-LONDON-01-Dec-2026-to-28-Dec-2026.pdf", named after the site or client."""
+    party = site or client
+    who = re.sub(r"[^A-Za-z0-9]+", "-", (getattr(party, "name", None) or ""))[:80].strip("-")
+    prefix = "Outstanding-Statement" if statement_type == "outstanding" else "Statement"
+    parts = [prefix, who, date_from.strftime("%d-%b-%Y"), "to", date_to.strftime("%d-%b-%Y")]
+    return "-".join(p for p in parts if p) + ".pdf"
+
+
 def _statement_payload(
     *,
     company,
@@ -534,7 +544,9 @@ def _statement_payload(
             "address": billing_party(client, site)["address"] or None,
             "town_city": None,
             "postcode": None,
-            "email": client.email if client else None,
+            # Where the Send dialog addresses it, like an invoice: the client, else the site.
+            "email": (client.email if client else None) or (site.contact_email if site else None) or None,
+            "default_cc": saved_cc(client, site),
         },
         "site": (
             {"id": site.id, "name": site.name, "address": _main_address_of(site) or None}
@@ -545,6 +557,7 @@ def _statement_payload(
         "date_to": date_to.isoformat(),
         "currency": "GBP",
         "statement_type": statement_type,
+        "filename": statement_filename(client, site, date_from, date_to, statement_type),
         "summary": {
             "opening_balance": opening,
             "invoiced": invoiced,

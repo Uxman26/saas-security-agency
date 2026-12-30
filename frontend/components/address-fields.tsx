@@ -14,8 +14,8 @@ type Props = {
   /** Prefix for input ids, so two address blocks on one form stay distinct. */
   idPrefix?: string;
   disabled?: boolean;
-  /** Asterisk on line 1 and postcode. */
-  required?: boolean;
+  /** Asterisk on line 1 and postcode, or on the postcode alone. */
+  required?: boolean | 'postcode';
   /** Per-field errors, keyed like AddressValue. */
   errors?: Partial<Record<keyof AddressValue, string | undefined>>;
 };
@@ -30,7 +30,7 @@ export function AddressFields({ value, onChange, idPrefix = 'addr', disabled, re
     <div className="space-y-1.5">
       <Label htmlFor={`${idPrefix}-${k}`}>
         {label}
-        {required && (k === 'line1' || k === 'postcode') ? <span className="text-destructive"> *</span> : null}
+        {(required === true && k === 'line1') || (required && k === 'postcode') ? <span className="text-destructive"> *</span> : null}
       </Label>
       <Input
         id={`${idPrefix}-${k}`}

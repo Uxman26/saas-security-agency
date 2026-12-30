@@ -1,5 +1,6 @@
 import { addDays, format, parseISO } from 'date-fns';
 import type { AttStatus, PayType, ShiftRec } from './rota-shifts-types';
+import { OPEN_EMP_ID, cancelReasonLabel, hasAgreedHours } from './rota-shifts-types';
 
 export function dateKey(d: Date) {
   return format(d, 'yyyy-MM-dd');
@@ -166,14 +167,9 @@ export function elapsedFromStart(start: string, t: string, fullDayOnZero = false
   return d === 0 && fullDayOnZero ? 24 * 60 : d;
 }
 
-/** e.g. 60 → "1 hour", 30 → "30 min" */
+/** e.g. 150 → "2 hours 30 minutes", 60 → "1 hour", 30 → "30 minutes" */
 export function formatDurationMins(mins: number): string {
-  const m = Math.max(0, Math.round(mins));
-  if (m < 60) return m === 1 ? '1 min' : `${m} min`;
-  const h = Math.floor(m / 60);
-  const rem = m % 60;
-  if (rem === 0) return h === 1 ? '1 hour' : `${h} hours`;
-  return `${h}h ${rem}m`;
+  return minsLabel(mins) || '0 minutes';
 }
 
 export function latestShiftAdjustment<
@@ -200,6 +196,7 @@ const ATT_STATUSES: readonly AttStatus[] = [
   'no_show',
   'cancelled',
   'cancelled_paid',
+  'last_min_cover',
 ];
 
 export function normalizeAttStatus(s: string | undefined | null): AttStatus | null {
@@ -209,18 +206,18 @@ export function normalizeAttStatus(s: string | undefined | null): AttStatus | nu
   return (ATT_STATUSES as readonly string[]).includes(s) ? (s as AttStatus) : null;
 }
 
-/** Hours agreed for payment on a paid cancellation; 0 for every other status. */
+/** Hours agreed for payment on a paid cancellation / Last-Minute Booking; 0 for every other status. */
 export function agreedPaidHours(att: { status?: string; paidHours?: string } | null | undefined): number {
-  if (normalizeAttStatus(att?.status ?? null) !== 'cancelled_paid') return 0;
+  if (!hasAgreedHours(normalizeAttStatus(att?.status ?? null))) return 0;
   const n = Number(String(att?.paidHours ?? '').trim());
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-/** Hours agreed with the client for billing on a paid cancellation; 0 otherwise. */
+/** Hours billed to the client on a paid cancellation / Last-Minute Booking; 0 otherwise. */
 export function agreedClientHours(
   att: { status?: string; clientHours?: string } | null | undefined
 ): number {
-  if (normalizeAttStatus(att?.status ?? null) !== 'cancelled_paid') return 0;
+  if (!hasAgreedHours(normalizeAttStatus(att?.status ?? null))) return 0;
   const n = Number(String(att?.clientHours ?? '').trim());
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -237,10 +234,17 @@ export function isAttendanceMarked(s: string | undefined | null): boolean {
   return !!(s || '').trim();
 }
 
+/** Human duration from a minute count, e.g. `2 hours 30 minutes`. */
 export function minsLabel(mins?: number | null): string {
   const m = Math.max(0, Math.round(Number(mins) || 0));
   if (m <= 0) return '';
-  return m === 1 ? '1 min' : `${m} mins`;
+  const hours = Math.floor(m / 60);
+  const rem = m % 60;
+  if (hours === 0) return rem === 1 ? '1 minute' : `${rem} minutes`;
+  if (rem === 0) return hours === 1 ? '1 hour' : `${hours} hours`;
+  const hPart = hours === 1 ? '1 hour' : `${hours} hours`;
+  const mPart = rem === 1 ? '1 minute' : `${rem} minutes`;
+  return `${hPart} ${mPart}`;
 }
 
 export function lateMinutesLabel(mins?: number | null): string {
@@ -250,6 +254,7 @@ export function lateMinutesLabel(mins?: number | null): string {
 
 export function attendanceStatusLine(opts: {
   status?: string | null;
+  cancelReason?: string | null;
   lateMinutes?: number | null;
   overtimeMinutes?: number | null;
   earlyMinutes?: number | null;
@@ -264,7 +269,7 @@ export function attendanceStatusLine(opts: {
   }
   if (overtime > 0) return `Attendance: Overtime ${minsLabel(overtime)}`;
   if (early > 0) return `Attendance: Finished Early ${minsLabel(early)}`;
-  const label = attStatusLabel(opts.status);
+  const label = attStatusLabel(opts.status, opts.cancelReason);
   return label && label !== '—' ? `Attendance: ${label}` : '';
 }
 
@@ -298,7 +303,8 @@ export function formatNoteTimestamps(note: string, timeZone?: string): string {
   return (note || '').replace(ISO_TS, (m) => formatDisplayDateTime(m, timeZone));
 }
 
-export function attStatusLabel(s: AttStatus | string | null | undefined): string {
+/** `reason` names what happened on a cancelled shift, e.g. "Fell asleep - Not Paid". */
+export function attStatusLabel(s: AttStatus | string | null | undefined, reason?: string | null): string {
   const raw = (s ?? '').trim().toLowerCase();
   if (raw === 'early_leave' || raw === 'early_finish') return 'Finished early';
   if (raw === 'booked_off' || raw === 'completed') return 'Clocked out';
@@ -313,9 +319,11 @@ export function attStatusLabel(s: AttStatus | string | null | undefined): string
     case 'no_show':
       return 'No show';
     case 'cancelled':
-      return 'Cancelled - Not Paid';
+      return `${cancelReasonLabel(reason)} - Not Paid`;
     case 'cancelled_paid':
-      return 'Cancelled - Paid';
+      return `${cancelReasonLabel(reason)} - Paid`;
+    case 'last_min_cover':
+      return 'Last-Minute Booking';
     default:
       return '—';
   }
@@ -336,6 +344,8 @@ export function attStatusBarColor(s: AttStatus | string | null | undefined): str
       return '#94a3b8';
     case 'cancelled_paid':
       return '#8b5cf6';
+    case 'last_min_cover':
+      return '#0ea5e9';
     default:
       return '#64748b';
   }
@@ -377,7 +387,7 @@ export function agreedEarlyFinishHours(
 ): { payable: number | null; chargeable: number | null } {
   const status = normalizeAttStatus(att?.status ?? null);
   const early = latestShiftAdjustment(sh, 'early_finish');
-  if (!early || status === 'absent' || status === 'no_show' || status === 'cancelled' || status === 'cancelled_paid') {
+  if (!early || status === 'absent' || status === 'no_show' || status === 'cancelled' || hasAgreedHours(status)) {
     return { payable: null, chargeable: null };
   }
   const read = (v: string | undefined): number | null => {
@@ -406,6 +416,11 @@ export function chargeableHoursForAttendance(
       const n = Number(agreed);
       return Number.isFinite(n) && n > 0 ? n : 0;
     }
+  }
+  if (status === 'last_min_cover') {
+    // The client pays the full shift, whatever time the cover arrived.
+    const n = Number(String(att?.clientHours ?? '').trim());
+    return String(att?.clientHours ?? '').trim() && Number.isFinite(n) && n >= 0 ? n : clientChargeableHours(sh);
   }
   return agreedEarlyFinishHours(sh, att).chargeable ?? clientChargeableHours(sh);
 }
@@ -447,7 +462,7 @@ export function countedHoursForAttendance(
 ): number {
   const status = normalizeAttStatus(att?.status ?? null);
   if (status === 'absent' || status === 'no_show' || status === 'cancelled') return 0;
-  if (status === 'cancelled_paid') return agreedPaidHours(att);
+  if (hasAgreedHours(status)) return agreedPaidHours(att);
   const agreedEarly = agreedEarlyFinishHours(sh, att).payable;
   if (agreedEarly != null) return agreedEarly;
   // Always derive from the shift + inclBreaks so the Incl./Excl. breaks toggle works.
@@ -466,7 +481,7 @@ export function payableHoursForAttendance(
   inclBreaks = false
 ): number {
   const status = normalizeAttStatus(att?.status ?? null);
-  if (status === 'cancelled_paid') return agreedPaidHours(att);
+  if (hasAgreedHours(status)) return agreedPaidHours(att);
   const agreedEarly = agreedEarlyFinishHours(sh, att).payable;
   if (agreedEarly != null) return agreedEarly;
   if (status !== 'on_time' && status !== 'late') return 0;
@@ -538,6 +553,8 @@ export function buildShiftConflictMap(
 ): Map<string, ShiftConflictHit[]> {
   const map = new Map<string, ShiftConflictHit[]>();
   for (const empId of Object.keys(shifts || {})) {
+    // Vacant shifts side by side are several people's work, not one person's clash.
+    if (empId === OPEN_EMP_ID) continue;
     const entries: {
       key: string;
       empId: string;

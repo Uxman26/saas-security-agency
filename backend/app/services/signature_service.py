@@ -53,7 +53,12 @@ def normalize_signature_data(raw: Optional[str]) -> Optional[str]:
         mime = "png"
     elif blob.startswith(_JPEG_MAGIC):
         mime = "jpeg"
-    elif mime not in ("png", "jpeg", "webp"):
+    elif blob[:4] == b"RIFF" and blob[8:12] == b"WEBP":
+        mime = "webp"
+    else:
+        # The declared type is not evidence: without a real image header this is
+        # arbitrary bytes, and storing it as ``data:image/png`` would serve it back
+        # (and embed it in PDFs) as if it were a signature.
         raise HTTPException(status_code=422, detail="Signature must be a PNG or JPEG image")
 
     encoded = base64.b64encode(blob).decode("ascii")

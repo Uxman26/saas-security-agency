@@ -223,6 +223,11 @@ def update_site(db: Session, site_id: int, site: SiteCreate, user_id: int) -> Si
     # stored one instead of clearing it (it still feeds rota pay).
     if "staff_hourly_rate" not in getattr(site, "model_fields_set", set()):
         raw.pop("staff_hourly_rate", None)
+    # Likewise the pin: a caller that does not send it must not switch off the site's
+    # clock-in boundary. Sending null still clears it.
+    for field in ("latitude", "longitude", "geofence_radius_m"):
+        if field not in getattr(site, "model_fields_set", set()):
+            raw.pop(field, None)
     cid = raw.pop("contractor_id", None)
     main_id = raw.pop("main_contractor_id", None)
     sub_id = raw.pop("sub_contractor_id", None)
@@ -513,6 +518,7 @@ def _purge_site_dependents(db: Session, site_id: int) -> None:
         SiteRate,
         StaffRequest,
         Task,
+        UpcomingBooking,
         UserSite,
     )
     from app.services import shift_audit_service
@@ -599,6 +605,7 @@ def _purge_site_dependents(db: Session, site_id: int) -> None:
     _delete(UserSite, UserSite.site_id == site_id)
     _delete(SiteRate, SiteRate.site_id == site_id)
     _delete(StaffRequest, StaffRequest.site_id == site_id)
+    _delete(UpcomingBooking, UpcomingBooking.site_id == site_id)
     _delete(ContractorAssignment, ContractorAssignment.site_id == site_id)
 
     # A recurring invoice for a site that no longer exists must stop raising invoices.
@@ -681,6 +688,7 @@ def _site_impact_counts(db: Session, site: Site) -> dict:
         PatrolRoute,
         SiteRate,
         StaffRequest,
+        UpcomingBooking,
         UserSite,
     )
 
@@ -694,9 +702,30 @@ def _site_impact_counts(db: Session, site: Site) -> dict:
         "patrol checkpoints": _n(PatrolCheckpoint.id, PatrolCheckpoint.site_id == site.id),
         "site rates": _n(SiteRate.id, SiteRate.site_id == site.id),
         "staff requests": _n(StaffRequest.id, StaffRequest.site_id == site.id),
+        "upcoming bookings": _n(UpcomingBooking.id, UpcomingBooking.site_id == site.id),
         "lone-worker policies": _n(LoneWorkerPolicy.id, LoneWorkerPolicy.site_id == site.id),
         "login site pins": _n(UserSite.id, UserSite.site_id == site.id),
     }
+
+
+def _site_impact_items(db: Session, site: Site) -> dict[str, list[str]]:
+    """The rows behind the counts people need to recognise, one line each."""
+    from app.models import Assignment, PatrolCheckpoint, PatrolRoute, StaffRequest, UpcomingBooking
+    from app.services import delete_impact_items as di
+
+    out = {}
+    for label, model, describe, order_by in (
+        ("shifts", Assignment, di.shift, Assignment.date.desc()),
+        ("upcoming bookings", UpcomingBooking, di.booking, UpcomingBooking.date),
+        ("staff requests", StaffRequest, di.staff_request, StaffRequest.shift_date.desc()),
+        ("patrol routes", PatrolRoute, lambda r: r.name, PatrolRoute.name),
+        ("patrol checkpoints", PatrolCheckpoint, lambda c: c.name, PatrolCheckpoint.name),
+    ):
+        q = db.query(model).execution_options(include_deleted=True).filter(model.site_id == site.id)
+        rec = di.record(label, q, describe, order_by)
+        if rec:
+            out[label] = rec["items"]
+    return out
 
 
 def _rota_plan_shift_count(db: Session, company_id: int, site: Site) -> int:
@@ -722,7 +751,8 @@ def site_delete_impact(db: Session, site_id: int, user_id: int) -> dict:
 
     site, company = _site_for_write(db, site_id, user_id)
     counts = _site_impact_counts(db, site)
-    records = [{"label": k, "count": v} for k, v in counts.items() if v]
+    items = _site_impact_items(db, site)
+    records = [{"label": k, "count": v, "items": items.get(k, [])} for k, v in counts.items() if v]
     rota = _rota_plan_shift_count(db, company.id, site)
     if rota:
         records.append({"label": "shifts in rota plans", "count": rota})
@@ -746,7 +776,11 @@ def _instructions_hash(text: str | None) -> str:
 
 
 def instructions_acknowledged_for(db: Session, user: User, site: Site) -> bool:
-    """True when this user has acknowledged the current instructions text."""
+    """True when *this* user has acknowledged the current instructions text.
+
+    Other staff members' acknowledgement rows are ignored — status is always
+    evaluated with ``SiteInstructionAck.user_id == user.id``.
+    """
     from app.models import SiteInstructionAck
 
     text = (getattr(site, "assignment_instructions", None) or "").strip()
@@ -766,7 +800,7 @@ def instructions_acknowledged_for(db: Session, user: User, site: Site) -> bool:
 
 
 def attach_instruction_ack(db: Session, user: User, sites: List[Site]) -> List[Site]:
-    """Stamp ``instructions_acknowledged`` onto site instances for SiteResponse."""
+    """Stamp per-request ``instructions_acknowledged`` for the calling user only."""
     for site in sites:
         try:
             site.instructions_acknowledged = instructions_acknowledged_for(db, user, site)
@@ -776,7 +810,11 @@ def attach_instruction_ack(db: Session, user: User, sites: List[Site]) -> List[S
 
 
 def acknowledge_instructions(db: Session, site_id: int, user: User) -> Site:
-    """Record that the current user has read the site assignment instructions."""
+    """Record that *this* user has read the site assignment instructions.
+
+    Inserts a ``SiteInstructionAck`` row keyed by ``(site_id, user_id, hash)``.
+    Does not mark the instruction complete for any other staff member.
+    """
     from datetime import datetime, timezone
 
     from app.models import SiteInstructionAck
@@ -807,5 +845,6 @@ def acknowledge_instructions(db: Session, site_id: int, user: User) -> Site:
             )
         )
         db.commit()
+    # Response flag is for the acknowledging user only; other users still see pending.
     site.instructions_acknowledged = True
     return site

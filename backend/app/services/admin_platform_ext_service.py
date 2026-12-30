@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -33,6 +34,36 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _normalise(text: Optional[str]) -> str:
+    """Strip ids, numbers, addresses and SQL dumps so one bug groups into one row."""
+    if not text:
+        return ""
+    text = text.split("\n[SQL:")[0].split("\n[parameters:")[0]
+    text = re.sub(r"0x[0-9a-fA-F]+", "0x", text)
+    text = re.sub(r"'[^']{0,200}'", "'?'", text)
+    return re.sub(r"\d+", "#", text)[:1000]
+
+
+def _merge_meta(raw: Optional[str], meta: Any, company_id: Optional[int]) -> dict:
+    try:
+        out = json.loads(raw) if raw else {}
+        if not isinstance(out, dict):
+            out = {"previous": out}
+    except (TypeError, ValueError):
+        out = {}
+    if isinstance(meta, dict):
+        out.update(meta)
+    elif meta is not None:
+        out["detail"] = meta
+    ref = isinstance(meta, dict) and meta.get("last_reference")
+    if ref:
+        out["references"] = ([ref] + [r for r in out.get("references", []) if r != ref])[:20]
+    if company_id:
+        companies = [c for c in out.get("company_ids", []) if c != company_id]
+        out["company_ids"] = ([company_id] + companies)[:50]
+    return out
+
+
 def record_error(
     db: Session,
     *,
@@ -48,7 +79,9 @@ def record_error(
     error_code: Optional[str] = None,
     meta: Any = None,
 ) -> ErrorLog:
-    fp = hashlib.sha256(f"{source}|{module}|{message}|{path}".encode()).hexdigest()[:32]
+    fp = hashlib.sha256(
+        f"{source}|{_normalise(module)}|{_normalise(message)}|{_normalise(path)}".encode()
+    ).hexdigest()[:32]
     existing = (
         db.query(ErrorLog)
         .filter(ErrorLog.fingerprint == fp, ErrorLog.status == "open")
@@ -59,6 +92,13 @@ def record_error(
         existing.last_seen_at = _now()
         if stack_trace:
             existing.stack_trace = stack_trace
+        # Latest occurrence's request, and every tenant the bug has hit so far.
+        existing.path = path or existing.path
+        existing.method = method or existing.method
+        existing.request_id = request_id or existing.request_id
+        if company_id and not existing.company_id:
+            existing.company_id = company_id
+        existing.meta_json = json.dumps(_merge_meta(existing.meta_json, meta, company_id), default=str)
         db.commit()
         db.refresh(existing)
         return existing
@@ -74,7 +114,7 @@ def record_error(
         request_id=request_id,
         error_code=error_code,
         fingerprint=fp,
-        meta_json=json.dumps(meta, default=str) if meta is not None else None,
+        meta_json=json.dumps(_merge_meta(None, meta, company_id), default=str),
     )
     db.add(row)
     db.commit()
@@ -89,11 +129,32 @@ def list_errors(
     severity: Optional[str] = None,
     status: Optional[str] = None,
     source: Optional[str] = None,
+    search: Optional[str] = None,
     limit: int = 200,
 ) -> list[ErrorLog]:
     q = db.query(ErrorLog)
     if company_id:
-        q = q.filter(ErrorLog.company_id == company_id)
+        # A grouped error keeps every tenant it has hit in meta_json["company_ids"].
+        cid = int(company_id)
+        q = q.filter(
+            or_(
+                ErrorLog.company_id == cid,
+                ErrorLog.meta_json.like(f'%"company_ids": [{cid}]%'),
+                ErrorLog.meta_json.like(f'%"company_ids": [{cid},%'),
+                ErrorLog.meta_json.like(f'%"company_ids": [%, {cid}]%'),
+                ErrorLog.meta_json.like(f'%"company_ids": [%, {cid},%'),
+            )
+        )
+    if search:
+        term = f"%{search.strip()[:100]}%"
+        q = q.filter(
+            or_(
+                ErrorLog.message.ilike(term),
+                ErrorLog.path.ilike(term),
+                ErrorLog.request_id.ilike(term),
+                ErrorLog.meta_json.ilike(term),
+            )
+        )
     if severity:
         q = q.filter(ErrorLog.severity == severity)
     if status:

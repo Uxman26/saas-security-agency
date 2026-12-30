@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from sqlalchemy.orm import Session
 from fastapi import HTTPException
 from typing import List, Optional
@@ -269,6 +271,20 @@ def update_assignment(db: Session, assignment_id: int, assignment: AssignmentCre
             elif before.get("site") != after.get("site"):
                 kind = "site_changed"
             rota_notify_service.notify_assignment_event(db, user_id, db_assignment, kind)
+            # The person who lost the shift is told only about their own shift. The
+            # replacement's name stays with controllers.
+            prev_guard = before.get("guard_id")
+            if prev_guard and int(prev_guard) != int(db_assignment.guard_id):
+                rota_notify_service.notify_guard_shift_removed(
+                    db,
+                    user_id,
+                    guard_id=int(prev_guard),
+                    assignment_id=db_assignment.id,
+                    date_str=str(before.get("date") or ""),
+                    start=str(before.get("start") or ""),
+                    end=str(before.get("end") or ""),
+                    site_name=str(before.get("site") or ""),
+                )
         except Exception:
             pass
     return db_assignment
@@ -282,11 +298,25 @@ def delete_assignment(db: Session, assignment_id: int, user_id: int) -> None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     assignment = _assignment_for_user(db, company.id, assignment_id, user_id)
-    try:
-        from app.services import rota_notify_service
-        rota_notify_service.notify_assignment_event(db, user_id, assignment, "removed")
-    except Exception:
-        pass
+    from app.models import Attendance
+
+    if db.query(Attendance.id).filter(Attendance.assignment_id == assignment.id).first():
+        raise HTTPException(
+            status_code=409,
+            detail="This shift already has clock-in/attendance recorded, so it can't be deleted. "
+            "Remove the attendance record first, or edit the shift instead.",
+        )
+    # The row is gone by the time staff are told, so keep what the message needs.
+    removed = SimpleNamespace(
+        id=assignment.id,
+        guard=assignment.guard,
+        guard_id=assignment.guard_id,
+        site=assignment.site,
+        site_id=assignment.site_id,
+        date=assignment.date,
+        shift_start=assignment.shift_start,
+        shift_end=assignment.shift_end,
+    )
 
     shift_audit_service.log_assignment_event(
         db,
@@ -296,6 +326,17 @@ def delete_assignment(db: Session, assignment_id: int, user_id: int) -> None:
         assignment=assignment,
         before=shift_audit_service.snapshot_from_assignment(assignment),
     )
+    # Sessions don't autoflush: without this the history row above is still pending when
+    # the links are cleared, gets inserted pointing at the shift, and Postgres then
+    # refuses the delete.
+    db.flush()
     shift_audit_service.detach_assignments(db, [assignment.id])
     db.delete(assignment)
     db.commit()
+
+    # Only after the commit, so nobody is told a shift was removed when it wasn't.
+    try:
+        from app.services import rota_notify_service
+        rota_notify_service.notify_assignment_event(db, user_id, removed, "removed")
+    except Exception:
+        pass

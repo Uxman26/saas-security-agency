@@ -80,7 +80,7 @@ def test_clock_out_kind_and_dedupe_skips_repeat(mock_fcm, _mock_ids):
         book_off=True,
         event_at_utc=datetime(2026, 11, 19, 17, 5, tzinfo=timezone.utc),
         actor_user_id=99,
-        overtime=True,
+        late_off=True,
     )
 
     assert sent == 0

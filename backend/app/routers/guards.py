@@ -1,5 +1,4 @@
 from fastapi import APIRouter, Depends, status, Query, UploadFile, File, HTTPException
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
 import os
@@ -11,13 +10,14 @@ from app.schemas import (
     EmergencyContactBase,
     EmergencyContactResponse,
     EmployeeHubResponse,
+    GuardByName,
     GuardCreate,
     GuardResponse,
     PortalLoginCreate,
     PortalLoginIdentity,
     PortalLoginOut,
 )
-from app.rbac import require_internal_module, user_has_permission_db
+from app.rbac import require_internal_module, require_user_administration, user_has_permission_db
 from app.services import emergency_contact_service, employee_hub_service, guard_service, team_service
 from app.services.portal_login_view import portal_login_out
 from app.services.required_fields import require_on_create, require_on_update
@@ -31,6 +31,17 @@ def create_guard(guard: GuardCreate, db: Session = Depends(get_db), current_user
     require_on_create(guard.phone, "Mobile number")
     require_on_create(guard.email, "Email address")
     return guard_service.create_guard(db, guard, current_user.id)
+
+
+@router.post("/by-name", response_model=GuardResponse)
+def create_guard_by_name(
+    data: GuardByName,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("guards", "create")),
+):
+    """Staff named in an AI Rota request. Mobile and email are filled in later, under Staff."""
+    return guard_service.create_guard_by_name(db, data.full_name, current_user.id)
+
 
 @router.get("", response_model=List[GuardResponse])
 def get_guards(
@@ -204,7 +215,7 @@ def update_guard(guard_id: int, guard: GuardCreate, db: Session = Depends(get_db
 def list_guard_portal_logins(
     guard_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_internal_module("roles", "users_view")),
+    current_user: User = Depends(require_user_administration()),
 ):
     """Portal logins attached to this staff member, shown on their edit screen.
 
@@ -291,11 +302,14 @@ def get_guard_photo(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("guards", "photo_view")),
 ):
+    from app.services.image_avif_service import image_file_response
+
     guard = guard_service.get_guard_by_id(db, guard_id, current_user.id)
     path = resolve_storage_path(guard.photo_path)
     if not path:
         raise HTTPException(status_code=404, detail="No photo")
-    return FileResponse(path)
+    # AVIF on disk → JPEG so web and mobile Image widgets can decode it.
+    return image_file_response(path)
 
 @router.get("/{guard_id}/delete-impact", response_model=DeleteImpactResponse)
 def guard_delete_impact(

@@ -7,11 +7,11 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { ReportResultView } from '@/components/reports/report-result-view';
-import type { Guard, Site } from '@/lib/types';
+import type { ReportView } from '@/lib/report-views';
+import type { Guard, ReportClient, Site } from '@/lib/types';
 import { FileSpreadsheet, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const WIDE_REPORTS = new Set(['shift-overtime', 'shift-early-finish', 'login-logs', 'attendance', 'sms-logs', 'shifts', 'shift-history']);
 const STAFF_FILTER_REPORTS = new Set([
   'shifts',
   'attendance',
@@ -20,16 +20,11 @@ const STAFF_FILTER_REPORTS = new Set([
   'shift-lateness',
   'shift-history',
 ]);
+/** Reports that total hours across every site linked to a client. */
+const CLIENT_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
 const SITE_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
-const GROUP_BY_REPORTS = new Set(['staff-monthly', 'overtime']);
+const GROUP_BY_REPORTS = new Set(['staff-monthly']);
 const ACTION_FILTER_REPORTS = new Set(['shift-history']);
-
-type ReportView =
-  | { kind: 'individual'; data: import('@/lib/types').StaffIndividualReport }
-  | { kind: 'monthly'; data: import('@/lib/types').StaffMonthlyReport }
-  | { kind: 'subscription'; summary: import('@/lib/types').SubscriptionReportSummary; rows: Record<string, unknown>[] }
-  | { kind: 'usage'; data: import('@/lib/types').UsageSummary }
-  | { kind: 'rows'; columns: { key: string; label: string; fmt?: (v: unknown) => string }[]; rows: Record<string, unknown>[] };
 
 type ReportMeta = {
   id: string;
@@ -45,6 +40,7 @@ type Props = {
   startDate: string;
   endDate: string;
   guardId: string;
+  clientId: string;
   siteId: string;
   groupBy: string;
   /** Shift History only: the audit action to filter on ('' = every action). */
@@ -53,6 +49,7 @@ type Props = {
   /** False when the role lacks reports.export — the buttons would only 403. */
   exportAllowed?: boolean;
   guards: Guard[];
+  clients: ReportClient[];
   sites: Site[];
   loading: boolean;
   result: ReportView | null;
@@ -60,6 +57,7 @@ type Props = {
   onStartDate: (v: string) => void;
   onEndDate: (v: string) => void;
   onGuardId: (v: string) => void;
+  onClientId: (v: string) => void;
   onSiteId: (v: string) => void;
   onGroupBy: (v: string) => void;
   onAction?: (v: string) => void;
@@ -73,12 +71,14 @@ export function ReportGenerateDialog({
   startDate,
   endDate,
   guardId,
+  clientId,
   siteId,
   groupBy,
   action = '',
   actionOptions = [],
   exportAllowed = true,
   guards,
+  clients,
   sites,
   loading,
   result,
@@ -86,6 +86,7 @@ export function ReportGenerateDialog({
   onStartDate,
   onEndDate,
   onGuardId,
+  onClientId,
   onSiteId,
   onGroupBy,
   onAction,
@@ -93,26 +94,33 @@ export function ReportGenerateDialog({
   onExport,
 }: Props) {
   const showStaff = report ? STAFF_FILTER_REPORTS.has(report.id) : false;
+  const showClient = report ? CLIENT_FILTER_REPORTS.has(report.id) : false;
   const showSite = report ? SITE_FILTER_REPORTS.has(report.id) : false;
   const showGroupBy = report ? GROUP_BY_REPORTS.has(report.id) : false;
   const showAction = report ? ACTION_FILTER_REPORTS.has(report.id) && !!onAction : false;
-  const wide = report ? WIDE_REPORTS.has(report.id) : false;
-  const canExport =
-    exportAllowed && report && !report.noExport && report.exportType !== 'expenses' && report.exportType !== 'usage';
+  const canExport = exportAllowed && report && !report.noExport;
+  const opensElsewhere = report?.id === 'expenses';
 
   const staffOptions = guards.map((g) => ({ value: String(g.id), label: g.full_name }));
-  const siteOptions = sites.map((s) => ({ value: String(s.id), label: s.name }));
+  const clientOptions = clients.map((c) => ({
+    value: String(c.id),
+    label: `${c.name} (${c.site_count} ${c.site_count === 1 ? 'site' : 'sites'})`,
+  }));
+  const pickedClient = clients.find((c) => String(c.id) === clientId);
+  const siteOptions = sites
+    .filter((s) => !clientId || String(s.client_id) === clientId)
+    .map((s) => ({ value: String(s.id), label: s.name }));
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         className={cn(
-          'overflow-hidden max-h-[90vh] p-0 gap-0',
-          wide ? 'sm:max-w-4xl' : 'sm:max-w-xl'
+          'overflow-hidden max-h-[92vh] p-0 gap-0',
+          opensElsewhere ? 'sm:max-w-xl' : 'sm:max-w-3xl lg:max-w-6xl'
         )}
       >
         {report && (
-          <div className="flex flex-col min-h-0 max-h-[90vh]">
+          <div className="flex flex-col min-h-0 max-h-[92vh]">
             <div className="shrink-0 px-6 pt-6 pb-4 border-b">
               <DialogHeader>
                 <DialogTitle className="text-xl pr-8">{report.title}</DialogTitle>
@@ -121,74 +129,90 @@ export function ReportGenerateDialog({
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5 min-w-0">
-                  <Label className="text-xs">From</Label>
-                  <Input type="date" value={startDate} onChange={(e) => onStartDate(e.target.value)} className="w-full" />
+              {!opensElsewhere && (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="min-w-0 space-y-1.5">
+                  <Label className="text-xs" htmlFor="report-from">From</Label>
+                  <Input id="report-from" type="date" value={startDate} max={endDate || undefined} onChange={(e) => onStartDate(e.target.value)} className="w-full" />
                 </div>
-                <div className="space-y-1.5 min-w-0">
-                  <Label className="text-xs">To</Label>
-                  <Input type="date" value={endDate} onChange={(e) => onEndDate(e.target.value)} className="w-full" />
+                <div className="min-w-0 space-y-1.5">
+                  <Label className="text-xs" htmlFor="report-to">To</Label>
+                  <Input id="report-to" type="date" value={endDate} min={startDate || undefined} onChange={(e) => onEndDate(e.target.value)} className="w-full" />
                 </div>
+                {showClient && (
+                  <div className="min-w-0 space-y-1.5">
+                    <Label className="text-xs">Client</Label>
+                    <SearchableSelect
+                      value={clientId || 'all'}
+                      options={clientOptions}
+                      noneOption={{ value: 'all', label: 'All clients' }}
+                      placeholder="All clients"
+                      searchPlaceholder="Search clients…"
+                      onChange={(v) => onClientId(v === 'all' ? '' : v)}
+                    />
+                    {pickedClient?.site_count === 0 && (
+                      <p className="text-xs text-muted-foreground">
+                        No sites are linked to this client. Set the client on each site under Sites.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {showSite && (
+                  <div className="min-w-0 space-y-1.5">
+                    <Label className="text-xs">Site</Label>
+                    <SearchableSelect
+                      value={siteId || 'all'}
+                      options={siteOptions}
+                      noneOption={{ value: 'all', label: 'All sites' }}
+                      placeholder="All sites"
+                      searchPlaceholder="Search sites…"
+                      onChange={(v) => onSiteId(v === 'all' ? '' : v)}
+                    />
+                  </div>
+                )}
+                {showStaff && (
+                  <div className="min-w-0 space-y-1.5">
+                    <Label className="text-xs">Staff</Label>
+                    <SearchableSelect
+                      value={guardId || 'all'}
+                      options={staffOptions}
+                      noneOption={{ value: 'all', label: 'All staff' }}
+                      placeholder="All staff"
+                      searchPlaceholder="Search staff…"
+                      onChange={(v) => onGuardId(v === 'all' ? '' : v)}
+                    />
+                  </div>
+                )}
+                {showAction && (
+                  <div className="min-w-0 space-y-1.5">
+                    <Label className="text-xs">Action</Label>
+                    <SearchableSelect
+                      value={action || 'all'}
+                      options={actionOptions}
+                      noneOption={{ value: 'all', label: 'All actions' }}
+                      placeholder="All actions"
+                      searchPlaceholder="Search actions…"
+                      onChange={(v) => onAction?.(v === 'all' ? '' : v)}
+                    />
+                  </div>
+                )}
+                {showGroupBy && (
+                  <div className="min-w-0 space-y-1.5">
+                    <Label className="text-xs">Group by</Label>
+                    <Select value={groupBy || 'guard'} onValueChange={onGroupBy}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="guard">Employee</SelectItem>
+                        <SelectItem value="site">Site</SelectItem>
+                        <SelectItem value="client">Client</SelectItem>
+                        <SelectItem value="site_client">Site and client</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
               </div>
-
-              {showStaff && (
-                <div className="space-y-1.5">
-                  <Label>Staff (optional)</Label>
-                  <SearchableSelect
-                    value={guardId || 'all'}
-                    options={staffOptions}
-                    noneOption={{ value: 'all', label: 'All staff' }}
-                    placeholder="All staff"
-                    searchPlaceholder="Search staff…"
-                    onChange={(v) => onGuardId(v === 'all' ? '' : v)}
-                  />
-                </div>
-              )}
-
-              {showSite && (
-                <div className="space-y-1.5">
-                  <Label>Site (optional)</Label>
-                  <SearchableSelect
-                    value={siteId || 'all'}
-                    options={siteOptions}
-                    noneOption={{ value: 'all', label: 'All sites' }}
-                    placeholder="All sites"
-                    searchPlaceholder="Search sites…"
-                    onChange={(v) => onSiteId(v === 'all' ? '' : v)}
-                  />
-                </div>
-              )}
-
-              {showAction && (
-                <div className="space-y-1.5">
-                  <Label>Action (optional)</Label>
-                  <SearchableSelect
-                    value={action || 'all'}
-                    options={actionOptions.map((o) => ({ value: o.value, label: o.label }))}
-                    noneOption={{ value: 'all', label: 'All actions' }}
-                    placeholder="All actions"
-                    searchPlaceholder="Search actions…"
-                    onChange={(v) => onAction?.(v === 'all' ? '' : v)}
-                  />
-                </div>
-              )}
-
-              {showGroupBy && (
-                <div className="space-y-1.5">
-                  <Label>Group by</Label>
-                  <Select value={groupBy || 'guard'} onValueChange={onGroupBy}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="guard">By employee</SelectItem>
-                      <SelectItem value="site">By site</SelectItem>
-                      <SelectItem value="client">By client</SelectItem>
-                      <SelectItem value="site_client">By site &amp; client</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
               )}
 
               <div className="flex flex-wrap items-center gap-2">
@@ -197,7 +221,7 @@ export function ReportGenerateDialog({
                   disabled={loading}
                   className="min-w-[100px] bg-[#FD6203] hover:bg-[#DF3C01] text-white"
                 >
-                  {loading ? 'Generating…' : 'Generate'}
+                  {opensElsewhere ? 'Open expenses' : loading ? 'Generating…' : 'Generate'}
                 </Button>
                 {canExport && (
                   <>
@@ -217,8 +241,8 @@ export function ReportGenerateDialog({
               </div>
 
               {result && (
-                <div className="pt-2 border-t">
-                  <ReportResultView view={result} />
+                <div className="border-t pt-4">
+                  <ReportResultView key={report.id} view={result} />
                 </div>
               )}
             </div>

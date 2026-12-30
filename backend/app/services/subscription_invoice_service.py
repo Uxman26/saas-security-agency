@@ -5,7 +5,6 @@ from typing import Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
 
-from app.config import settings
 from app.html_safe import esc
 from app.models import Company, SubscriptionInvoice, User
 from app.plan_config import normalize_tier, price_for_tier
@@ -87,31 +86,6 @@ def _serialize(inv: SubscriptionInvoice, db: Session) -> dict:
     }
 
 
-def _email_body(inv: SubscriptionInvoice, co: Company) -> str:
-    return (
-        f"<div style='font-family:sans-serif;max-width:600px'>"
-        f"<h2 style='color:#1e293b'>Subscription Invoice</h2>"
-        f"<p>Hi {esc(co.name)},</p>"
-        f"<p>Your ControlOps subscription invoice is ready.</p>"
-        f"<table style='width:100%;border-collapse:collapse;margin:16px 0'>"
-        f"<tr><td style='padding:8px;border-bottom:1px solid #e2e8f0'>Invoice</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #e2e8f0'><strong>{esc(inv.invoice_number)}</strong></td></tr>"
-        f"<tr><td style='padding:8px;border-bottom:1px solid #e2e8f0'>Plan</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #e2e8f0'>{inv.subscription_tier.title()} ({inv.billing_cycle})</td></tr>"
-        f"<tr><td style='padding:8px;border-bottom:1px solid #e2e8f0'>Due date</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #e2e8f0'>{inv.due_date}</td></tr>"
-        f"<tr><td style='padding:8px;border-bottom:1px solid #e2e8f0'>Amount ex VAT</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #e2e8f0'>£{inv.amount_ex_vat:.2f}</td></tr>"
-        f"<tr><td style='padding:8px;border-bottom:1px solid #e2e8f0'>VAT (20%)</td>"
-        f"<td style='padding:8px;border-bottom:1px solid #e2e8f0'>£{inv.vat_amount:.2f}</td></tr>"
-        f"<tr><td style='padding:8px'><strong>Total payable</strong></td>"
-        f"<td style='padding:8px'><strong>£{inv.total_amount:.2f}</strong></td></tr>"
-        f"</table>"
-        f"<p>Please arrange payment by the due date to keep your subscription active.</p>"
-        f"</div>"
-    )
-
-
 def send_invoice_email(db: Session, inv: SubscriptionInvoice) -> bool:
     co = db.query(Company).filter(Company.id == inv.company_id).first()
     if not co:
@@ -120,9 +94,12 @@ def send_invoice_email(db: Session, inv: SubscriptionInvoice) -> bool:
     to = (admin.email if admin else None) or co.email
     if not to:
         return False
-    if not settings.mail_username or not settings.mail_password:
+    if not email_service.is_configured():
         return False
-    ok = email_service.send_email(to, f"Subscription Invoice {inv.invoice_number}", _email_body(inv, co))
+    from app.services import subscription_invoice_email
+
+    msg = subscription_invoice_email.build(db, inv, kind="invoice")
+    ok = email_service.send_email(to, msg["subject"], msg["html"], msg["attachments"], msg["inline_images"])
     if ok:
         inv.email_sent = True
         inv.sent_at = _utcnow()
@@ -454,7 +431,6 @@ def send_renewal_and_overdue_notices(db: Session) -> dict:
         return {"renewal_reminders": 0, "overdue_notices": 0}
     ensure_templates(db)
     renewal_tmpl = db.query(NotificationTemplate).filter(NotificationTemplate.key == "expiry_renewal").first()
-    overdue_tmpl = db.query(NotificationTemplate).filter(NotificationTemplate.key == "billing_overdue").first()
     now = _utcnow()
     renewal_sent = 0
     overdue_sent = 0
@@ -533,20 +509,13 @@ def send_renewal_and_overdue_notices(db: Session) -> dict:
         )
         if recent:
             continue
-        due = round(float(inv.total_amount or 0) - float(inv.amount_paid or 0), 2)
-        variables = {
-            "full_name": admin.full_name or admin.email,
-            "company_name": co.name,
-            "invoice_number": inv.invoice_number,
-            "amount": f"£{due:.2f}",
-        }
-        subject = render_template(overdue_tmpl.subject if overdue_tmpl else "Invoice overdue", variables)
-        body = render_template(
-            overdue_tmpl.body if overdue_tmpl else f"Invoice {inv.invoice_number} is overdue.",
-            variables,
-        )
+        from app.services import subscription_invoice_email
+
         try:
-            send_email(admin.email, subject, body)
+            # The full branded invoice card with the PDF attached, as clients get for theirs.
+            msg = subscription_invoice_email.build(db, inv, kind="overdue")
+            subject, body = msg["subject"], msg["message"]
+            send_email(admin.email, subject, msg["html"], msg["attachments"], msg["inline_images"])
             db.add(
                 PlatformNotification(
                     company_id=co.id,

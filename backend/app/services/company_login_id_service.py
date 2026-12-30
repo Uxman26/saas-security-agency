@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.models import Company
 
 PLATFORM_LOGIN_ID = "PLATFORM"
-LOGIN_FAILED_DETAIL = "The Company ID, email or password is incorrect."
+LOGIN_FAILED_DETAIL = "Email/phone or password was wrong"
 # Exclude 0/O/1/I so the code is easy to read and type.
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _PREFIX = "CO"

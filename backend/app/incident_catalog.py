@@ -19,22 +19,23 @@ class Category(NamedTuple):
 
 
 INCIDENT_CATEGORIES: tuple[Category, ...] = (
-    Category("smoking", "Code 01 - Smoking in room"),
-    Category("drugs", "Code 02 - Drug usage in room"),
-    Category("aggression", "Code 03 - Aggressive/Threatening behaviour"),
-    Category("guest_door_open", "Code 04 - Guest Door Open"),
-    Category("private_door_open", "Code 05 - Non Public Access Doors"),
-    Category("drunk_disorderly", "Code 06 - Drunk, disorderly guests/Room disturbance"),
-    Category("grounds", "Code 07 - Grounds (Youths loitering, Car Park, Vagrants)"),
-    Category("prostitution", "Code 08 - Prostitution"),
-    Category("eviction", "Code 09 - Eviction"),
-    Category("other", "Code 10 - Other (Please specify)"),
+    # Paper Daily / Incident checklist (labels without code prefixes for a cleaner picker).
+    Category("smoking", "Smoking in room"),
+    Category("drugs", "Drug usage in room"),
+    Category("aggression", "Aggressive / threatening behaviour"),
+    Category("guest_door_open", "Guest door open"),
+    Category("private_door_open", "Non-public access doors"),
+    Category("drunk_disorderly", "Drunk, disorderly guests / room disturbance"),
+    Category("grounds", "Grounds (youths loitering, car park, vagrants)"),
+    Category("prostitution", "Prostitution"),
+    Category("eviction", "Eviction"),
+    Category("other", "Other (please specify)"),
     # Additional digital-only categories (kept for existing matrix/report columns).
     Category("overcrowding", "Overcrowding"),
-    Category("loud_noise", "Loud Noise"),
+    Category("loud_noise", "Loud noise"),
     Category("homeless", "Homeless"),
-    Category("temp_fire_equip", "Temp/Fire Equip"),
-    Category("other_health_safety", "Other Health and Safety"),
+    Category("temp_fire_equip", "Temp / fire equipment"),
+    Category("other_health_safety", "Other health and safety"),
     Category("fire", "Fire"),
 )
 
@@ -86,7 +87,7 @@ def normalize_category(value: str | None) -> str:
 
 
 def category_label(value: str | None) -> str:
-    return CATEGORY_LABELS.get(normalize_category(value), "Code 10 - Other (Please specify)")
+    return CATEGORY_LABELS.get(normalize_category(value), "Other (please specify)")
 
 
 def catalogue() -> dict[str, list[dict[str, str]]]:

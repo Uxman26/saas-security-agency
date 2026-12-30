@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from zoneinfo import ZoneInfo
 
-LONDON = ZoneInfo("Europe/London")
+from app.services import timezone_service
 
 
-def london_now() -> datetime:
-    return datetime.now(LONDON)
+def local_now(company=None) -> datetime:
+    """Now in the requesting user's timezone (company / UTC when there is no request)."""
+    return timezone_service.now_in_zone(company)
 
 
 def _minutes(shift_start: str | None) -> int:
@@ -29,7 +29,7 @@ def _minutes(shift_start: str | None) -> int:
 
 
 def shift_has_started(shift_date: date, shift_start: str | None, now: datetime) -> bool:
-    local = now.astimezone(now.tzinfo or LONDON)
+    local = now
     if shift_date > local.date():
         return False
     if shift_date < local.date():
@@ -40,7 +40,7 @@ def shift_has_started(shift_date: date, shift_start: str | None, now: datetime) 
 def attendance_if_unmarked(shift_date: date, shift_start: str | None, now: datetime) -> str:
     if not shift_has_started(shift_date, shift_start, now):
         return "scheduled"
-    local = now.astimezone(now.tzinfo or LONDON)
+    local = now
     if shift_date < local.date():
         return "absent"
     return "pending"

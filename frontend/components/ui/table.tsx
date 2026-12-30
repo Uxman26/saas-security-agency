@@ -4,15 +4,19 @@ import * as React from "react"
 
 import { useRouter } from "next/navigation"
 
+
+import { stackTable } from "@/lib/stacked-table"
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+/** Below desktop width, a table too wide for its container becomes one card per row; `stackOnPhone={false}` keeps it a table. */
+function Table({ className, stackOnPhone = true, ...props }: React.ComponentProps<"table"> & { stackOnPhone?: boolean }) {
   return (
     <div
       data-slot="table-container"
       className="relative w-full overflow-x-auto touch-pan-x"
     >
       <table
+        ref={stackOnPhone ? stackTable : undefined}
         data-slot="table"
         className={cn("w-full caption-bottom text-sm leading-normal", className)}
         {...props}

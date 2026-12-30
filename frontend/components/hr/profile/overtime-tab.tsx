@@ -99,7 +99,7 @@ export function OvertimeTab({ guardId }: { guardId: number }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-1 rounded-md border px-1 py-0.5">
+      <div className="flex items-center justify-end gap-1 rounded-md border px-1 py-0.5 sm:flex-wrap">
         <Button variant="ghost" size="icon" className="size-7" onClick={() => shiftYear(-1)}>
           <ChevronLeft className="size-4" />
         </Button>
@@ -107,7 +107,7 @@ export function OvertimeTab({ guardId }: { guardId: number }) {
           type="date"
           value={from}
           onChange={(e) => setFrom(e.target.value)}
-          className="h-7 w-[132px] border-0 px-1 text-xs shadow-none focus-visible:ring-0"
+          className="h-7 w-[132px] min-w-0 border-0 px-1 max-sm:flex-1 text-xs shadow-none focus-visible:ring-0"
           aria-label="From"
         />
         <span className="text-xs text-muted-foreground">–</span>
@@ -115,7 +115,7 @@ export function OvertimeTab({ guardId }: { guardId: number }) {
           type="date"
           value={to}
           onChange={(e) => setTo(e.target.value)}
-          className="h-7 w-[132px] border-0 px-1 text-xs shadow-none focus-visible:ring-0"
+          className="h-7 w-[132px] min-w-0 border-0 px-1 max-sm:flex-1 text-xs shadow-none focus-visible:ring-0"
           aria-label="To"
         />
         <Button variant="ghost" size="icon" className="size-7" onClick={() => shiftYear(1)}>
@@ -123,7 +123,7 @@ export function OvertimeTab({ guardId }: { guardId: number }) {
         </Button>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground">Overtime logged</p>

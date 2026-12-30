@@ -12,7 +12,7 @@ services:
     expose:
       - "8000"
     env_file:
-      - ./backend/.env
+      - ./backend/.env 
     environment:
       REDIS_URL: redis://redis:6379/0
       FRONTEND_URL: https://controlops.co.uk
@@ -25,6 +25,9 @@ services:
       # here. Without this volume they sit in the container's writable layer and are
       # destroyed by every rebuild — which is what kept wiping the company logo.
       - backend_uploads:/app/uploads
+      # Firebase service-account key for FCM. Lives outside httpdocs on the server.
+      # backend/.env must set FIREBASE_CREDENTIALS_JSON=/run/secrets/firebase.json
+      - /var/www/vhosts/controlops.co.uk/private/firebase-service-account.json:/run/secrets/firebase.json:ro
     depends_on:
       - redis
     restart: always
@@ -43,6 +46,7 @@ services:
     volumes:
       - backend_data:/app/data
       - backend_uploads:/app/uploads
+      - /var/www/vhosts/controlops.co.uk/private/firebase-service-account.json:/run/secrets/firebase.json:ro
     depends_on:
       - redis
     restart: always

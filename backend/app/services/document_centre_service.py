@@ -25,6 +25,7 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import (
     Assignment,
     CentreDocument,
@@ -234,7 +235,7 @@ def _validate_answers(schema: list[dict], answers: dict, uploaded_keys: set[str]
 
 
 def _guard_site_ids(db: Session, guard_id: int) -> set[int]:
-    today = date.today()
+    today = _today_in_zone()
     rows = (
         db.query(Assignment.site_id)
         .filter(
@@ -792,7 +793,7 @@ def stats(db: Session, user: User) -> dict:
         CentreDocument.company_id == company.id, CentreDocument.deleted_at.is_(None)
     )
     docs = base.filter(CentreDocument.status != "archived").all()
-    today = date.today()
+    today = _today_in_zone()
     soon = today + timedelta(days=30)
     by_type = {t: {"total": 0, "published": 0, "drafts": 0} for t in DOC_TYPES}
     pending_signatures = 0

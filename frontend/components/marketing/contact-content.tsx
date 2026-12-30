@@ -39,7 +39,7 @@ export function ContactContent() {
             <FxKicker>{t('badge')}</FxKicker>
           </BlurFade>
           <BlurFade delay={0.12}>
-            <h1 className="max-w-5xl text-[clamp(2.2rem,6vw,5.4rem)]">{t('title')}</h1>
+            <h1 className="max-w-5xl text-[clamp(1.6rem,8vw,2.2rem)] sm:text-[clamp(2.2rem,6vw,5.4rem)]">{t('title')}</h1>
           </BlurFade>
           <BlurFade delay={0.2}>
             <p className="mt-7 max-w-2xl text-lg leading-relaxed text-muted-foreground">

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Column, Integer, String, ForeignKey, Date, DateTime, Boolean, Float, Text, UniqueConstraint, Enum, Uuid, Index
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from sqlalchemy.sql.expression import true as sql_true
 from app.database import Base
 
 
@@ -104,6 +105,9 @@ class User(Base):
     sidebar_modules_json = Column(Text, nullable=True)
     theme_preference = Column(String, nullable=True)
     notification_sound_muted = Column(Boolean, default=False)
+    # IANA name (e.g. "America/New_York") reported by the user's own device; drives every
+    # clock, date boundary and notification time for this person. See timezone_service.
+    timezone = Column(String(64), nullable=True)
     mfa_enabled = Column(Boolean, default=False)
     mfa_secret = Column(String, nullable=True)
     mfa_backup_codes_json = Column(Text, nullable=True)
@@ -179,6 +183,9 @@ class Company(Base):
     # Public Company ID for login. Not the integer primary key.
     login_id = Column(String(16), unique=True, nullable=True, index=True)
     name = Column(String, nullable=False)
+    # IANA name; seeded from the administrator's device and used for background jobs that
+    # have no request. NULL means "not known yet" — never an implicit region.
+    timezone = Column(String(64), nullable=True)
     admin_id = Column(Integer, ForeignKey("users.id"), unique=True, nullable=False)
     subscription_tier = Column(String, default="basic")
     subscription_status = Column(String, default="pending")
@@ -207,18 +214,30 @@ class Company(Base):
     town_city = Column(String)
     county = Column(String)
     country = Column(String)
+    # Where staff may clock in and out at sites with a location: onsite, flexible_clock_out
+    # or flexible. See clock_location_service.
+    geofence_mode = Column(String(32), nullable=False, default="onsite", server_default="onsite")
     # Approximate headcount band picked at signup (e.g. "20–49").
     workforce_size = Column(String, nullable=True)
     website = Column(String)
     registration_number = Column(String)
     vat_number = Column(String)
     email_templates_json = Column(Text)
+    # {trigger_key: bool}; see email_trigger_settings. Missing key = on.
+    email_triggers_json = Column(Text, nullable=True)
     smtp_server = Column(String)
     smtp_port = Column(Integer, default=587)
     smtp_username = Column(String)
     smtp_password = Column(String)
     smtp_from = Column(String)
     smtp_from_name = Column(String)
+    # Copied on every invoice and payment-reminder email the company sends.
+    smtp_cc_email = Column(String, nullable=True)
+    # IMAP side of the same mailbox, used only to file a copy of each sent email in Sent.
+    imap_server = Column(String, nullable=True)  # blank: derived from the SMTP host
+    imap_port = Column(Integer, nullable=True)  # blank: 993
+    imap_sent_folder = Column(String, nullable=True)  # blank: auto-detected
+    smtp_save_to_sent = Column(Boolean, nullable=False, default=True, server_default=sql_true())
     twilio_account_sid = Column(String)
     twilio_auth_token = Column(String)
     twilio_phone_number = Column(String)
@@ -522,6 +541,25 @@ class Contractor(Base):
     address_line_2 = Column(String)
     county = Column(String)
     country = Column(String)
+    # Same general details as a client or site.
+    contact_person = Column(String, nullable=True)
+    mobile = Column(String, nullable=True)
+    website = Column(String, nullable=True)
+    reference = Column(String, nullable=True)
+    vat_number = Column(String, nullable=True)
+    company_number = Column(String, nullable=True)
+    billing_name = Column(String, nullable=True)
+    billing_address = Column(String, nullable=True)
+    billing_address_line_2 = Column(String, nullable=True)
+    billing_town_city = Column(String, nullable=True)
+    billing_county = Column(String, nullable=True)
+    billing_postcode = Column(String, nullable=True)
+    billing_country = Column(String, nullable=True)
+    payment_terms_days = Column(Integer, nullable=True)
+    contract_start_date = Column(Date, nullable=True)
+    contract_end_date = Column(Date, nullable=True)
+    color = Column(String, nullable=True)
+    notes = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), default=_utcnow)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), default=_utcnow, onupdate=_utcnow)
@@ -943,7 +981,8 @@ class TeamMember(Base):
 
 # The four things the Absence tab records. Lateness is logged in minutes against a single
 # day; the rest span a date range.
-ABSENCE_KINDS = ("annual_leave", "sickness", "lateness", "other")
+# "toil" is time off in lieu being *taken*; the hours earned live in toil_entries.
+ABSENCE_KINDS = ("annual_leave", "sickness", "lateness", "other", "toil")
 ABSENCE_STATUSES = ("pending", "approved", "declined")
 
 
@@ -975,6 +1014,51 @@ class AbsenceRecord(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     guard = relationship("Guard", back_populates="absences")
     created_by = relationship("User", foreign_keys=[created_by_user_id])
+
+
+class LeaveEmbargo(Base):
+    """A stretch of dates when holiday is restricted, e.g. Christmas or a big event.
+
+    ``max_off`` is how many staff may be off on any one day inside it; None means no
+    leave at all. Booking through the Holidays page checks against these.
+    """
+
+    __tablename__ = "leave_embargoes"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    name = Column(String, nullable=False)
+    start_date = Column(Date, nullable=False, index=True)
+    end_date = Column(Date, nullable=False, index=True)
+    max_off = Column(Integer, nullable=True)
+    notes = Column(Text)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LeaveSettings(Base):
+    """Company-wide holiday rules. A separate table so no ALTER is needed on companies."""
+
+    __tablename__ = "leave_settings"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, unique=True, index=True)
+    #: Allowance builds up through the leave year instead of being available on day one.
+    accrual_enabled = Column(Boolean, default=False, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ToilEntry(Base):
+    """Hours of time off in lieu earned, e.g. for overtime. Taken TOIL is an absence of kind "toil"."""
+
+    __tablename__ = "toil_entries"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    guard_id = Column(Integer, ForeignKey("guards.id"), nullable=False, index=True)
+    earned_on = Column(Date, nullable=False)
+    hours = Column(Float, nullable=False)
+    reason = Column(String)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    guard = relationship("Guard")
 
 
 class EmergencyContact(Base):
@@ -1033,6 +1117,17 @@ class Client(Base):
     billing_country = Column(String)
     contact_person = Column(String)
     double_rate_special_days = Column(Boolean, default=False)
+    # General customer details, for businesses outside security too.
+    status = Column(String, nullable=True, default="active")  # "active" or "inactive"; null = active
+    customer_type = Column(String, nullable=True)  # "business" or "individual"; null = business
+    mobile = Column(String, nullable=True)
+    website = Column(String, nullable=True)
+    vat_number = Column(String, nullable=True)
+    company_number = Column(String, nullable=True)
+    payment_terms_days = Column(Integer, nullable=True)
+    notes = Column(Text, nullable=True)
+    reference = Column(String, nullable=True)
+    color = Column(String, nullable=True)
     contract_start_date = Column(Date, nullable=True)
     contract_end_date = Column(Date, nullable=True)
     contract_expiry_alert_sent_date = Column(Date, nullable=True)
@@ -1152,6 +1247,9 @@ class Site(Base):
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     geofence_radius_m = Column(Float, nullable=True)
+    # Secret in the QR code by the door, which clocks staff in when GPS does not register.
+    # Never returned on SiteResponse: staff and client logins can read that.
+    clock_qr_token = Column(String(64), nullable=True, unique=True, index=True)
     # Structured site briefing for assigned staff (bullets / sub-points as plain text).
     assignment_instructions = Column(Text)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -1181,9 +1279,21 @@ class Site(Base):
 
 
 class SiteInstructionAck(Base):
-    """Staff confirmation that they have read a site's assignment instructions."""
+    """Per-user confirmation that they have read a site's assignment instructions.
+
+    Completion is never shared across staff: each row is scoped to one
+    ``user_id`` (and optionally ``guard_id``) for the current instructions hash.
+    """
 
     __tablename__ = "site_instruction_acks"
+    __table_args__ = (
+        UniqueConstraint(
+            "site_id",
+            "user_id",
+            "instructions_hash",
+            name="uq_site_instruction_ack_user_hash",
+        ),
+    )
     id = Column(Integer, primary_key=True, index=True)
     site_id = Column(Integer, ForeignKey("sites.id"), nullable=False, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -1214,6 +1324,41 @@ class RotaPlan(Base):
     company = relationship("Company", back_populates="rota_plans")
     assignments = relationship("Assignment", back_populates="rota_plan")
     staff_requests = relationship("StaffRequest", back_populates="rota_plan")
+
+
+class UpcomingBooking(Base):
+    """Work a client has booked ahead of the rota: one row per date.
+
+    Each officer asked for is a slot, named ``"<booking id>:<n>"``. Adding a booking to a
+    rota stamps that slot on the planner shift, and that stamp is the only record of the
+    transfer: how much of a booking is on a rota is read back from the rotas themselves,
+    so deleting the shift (or the whole rota) puts the officer back on the booking.
+    """
+
+    __tablename__ = "upcoming_bookings"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    # Both optional: work can be recorded before the client or site is known. A site is
+    # needed before the booking goes on a rota.
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=True, index=True)
+    site_id = Column(Integer, ForeignKey("sites.id"), nullable=True, index=True)
+    title = Column(String, nullable=False)
+    date = Column(Date, nullable=False, index=True)
+    shift_start = Column(String, nullable=False)
+    shift_end = Column(String, nullable=False)
+    officers_required = Column(Integer, nullable=False, default=1)
+    role = Column(String)
+    break_minutes = Column(Integer, nullable=False, default=0)
+    notes = Column(Text)
+    client_reference = Column(String)
+    # JSON list of guard ids; entry n is the officer for slot n, the rest are vacant.
+    guard_ids = Column(Text)
+    cancelled_at = Column(DateTime(timezone=True), nullable=True)
+    created_by_user_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    client = relationship("Client")
+    site = relationship("Site")
 
 
 class StaffRequest(Base):
@@ -1272,6 +1417,61 @@ class Assignment(Base):
     site = relationship("Site", back_populates="assignments")
     rota_plan = relationship("RotaPlan", back_populates="assignments")
     attendances = relationship("Attendance", back_populates="assignment", cascade="all, delete-orphan")
+
+class OvertimeRequest(Base):
+    """Overtime a staff member asks to be paid for, waiting on a manager's decision.
+
+    A pending request changes nothing. Approval writes a ShiftOvertimeLog (which is what
+    payroll pays from) and moves the shift's end on the rota; the scheduled times and the
+    clock records are never rewritten. ``overtime_log_id`` is set exactly once, on
+    approval, so a repeated approval cannot pay the same time twice.
+    """
+
+    __tablename__ = "overtime_requests"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    assignment_id = Column(Integer, ForeignKey("assignments.id", ondelete="SET NULL"), index=True)
+    guard_id = Column(Integer, ForeignKey("guards.id"), nullable=False, index=True)
+    site_id = Column(Integer, ForeignKey("sites.id"))
+    rota_plan_id = Column(Integer, ForeignKey("rota_plans.id", ondelete="SET NULL"))
+    shift_date = Column(Date, nullable=False, index=True)
+    shift_start = Column(String)
+    # The rota's own end, never changed by overtime.
+    scheduled_end = Column(String, nullable=False)
+    # Where the shift ended when the request was made: the scheduled end, or the end of
+    # overtime already recorded. The requested time runs on from here, so two approved
+    # periods can never overlap.
+    base_end = Column(String, nullable=False)
+    break_minutes = Column(Integer, default=0)
+    requested_end = Column(String, nullable=False)
+    requested_minutes = Column(Integer, nullable=False)
+    reason = Column(Text, nullable=False)
+    # Clock-out on record when the request was made, for the reviewer to check against.
+    clock_out_at = Column(DateTime(timezone=True))
+    status = Column(String, nullable=False, default="pending", index=True)
+    requested_by = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    approved_end = Column(String)
+    approved_minutes = Column(Integer)
+    bill_client = Column(Boolean)
+    reviewed_by = Column(Integer, ForeignKey("users.id"))
+    reviewed_at = Column(DateTime(timezone=True))
+    # Optional remarks on approval; the reason, and required, on rejection.
+    review_note = Column(Text)
+    overtime_log_id = Column(Integer, ForeignKey("shift_overtime_logs.id", ondelete="SET NULL"))
+    # Rejected worked time waits here for payroll to look at it.
+    payroll_review = Column(Boolean, nullable=False, default=False, server_default="false")
+    payroll_reviewed_by = Column(Integer, ForeignKey("users.id"))
+    payroll_reviewed_at = Column(DateTime(timezone=True))
+    # Every step as JSON: [{"at", "by", "by_name", "action", "detail"}], oldest first.
+    history = Column(Text)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    guard = relationship("Guard")
+    site = relationship("Site")
+    assignment = relationship("Assignment")
+    requester = relationship("User", foreign_keys=[requested_by])
+    reviewer = relationship("User", foreign_keys=[reviewed_by])
+
 
 class ShiftOvertimeLog(Base):
     __tablename__ = "shift_overtime_logs"
@@ -1381,12 +1581,21 @@ class Attendance(Base):
     latitude = Column(Float, nullable=True)
     longitude = Column(Float, nullable=True)
     accuracy_m = Column(Float, nullable=True)
+    # How each clock event was accepted: gps, qr, office or unverified. Null before this
+    # was recorded. Distance is metres from the site's pin, when both were known.
+    clock_in_method = Column(String(16), nullable=True)
+    clock_out_method = Column(String(16), nullable=True)
+    clock_in_distance_m = Column(Float, nullable=True)
+    clock_out_distance_m = Column(Float, nullable=True)
     # Hours agreed for payment when a shift is cancelled but still paid. Null for every
     # other status: those are paid on the shift's own span, not on a negotiated figure.
     paid_hours = Column(Float, nullable=True)
     # Hours agreed with the client for billing on a paid cancellation. Stored separately
     # from paid_hours so payroll and invoicing can use different negotiated figures.
     client_hours = Column(Float, nullable=True)
+    # What happened on a cancelled shift (see cancel_reasons). Null on other statuses, and on
+    # cancellations recorded before reasons existed.
+    cancel_reason = Column(String(32), nullable=True)
     updated_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -1434,6 +1643,9 @@ class Invoice(Base):
     # The site an invoice was raised against ("Invoice for: Site"). Each client, and each
     # site billed on its own, keeps a separate invoice number sequence.
     billed_site_id = Column(Integer, ForeignKey("sites.id"), nullable=True, index=True)
+    # The contractor an invoice was raised to ("Invoice for: Contractor"). It then has no
+    # client or billed site, and the contractor is the customer everywhere.
+    billed_contractor_id = Column(Uuid(as_uuid=True), ForeignKey("contractors.id"), nullable=True, index=True)
     po_number = Column(String, nullable=True)
     notes = Column(Text)
     rota_review = Column(Text)
@@ -1461,10 +1673,17 @@ class Invoice(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     company = relationship("Company", back_populates="invoices")
     client = relationship("Client", back_populates="invoices")
+    billed_contractor = relationship("Contractor")
     client_bank_account = relationship("ClientBankAccount", foreign_keys=[client_bank_account_id])
     lines = relationship("InvoiceLine", back_populates="invoice", cascade="all, delete-orphan")
     payments = relationship("Payment", back_populates="invoice", cascade="all, delete-orphan")
     credit_notes = relationship("CreditNote", back_populates="invoice", cascade="all, delete-orphan")
+
+    @property
+    def customer_name(self):
+        """The client or contractor billed; None when only a site is."""
+        party = self.client or self.billed_contractor
+        return party.name if party else None
 
 
 class CreditNote(Base):
@@ -1516,6 +1735,9 @@ class InvoiceLine(Base):
     show_staff = Column(Boolean, nullable=True)
     # Unpaid break taken off a custom line's Start-End hours; display only (hours is stored).
     break_minutes = Column(Integer, nullable=True)
+    # Place on the invoice, as arranged in the form. Once any line has one, lines print one
+    # row each in this order; NULL throughout (rota invoices) keeps the grouped-by-day view.
+    position = Column(Integer, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     invoice = relationship("Invoice", back_populates="lines")
     site = relationship("Site", back_populates="invoice_lines")
@@ -1555,7 +1777,7 @@ class Payment(Base):
 
     @property
     def client_name(self):
-        return self.invoice.client.name if self.invoice and self.invoice.client else None
+        return self.invoice.customer_name if self.invoice else None
 
     @property
     def reviewed_by_name(self):
@@ -1626,6 +1848,8 @@ class Expense(Base):
     category = Column(String, nullable=False)
     vendor_id = Column(Integer, ForeignKey("vendors.id"), nullable=True, index=True)
     vendor_name = Column(String)
+    contractor_id = Column(Uuid(as_uuid=True), ForeignKey("contractors.id"), nullable=True, index=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=True, index=True)
     reference_number = Column(String)
     description = Column(Text)
     amount_ex_vat = Column(Float, nullable=False, default=0)
@@ -1642,6 +1866,58 @@ class Expense(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     company = relationship("Company", back_populates="expenses")
     vendor = relationship("Vendor", foreign_keys=[vendor_id])
+    contractor = relationship("Contractor")
+    client = relationship("Client")
+
+
+class CustomReceipt(Base):
+    """A receipt typed in by hand, for money taken without an invoice in the app.
+
+    Receipts for invoice payments are not stored: they are drawn from the payments.
+    """
+    __tablename__ = "custom_receipts"
+    id = Column(Integer, primary_key=True, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    # Per-company running number, shown as RCPT-0001 unless custom_number is set.
+    receipt_number = Column(Integer, nullable=False)
+    # A number typed on the form (e.g. XFG-R-001), shown instead of RCPT-0001.
+    custom_number = Column(String, nullable=True)
+    client_id = Column(Integer, ForeignKey("clients.id"), nullable=True)
+    customer_name = Column(String, nullable=False)
+    customer_email = Column(String)
+    address = Column(Text)
+    address_line_2 = Column(String)
+    town_city = Column(String)
+    county = Column(String)
+    postcode = Column(String)
+    country = Column(String)
+    paid_on = Column(Date, nullable=False)
+    payment_method = Column(String)
+    currency = Column(String, nullable=False, default="GBP")
+    # JSON list of {"description": str, "amount": float}.
+    items_json = Column(Text, nullable=False, default="[]")
+    # VAT as a percentage (20 = 20%), charged on the sum of the lines.
+    tax_rate = Column(Float, nullable=True, default=0)
+    # "paid", "part_paid" or "pending". Overdue is not stored: it is an unpaid receipt
+    # whose due_date has passed. NULL on rows made before statuses existed = paid.
+    status = Column(String, nullable=True, default="paid")
+    # Money received so far; only read for part_paid (paid = the total, pending = 0).
+    amount_paid = Column(Float, nullable=True)
+    due_date = Column(Date, nullable=True)
+    reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
+    # The bank account the form picked: "co:<id>" (company), "cl:<id>" (client) or NULL
+    # (company default). bank_json snapshots its details so later edits to the account
+    # never change a receipt already issued.
+    bank_choice = Column(String, nullable=True)
+    bank_json = Column(Text, nullable=True)
+    notes = Column(Text)
+    sent_at = Column(DateTime(timezone=True), nullable=True)
+    created_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+    __table_args__ = (UniqueConstraint("company_id", "receipt_number", name="uq_custom_receipt_number"),)
+    client = relationship("Client")
+    company = relationship("Company")
 
 
 class Vendor(Base):
@@ -1938,6 +2214,10 @@ class AppNotification(Base):
     read_at = Column(DateTime(timezone=True))
     cleared_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # Mobile push delivery state. ``push_sent_at`` is set once FCM accepted the message
+    # for at least one device; rows still NULL are retried (see missed_attendance_service).
+    push_sent_at = Column(DateTime(timezone=True))
+    push_attempts = Column(Integer, nullable=False, default=0, server_default="0")
 
 
 class PushSubscription(Base):
@@ -2282,20 +2562,36 @@ class Incident(Base):
     police_called = Column(Boolean, default=False)
     ambulance_called = Column(Boolean, default=False)
     fire_brigade_called = Column(Boolean, default=False)
+    # HH:MM when each service was informed (required when the matching flag is set).
+    police_time_informed = Column(String)
+    ambulance_time_informed = Column(String)
+    fire_brigade_time_informed = Column(String)
+    # Action taken (mandatory on submit), reviewer name, and two drawn signatures:
+    # signature_data is the reporting staff member's, reviewer_signature_data the
+    # reviewer's ("Checked By"). Both are PNG data-URLs.
+    action_taken = Column(Text)
     checked_by = Column(String)
     signature_name = Column(String)
-    signature_data = Column(Text)  # PNG base64 (drawn signature)
+    signature_data = Column(Text)  # staff signature (PNG base64)
+    reviewer_signature_data = Column(Text)  # reviewer signature (PNG base64)
     latitude = Column(Float)
     longitude = Column(Float)
     accuracy = Column(Float)
     occurred_at = Column(DateTime(timezone=True), nullable=False)
     status = Column(String, default="open")
+    # Two-stage workflow (same as the Daily Occurrences sheet): the staff member submits
+    # (open -> reported, submitted_at), then a manager adds Checked By + their signature
+    # (reported -> reviewed, reviewed_at / reviewed_by_user_id). Reviewed reports are locked.
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     company = relationship("Company", back_populates="incidents")
     client = relationship("Client")
     site = relationship("Site", back_populates="incidents")
     reported_by = relationship("User", foreign_keys=[reported_by_user_id])
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_user_id])
     guard = relationship("Guard")
     attachments = relationship("IncidentAttachment", back_populates="incident", cascade="all, delete-orphan")
 
@@ -2325,6 +2621,10 @@ class AccidentReport(Base):
     accident_type = Column(String)
     accident_time = Column(String)
     accident_location = Column(String)
+    # Optional GPS captured when the report is filed (same pattern as incidents).
+    latitude = Column(Float)
+    longitude = Column(Float)
+    accuracy = Column(Float)
     persons_involved = Column(Text)
 
     police_informed = Column(Boolean, default=False)
@@ -2343,10 +2643,16 @@ class AccidentReport(Base):
     ambulance_time_left = Column(String)
 
     comments = Column(Text)
+    action_taken = Column(Text)
     checked_by = Column(String)
     signature_name = Column(String)
-    signature_data = Column(Text)
+    signature_data = Column(Text)  # staff signature (PNG base64)
+    reviewer_signature_data = Column(Text)  # reviewer signature (PNG base64)
     status = Column(String, default="open")
+    # Two-stage workflow, as on incidents / occurrence sheets (see Incident).
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -2355,6 +2661,10 @@ class AccidentReport(Base):
     client = relationship("Client")
     guard = relationship("Guard")
     created_by = relationship("User", foreign_keys=[created_by_user_id])
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_user_id])
+    attachments = relationship(
+        "AccidentAttachment", back_populates="accident_report", cascade="all, delete-orphan"
+    )
 
 
 class IncidentAttachment(Base):
@@ -2365,6 +2675,16 @@ class IncidentAttachment(Base):
     mime_type = Column(String)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     incident = relationship("Incident", back_populates="attachments")
+
+
+class AccidentAttachment(Base):
+    __tablename__ = "accident_attachments"
+    id = Column(Integer, primary_key=True, index=True)
+    accident_report_id = Column(Integer, ForeignKey("accident_reports.id"), nullable=False, index=True)
+    file_path = Column(String, nullable=False)
+    mime_type = Column(String)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    accident_report = relationship("AccidentReport", back_populates="attachments")
 
 
 class Task(Base):
@@ -2420,8 +2740,20 @@ class OccurrenceSheet(Base):
     shift_end = Column(String)
     checked_by = Column(String)
     signature_name = Column(String)
-    signature_data = Column(Text)
+    signature_data = Column(Text)  # staff signature (PNG base64)
+    reviewer_signature_data = Column(Text)  # reviewer ("Checked By") signature (PNG base64)
+    # Two-stage workflow: the officer signs and submits (status open -> reported,
+    # submitted_at), then a reviewer adds Checked By + their signature (reported ->
+    # reviewed, reviewed_at / reviewed_by_user_id). The officer's own submission and
+    # signature are never rewritten by the review stage.
+    submitted_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     status = Column(String, default="open")
+    # Counts content changes. A reviewer signs a specific revision: if the officer edits the
+    # report after the reviewer opened it, the sign-off is refused rather than covering text
+    # the reviewer never saw.
+    revision = Column(Integer, nullable=False, default=1, server_default="1")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -2429,12 +2761,33 @@ class OccurrenceSheet(Base):
     client = relationship("Client")
     guard = relationship("Guard")
     created_by = relationship("User", foreign_keys=[created_by_user_id])
+    reviewed_by = relationship("User", foreign_keys=[reviewed_by_user_id])
     entries = relationship(
         "OccurrenceEntry",
         back_populates="sheet",
         cascade="all, delete-orphan",
         order_by="OccurrenceEntry.serial_no",
     )
+
+
+class OccurrenceSheetRevision(Base):
+    """A saved earlier state of an occurrence sheet (taken just before each change).
+
+    The report stays editable after the officer submits it, so every overwrite first keeps
+    what it replaces. Nothing here is ever updated or deleted by the app.
+    """
+
+    __tablename__ = "occurrence_sheet_revisions"
+    id = Column(Integer, primary_key=True, index=True)
+    sheet_id = Column(Integer, ForeignKey("occurrence_sheets.id", ondelete="CASCADE"), nullable=False, index=True)
+    company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
+    revision = Column(Integer, nullable=False)  # the sheet revision this snapshot is OF
+    action = Column(String, nullable=False)  # edited | submitted | reviewed
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    snapshot_json = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    user = relationship("User", foreign_keys=[user_id])
 
 
 class OccurrenceEntry(Base):
@@ -2451,6 +2804,11 @@ class OccurrenceEntry(Base):
     informed_manager = Column(Boolean, default=False, nullable=False)
     informed_company = Column(Boolean, default=False, nullable=False)
     informed_client = Column(Boolean, default=False, nullable=False)
+    # Wall-clock "HH:MM" (the reporting officer's own timezone, like start/finish) at
+    # which each ticked party was told. NULL whenever the matching box is unticked.
+    informed_manager_time = Column(String(10))
+    informed_company_time = Column(String(10))
+    informed_client_time = Column(String(10))
     sheet = relationship("OccurrenceSheet", back_populates="entries")
 
 

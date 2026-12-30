@@ -58,13 +58,18 @@ KNOWLEDGE: list[dict] = [
         "audience": "tenant",
         "modules": ["attendance"],
         "title": "Attendance and clock-in",
-        "tags": ["attendance", "clock", "late", "no-show", "check in"],
+        "tags": ["attendance", "clock", "late", "no-show", "check in", "geofence", "gps", "qr code", "who's in"],
         "body": (
             "Attendance records link to shifts. Statuses cover on time, late, absences, and "
             "cancellations. Use Attendance filters by date, site, and employee. Late views "
             "highlight lateness. The assistant can summarise exceptions for dates you can view, "
             "but cannot invent clock times or alter records without Attendance edit permission "
-            "and the normal APIs."
+            "and the normal APIs. "
+            "Who's in shows who is clocked in, not in yet and clocked out now. Clock-in locations "
+            "sets each site's map pin and radius, and prints its door QR code: staff scan it with "
+            "their phone to clock in or out when GPS does not register. Clock-in rules chooses "
+            "whether staff must be on site for both, for clock in only, or not at all. The rule "
+            "only applies to sites that have a map pin."
         ),
         "href": "/attendance",
     },

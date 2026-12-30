@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cn } from '@/lib/utils';
+import { revealTab } from '@/lib/reveal-tab';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 
@@ -30,6 +31,7 @@ export function CentreNav() {
         return (
           <Link
             key={t.href}
+            ref={active ? revealTab : undefined}
             href={t.href}
             className={cn(
               '-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors',

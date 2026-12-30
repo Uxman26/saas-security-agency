@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import calendar
+from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy import func
@@ -122,6 +124,38 @@ def filter_sites_for_user(db: Session, user: User, q):
     return q
 
 
+STAFF_HISTORY_MONTHS = 2
+
+
+def subtract_months(d: date, months: int) -> date:
+    """Calendar-month subtraction, clamping the day (31 Dec minus 2 months → 31 Oct,
+    30 Apr minus 2 months → 28/29 Feb)."""
+    idx = d.year * 12 + (d.month - 1) - months
+    year, month0 = divmod(idx, 12)
+    month = month0 + 1
+    last = calendar.monthrange(year, month)[1]
+    return date(year, month, min(d.day, last))
+
+
+def staff_history_floor(db: Session, user: User, today: Optional[date] = None) -> Optional[date]:
+    """Earliest shift date a Staff login may see (two calendar months back).
+
+    Only Staff are limited. Admin, Controller, Client and every other role return None
+    and keep full history, and the shift rows themselves are never deleted — this only
+    narrows what a staff login can read. "Today" is the tenant's own date so the cut-off
+    does not move by a day for a company on another timezone.
+    """
+    if not is_staff_portal_user(user):
+        return None
+    if today is None:
+        from app.models import Company
+        from app.services.attendance_service import _company_zone
+
+        company = db.query(Company).filter(Company.id == user.company_id).first() if user.company_id else None
+        today = datetime.now(_company_zone(company)).date()
+    return subtract_months(today, STAFF_HISTORY_MONTHS)
+
+
 def filter_assignments_for_user(db: Session, user: User, q):
     slug = role_slug(user)
     if slug == "client":
@@ -138,6 +172,11 @@ def filter_assignments_for_user(db: Session, user: User, q):
         guard = get_linked_guard(db, user)
         if not guard:
             return q.filter(Assignment.guard_id < 0)
+        # Previous shifts: staff see the last two months only (no upper bound — current
+        # and upcoming shifts are unaffected).
+        floor = staff_history_floor(db, user)
+        if floor is not None:
+            q = q.filter(Assignment.date >= floor)
         pinned = pinned_site_ids(db, user)
         if pinned is not None:
             return q.filter(Assignment.guard_id == guard.id, Assignment.site_id.in_(pinned))
@@ -145,20 +184,56 @@ def filter_assignments_for_user(db: Session, user: User, q):
     return q
 
 
-def redact_sites_for_portal(user: User, sites):
-    """Strip the staff pay rate from sites before a portal login sees them.
+def _staff_visible_site(row):
+    """Staff may only see identity + location (+ geofence / assignment briefing for duty)."""
+    return row.model_copy(
+        update={
+            # Keep: name, address, postcode, lat/lng/geofence, assignment_instructions.
+            "contact_person": None,
+            "contact_email": None,
+            "contact_phone": None,
+            "staff_hourly_rate": None,
+            "default_hourly_rate": None,
+            "main_contractor_id": None,
+            "sub_contractor_id": None,
+            "contractor_id": None,
+            "client_id": None,
+            "invoice_cc_emails": None,
+            "invoice_address": None,
+            "billing_name": None,
+            "billing_town_city": None,
+            "billing_county": None,
+            "billing_postcode": None,
+            "billing_address_line_2": None,
+            "billing_country": None,
+            "address_line_2": None,
+            "town_city": None,
+            "county": None,
+            "country": None,
+            "reference": None,
+            "contract_start_date": None,
+            "contract_end_date": None,
+        }
+    )
 
-    staff_hourly_rate is what the company pays its guards — its own cost base — while
-    default_hourly_rate is what the client is billed and is fine for them to see.
-    Returns SiteResponse copies so the ORM rows are never mutated (a mutated attribute
-    would be flushed back to the database on the next commit).
+
+def redact_sites_for_portal(user: User, sites):
+    """Redact site payloads for portal logins.
+
+    - Client portal: hide staff pay rate only.
+    - Staff / guard: only name, address, postcode (plus geofence + assignment
+      instructions needed for clock-in and site briefings). Contacts, rates,
+      contractors and billing fields are stripped server-side.
+    Returns SiteResponse copies so ORM rows are never mutated.
     """
     from app.schemas import SiteResponse
 
     rows = [SiteResponse.model_validate(s) for s in sites]
     if not is_portal_role(user):
         return rows
-    return [r.model_copy(update={"staff_hourly_rate": None}) for r in rows]
+    if is_client_portal_user(user):
+        return [r.model_copy(update={"staff_hourly_rate": None}) for r in rows]
+    return [_staff_visible_site(r) for r in rows]
 
 
 def assert_site_visible(db: Session, user: User, site_id: int) -> int:

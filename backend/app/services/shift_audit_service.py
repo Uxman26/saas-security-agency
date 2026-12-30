@@ -24,6 +24,7 @@ import json
 from datetime import date, datetime, time, timedelta
 from typing import Any, Iterable, Optional
 
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Assignment, Guard, RotaPlan, ShiftAuditLog, Site, User
@@ -604,20 +605,21 @@ def _row_dict(row: ShiftAuditLog) -> dict:
     }
 
 
-def shift_history_rows(
+def _history_query(
     db: Session,
     user_id: int,
     start_date: date,
     end_date: date,
+    *,
     guard_id: Optional[int] = None,
     site_id: Optional[int] = None,
+    client_id: Optional[int] = None,
     rota_plan_id: Optional[int] = None,
     action: Optional[str] = None,
     actor_user_id: Optional[int] = None,
     source: Optional[str] = None,
-    limit: int = 1000,
-) -> list[dict]:
-    """Shift history for the caller's company, filtered by when the action happened.
+):
+    """Shift history the caller may see, filtered by when the action happened.
 
     Tenant isolation is by ``company_id``; site access is narrowed further for logins
     that are pinned to specific sites, so a site-scoped user only sees history for the
@@ -648,6 +650,24 @@ def shift_history_rows(
         q = q.filter(ShiftAuditLog.guard_id == guard_id)
     if site_id:
         q = q.filter(ShiftAuditLog.site_id == site_id)
+    if client_id:
+        sites = (
+            db.query(Site.id, Site.name)
+            .filter(Site.company_id == company.id, Site.client_id == client_id)
+            .all()
+        )
+        # Older rows can carry only the site name typed on the rota, so match those too.
+        q = q.filter(
+            or_(
+                ShiftAuditLog.site_id.in_({sid for sid, _ in sites} or {0}),
+                and_(
+                    ShiftAuditLog.site_id.is_(None),
+                    func.lower(func.trim(ShiftAuditLog.site_name)).in_(
+                        {name.strip().lower() for _, name in sites if (name or "").strip()} or {"\n"}
+                    ),
+                ),
+            )
+        )
     if rota_plan_id:
         q = q.filter(ShiftAuditLog.rota_plan_id == rota_plan_id)
     if action:
@@ -656,9 +676,87 @@ def shift_history_rows(
         q = q.filter(ShiftAuditLog.user_id == actor_user_id)
     if source:
         q = q.filter(ShiftAuditLog.source == source)
+    return q
 
+
+def shift_history_rows(
+    db: Session,
+    user_id: int,
+    start_date: date,
+    end_date: date,
+    limit: int = 1000,
+    **filters,
+) -> list[dict]:
+    """Shift history rows, newest first. ``filters`` are those of ``_history_query``."""
+    q = _history_query(db, user_id, start_date, end_date, **filters)
     rows = q.order_by(ShiftAuditLog.created_at.desc(), ShiftAuditLog.id.desc()).limit(max(1, min(limit, 5000))).all()
     return [_row_dict(r) for r in rows]
+
+
+def shift_history_summary(
+    db: Session,
+    user_id: int,
+    start_date: date,
+    end_date: date,
+    *,
+    guard_id: Optional[int] = None,
+    site_id: Optional[int] = None,
+    client_id: Optional[int] = None,
+    action: Optional[str] = None,
+) -> dict:
+    """Rota hours per site for shifts dated in the period, beside the changes made to them.
+
+    The hours are the rota as it stands, the same figures as the Shift hours report: the
+    history logs changes, so adding up its rows would count an edited shift twice.
+    """
+    from app.services.company_service import get_company_by_user_id
+    from app.services.portal_access import pinned_site_ids
+    from app.services.rota_service import list_rota_details
+    from app.services.staff_report_service import hours_by_site, hours_totals
+
+    if end_date < start_date:
+        start_date, end_date = end_date, start_date
+    company = get_company_by_user_id(db, user_id)
+    user = db.query(User).filter(User.id == user_id).first()
+    allowed = pinned_site_ids(db, user) if user else None
+    details = list_rota_details(
+        db, user_id, start_date, end_date, guard_id=guard_id, site_id=site_id, client_id=client_id
+    )
+    if allowed is not None:
+        details = [d for d in details if d.site_id in allowed]
+    by_site = hours_by_site(
+        db, company.id, details, client_id=client_id, site_id=site_id, allowed_sites=allowed
+    )
+
+    q = _history_query(
+        db, user_id, start_date, end_date,
+        guard_id=guard_id, site_id=site_id, client_id=client_id, action=action,
+    )
+    by_id: dict[int, int] = {}
+    by_name: dict[str, int] = {}
+    total_changes = 0
+    for sid, name, n in (
+        q.with_entities(ShiftAuditLog.site_id, ShiftAuditLog.site_name, func.count(ShiftAuditLog.id))
+        .group_by(ShiftAuditLog.site_id, ShiftAuditLog.site_name)
+        .all()
+    ):
+        total_changes += n
+        if sid:
+            by_id[sid] = by_id.get(sid, 0) + n
+        elif (name or "").strip():
+            key = name.strip().lower()
+            by_name[key] = by_name.get(key, 0) + n
+    for row in by_site:
+        row["changes"] = by_id.get(row["site_id"], 0) + by_name.get(row["site"].strip().lower(), 0)
+    return {
+        "period_start": start_date,
+        "period_end": end_date,
+        "client_id": client_id,
+        "site_id": site_id,
+        "total_changes": total_changes,
+        "by_site": by_site,
+        **hours_totals(details, by_site),
+    }
 
 
 def detach_assignments(db: Session, assignment_ids: list[int]) -> None:

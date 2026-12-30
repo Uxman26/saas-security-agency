@@ -18,7 +18,7 @@ export default function CustomInvoicesPage() {
       <AppShell>
         <ModulePage>
           <ModuleHeader
-            title="Custom Invoices"
+            title="Custom Invoice"
             description="Create a custom invoice from the Invoices module."
             actions={
               <Button asChild>

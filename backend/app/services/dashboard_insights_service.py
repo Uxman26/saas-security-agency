@@ -5,6 +5,7 @@ from typing import Optional
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import (
     Assignment,
     Attendance,
@@ -29,7 +30,7 @@ OPEN_INVOICE = ("sent", "issued", "unpaid", "partial", "overdue")
 ON_TIME = ("on_time", "present")
 ABSENT = ("absent", "no_show")
 CANCELLED = ("cancelled", "cancelled_paid")
-ATTENDED = ON_TIME + ("late",)
+ATTENDED = ON_TIME + ("late", "last_min_cover")
 MAX_POINTS = 31
 
 
@@ -106,7 +107,7 @@ def _shift_status(att: Optional[Attendance]) -> str:
 
 def get_dashboard_insights(db: Session, user: User, start: date, end: date) -> dict:
     cid = get_company_by_user_id(db, user.id).id
-    today = date.today()
+    today = _today_in_zone()
     span = (end - start).days + 1
     prev_end = start - timedelta(days=1)
     prev_start = prev_end - timedelta(days=span - 1)

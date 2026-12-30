@@ -209,7 +209,7 @@ function EmployeeProfile() {
                 </CardContent>
               </Card>
 
-              <div className="flex flex-wrap gap-1 border-b">
+              <div className="dash-scroll-x flex gap-1 overflow-x-auto border-b [&>*]:shrink-0">
                 {TABS.map((t) => (
                   <button
                     key={t.id}

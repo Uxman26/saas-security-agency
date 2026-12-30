@@ -1,5 +1,7 @@
 import type { Assignment, Attendance, Guard, Site } from '@/lib/types';
-import { normalizeAttStatus } from '@/lib/rota-shifts-utils';
+import { parseApiInstant } from '@/lib/date-format';
+import { cancelReasonLabel, isCancelledStatus } from '@/lib/rota-shifts-types';
+import { isAttendanceMarked, normalizeAttStatus } from '@/lib/rota-shifts-utils';
 
 export type AttStatusFilter =
   | ''
@@ -8,7 +10,9 @@ export type AttStatusFilter =
   | 'no_show'
   | 'finished_early'
   | 'overtime'
+  | 'late_book_off'
   | 'cancelled_paid'
+  | 'last_min_cover'
   | 'cancelled'
   | 'not_booked_on'
   | 'not_booked_off';
@@ -20,8 +24,10 @@ export const ATT_STATUS_FILTERS: { value: AttStatusFilter; label: string }[] = [
   { value: 'no_show', label: 'No Show' },
   { value: 'finished_early', label: 'Finished Early' },
   { value: 'overtime', label: 'Overtime' },
-  { value: 'cancelled_paid', label: 'Cancelled - Paid' },
-  { value: 'cancelled', label: 'Cancelled - Not Paid' },
+  { value: 'late_book_off', label: 'Late Booked Off' },
+  { value: 'cancelled_paid', label: 'Others - Paid' },
+  { value: 'last_min_cover', label: 'Last-Minute Booking' },
+  { value: 'cancelled', label: 'Others - Not Paid' },
 ];
 
 export type AttFilters = {
@@ -51,6 +57,7 @@ export function matchesAttStatus(a: Attendance, status: AttStatusFilter): boolea
   const s = normalizeAttStatus(a.status);
   if (status === 'finished_early') return !!a.has_early_finish;
   if (status === 'overtime') return !!a.has_overtime;
+  if (status === 'late_book_off') return !!a.late_book_off;
   return s === status;
 }
 
@@ -68,6 +75,7 @@ export function filterAttendance(rows: Attendance[], f: AttFilters): Attendance[
         a.guard_name,
         a.site_name,
         a.status,
+        isCancelledStatus(a.status) ? cancelReasonLabel(a.cancel_reason) : '',
         a.note,
         a.updated_by_name,
         a.shift_start,
@@ -88,9 +96,13 @@ export type AttMetrics = {
   totalShifts: number;
   onTime: number;
   late: number;
+  /** Last-minute bookings: already on site, so they count as present. */
+  lastMinute: number;
   noShow: number;
   finishedEarly: number;
+  /** Recorded by hand; staying on past the end is lateBookOff. */
   overtime: number;
+  lateBookOff: number;
   cancelledPaid: number;
   cancelledNotPaid: number;
   notBookedOn: number;
@@ -101,29 +113,35 @@ export function computeAttMetrics(rows: Attendance[], notOn: number, notOff: num
   const staff = new Set(rows.map((r) => r.guard_id));
   let onTime = 0;
   let late = 0;
+  let lastMinute = 0;
   let noShow = 0;
   let finishedEarly = 0;
   let overtime = 0;
+  let lateBookOff = 0;
   let cancelledPaid = 0;
   let cancelledNotPaid = 0;
   for (const a of rows) {
     const s = normalizeAttStatus(a.status);
     if (s === 'on_time') onTime++;
     else if (s === 'late') late++;
+    else if (s === 'last_min_cover') lastMinute++;
     else if (s === 'no_show') noShow++;
     else if (s === 'cancelled_paid') cancelledPaid++;
     else if (s === 'cancelled') cancelledNotPaid++;
     if (a.has_early_finish) finishedEarly++;
     if (a.has_overtime) overtime++;
+    if (a.late_book_off) lateBookOff++;
   }
   return {
     totalStaff: staff.size,
     totalShifts: rows.length,
     onTime,
     late,
+    lastMinute,
     noShow,
     finishedEarly,
     overtime,
+    lateBookOff,
     cancelledPaid,
     cancelledNotPaid,
     notBookedOn: notOn,
@@ -164,9 +182,13 @@ export type GroupRow = {
   staff: number;
   onTime: number;
   late: number;
+  /** Last-minute bookings: already on site, so they count as present. */
+  lastMinute: number;
   noShow: number;
   finishedEarly: number;
+  /** Recorded by hand; staying on past the end is lateBookOff. */
   overtime: number;
+  lateBookOff: number;
   cancelledPaid: number;
   cancelledNotPaid: number;
   bookedOn: number;
@@ -181,9 +203,11 @@ function emptyGroup(key: string, label: string): GroupRow {
     staff: 0,
     onTime: 0,
     late: 0,
+    lastMinute: 0,
     noShow: 0,
     finishedEarly: 0,
     overtime: 0,
+    lateBookOff: 0,
     cancelledPaid: 0,
     cancelledNotPaid: 0,
     bookedOn: 0,
@@ -198,11 +222,13 @@ function bumpGroup(g: GroupRow, a: Attendance, staffSet: Set<number>) {
   const s = normalizeAttStatus(a.status);
   if (s === 'on_time') g.onTime++;
   else if (s === 'late') g.late++;
+  else if (s === 'last_min_cover') g.lastMinute++;
   else if (s === 'no_show') g.noShow++;
   else if (s === 'cancelled_paid') g.cancelledPaid++;
   else if (s === 'cancelled') g.cancelledNotPaid++;
   if (a.has_early_finish) g.finishedEarly++;
   if (a.has_overtime) g.overtime++;
+  if (a.late_book_off) g.lateBookOff++;
   if (a.booked_at) g.bookedOn++;
   if (a.booked_off_at) g.bookedOff++;
 }
@@ -395,4 +421,146 @@ export function dueAndUpcoming(
   due.sort((a, b) => (a.shift_start || '').localeCompare(b.shift_start || '') || a.guard_name.localeCompare(b.guard_name));
   upcoming.sort((a, b) => a.date.localeCompare(b.date) || (a.shift_start || '').localeCompare(b.shift_start || ''));
   return { due, upcoming };
+}
+
+/* ---------------------------------------------------------------- live board ---- */
+
+export type LiveState =
+  | 'due'
+  | 'not_clocked_in'
+  | 'missed'
+  | 'clocked_in'
+  | 'not_clocked_out'
+  | 'clocked_out'
+  | 'absent';
+
+export type LiveRow = {
+  assignment_id: number;
+  rota_plan_id?: number | null;
+  guard_id: number;
+  guard_name: string;
+  site_id: number;
+  site_name: string;
+  date: string;
+  shift_start?: string | null;
+  shift_end?: string | null;
+  state: LiveState;
+  late: boolean;
+  /** Attendance has already been recorded, by a clock in or on the rota. */
+  marked: boolean;
+  started: boolean;
+  /** When the state last changed: a real clock time, or the shift start if nobody clocked in. */
+  eventAt: number;
+};
+
+/** Start and end of a shift; one that ends at or before its start finishes the next day. */
+function shiftSpan(a: Assignment): { start: number; end: number } {
+  const at = (hm: string) => {
+    const [h, m] = hm.slice(0, 5).split(':').map((n) => parseInt(n, 10) || 0);
+    const d = new Date(`${a.date}T00:00:00`);
+    d.setHours(h, m, 0, 0);
+    return d;
+  };
+  const start = at(a.shift_start || '00:00');
+  const end = at(a.shift_end || '23:59');
+  if (end.getTime() <= start.getTime()) end.setDate(end.getDate() + 1);
+  return { start: start.getTime(), end: end.getTime() };
+}
+
+/** Today's shifts, plus last night's that are still running, and where each one stands. */
+export function liveBoard(
+  assignments: Assignment[],
+  attendance: Attendance[],
+  guards: Guard[],
+  sites: Site[],
+  now: Date
+): LiveRow[] {
+  const byAssignment = new Map(attendance.map((a) => [a.assignment_id, a]));
+  const guardName = new Map(guards.map((g) => [g.id, g.full_name]));
+  const siteName = new Map(sites.map((s) => [s.id, s.name]));
+  const today = isoToday(now);
+  const t = now.getTime();
+  const rows: LiveRow[] = [];
+  for (const asg of assignments) {
+    const { start, end } = shiftSpan(asg);
+    if (asg.date !== today && !(asg.date < today && end > t)) continue;
+    const att = byAssignment.get(asg.id);
+    const status = normalizeAttStatus(att?.status);
+    if (status === 'cancelled' || status === 'cancelled_paid') continue;
+    const on = parseApiInstant(att?.booked_at)?.getTime();
+    const off = parseApiInstant(att?.booked_off_at)?.getTime();
+    let state: LiveState;
+    let eventAt = start;
+    if (status === 'absent' || status === 'no_show') {
+      state = 'absent';
+      eventAt = parseApiInstant(att?.updated_at)?.getTime() ?? start;
+    } else if (off) {
+      state = 'clocked_out';
+      eventAt = off;
+    } else if (on) {
+      state = end < t ? 'not_clocked_out' : 'clocked_in';
+      eventAt = on;
+    } else if (start > t) {
+      state = 'due';
+    } else {
+      state = end < t ? 'missed' : 'not_clocked_in';
+    }
+    rows.push({
+      assignment_id: asg.id,
+      rota_plan_id: asg.rota_plan_id,
+      guard_id: asg.guard_id,
+      guard_name: att?.guard_name?.trim() || guardName.get(asg.guard_id) || `Staff #${asg.guard_id}`,
+      site_id: asg.site_id,
+      site_name: att?.site_name?.trim() || siteName.get(asg.site_id) || `Site #${asg.site_id}`,
+      date: asg.date,
+      shift_start: asg.shift_start,
+      shift_end: asg.shift_end,
+      state,
+      late: status === 'late',
+      marked: isAttendanceMarked(att?.status),
+      started: start <= t,
+      eventAt,
+    });
+  }
+  return rows.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.shift_start || '').localeCompare(b.shift_start || '') ||
+      a.guard_name.localeCompare(b.guard_name)
+  );
+}
+
+/** Still needs a clock in or a clock out. */
+export function isLiveOpen(r: LiveRow): boolean {
+  return r.state !== 'clocked_out' && r.state !== 'absent';
+}
+
+export type LiveSite = { site_id: number; site_name: string; present: number; expected: number; firstStart: string };
+
+/** Per site: how many of the people who should have started by now did clock in. */
+export function liveBySite(rows: LiveRow[]): LiveSite[] {
+  const map = new Map<number, LiveSite>();
+  for (const r of rows) {
+    let s = map.get(r.site_id);
+    if (!s) {
+      s = { site_id: r.site_id, site_name: r.site_name, present: 0, expected: 0, firstStart: r.shift_start || '' };
+      map.set(r.site_id, s);
+    }
+    const present = r.state === 'clocked_in' || r.state === 'clocked_out' || r.state === 'not_clocked_out';
+    if (present) s.present++;
+    if (present || r.started || r.state === 'absent') s.expected++;
+  }
+  const missing = (s: LiveSite) => s.expected - s.present;
+  return [...map.values()].sort(
+    (a, b) => missing(b) - missing(a) || b.expected - a.expected || a.site_name.localeCompare(b.site_name)
+  );
+}
+
+/** "2 min ago", "in 3 hr 10 min". */
+export function relativeTime(at: number, now: number): string {
+  const mins = Math.round(Math.abs(now - at) / 60000);
+  if (mins < 1) return 'just now';
+  const h = Math.floor(mins / 60);
+  const span = h ? `${h} hr${mins % 60 && h < 6 ? ` ${mins % 60} min` : ''}` : `${mins} min`;
+  return at > now ? `in ${span}` : `${span} ago`;
 }

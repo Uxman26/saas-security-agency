@@ -78,7 +78,7 @@ export function DashboardKpi({
           >
             <Icon className={cn('size-4', warn ? 'text-warning' : accent ?? 'text-brand-600')} />
           </span>
-          <p className="truncate text-[13px] font-medium text-muted-foreground">{label}</p>
+          <p className="text-[13px] font-medium text-muted-foreground max-sm:line-clamp-2 max-sm:leading-tight sm:truncate">{label}</p>
         </div>
         {href ? (
           <ArrowUpRight className="size-4 shrink-0 text-muted-foreground/0 transition-all group-hover/kpi:text-primary rtl:-scale-x-100" aria-hidden />

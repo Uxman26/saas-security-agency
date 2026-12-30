@@ -2,6 +2,7 @@ import type { SendDocumentRequest } from '@/components/finance/send-document-dia
 import { api } from './api';
 import { formatInvoiceMoney } from './invoice-currency';
 import { invoiceFilename, invoiceLabel } from './invoice-utils';
+import { formatDateUK } from './date-format';
 import type { Invoice } from './types';
 
 /**
@@ -11,19 +12,28 @@ import type { Invoice } from './types';
 export function invoiceSendRequest(inv: Invoice, onDone: () => void): SendDocumentRequest {
   const label = `Invoice ${invoiceLabel(inv)}`;
   const isDraft = inv.status === 'draft';
+  const money = formatInvoiceMoney(inv.total ?? 0, inv.currency || 'GBP');
   return {
-    title: `${isDraft ? 'Send' : 'Resend'} ${label}`,
-    description: `Check the invoice and the email address, then send. ${inv.bill_to_name || inv.client_name ? `Billed to ${inv.bill_to_name || inv.client_name}.` : ''}`.trim(),
+    title: isDraft ? 'Send invoice' : 'Resend invoice',
+    description: [label, money, inv.bill_to_name || inv.client_name].filter(Boolean).join(' · '),
+    verify: [
+      ['', label],
+      ['Amount due', money],
+      ...(inv.due_date ? ([['Due date', formatDateUK(inv.due_date)]] as [string, string][]) : []),
+    ],
     email: inv.client_email,
-    documentLabel: `${label} (${formatInvoiceMoney(inv.total ?? 0, inv.currency || 'GBP')})`,
-    sendLabel: isDraft ? 'Send' : 'Resend',
+    documentLabel: `${label} (${money})`,
+    sendLabel: isDraft ? 'Send invoice' : 'Resend invoice',
     pdf: { load: () => api.invoices.pdf(inv.id), filename: invoiceFilename(inv) },
     allowCc: true,
     // CC addresses saved on the client / site, filled in ready to send.
     cc: inv.default_cc ?? [],
+    allowSubject: true,
     allowMessage: true,
-    send: async (to, cc, message) => {
-      const res = await api.invoices.send(inv.id, to, cc, message);
+    allowFiles: true,
+    emailPreview: (message, names) => api.invoices.emailPreview(inv.id, message, names),
+    send: async (to, cc, message, files, subject) => {
+      const res = await api.invoices.send(inv.id, to, cc, message, files, subject);
       onDone();
       return res;
     },
@@ -44,8 +54,13 @@ export function invoiceSendRequest(inv: Invoice, onDone: () => void): SendDocume
 /**
  * The "send receipt" dialog, addressed to whoever the invoice itself was last emailed to
  * (To and CC), falling back to the client's address and saved CCs if it never was.
+ * `onDone` runs after it is sent.
  */
-export function receiptSendRequest(inv: Invoice | undefined, invoiceId: number): SendDocumentRequest {
+export function receiptSendRequest(
+  inv: Invoice | undefined,
+  invoiceId: number,
+  onDone?: () => void
+): SendDocumentRequest {
   const sentCc = inv?.last_sent_cc ?? [];
   return {
     title: `Receipt for invoice ${inv ? invoiceLabel(inv) : `#${invoiceId}`}`,
@@ -53,7 +68,11 @@ export function receiptSendRequest(inv: Invoice | undefined, invoiceId: number):
     email: inv?.last_sent_to || inv?.client_email,
     allowCc: true,
     cc: inv?.last_sent_to ? sentCc : (inv?.default_cc ?? []),
-    send: (to, cc) => api.invoices.sendReceipt(invoiceId, to, cc),
+    send: async (to, cc) => {
+      const res = await api.invoices.sendReceipt(invoiceId, to, cc);
+      onDone?.();
+      return res;
+    },
     pdf: {
       load: () => api.invoices.receiptPdf(invoiceId),
       filename: inv ? invoiceFilename(inv, 'Receipt') : `Receipt-${invoiceId}.pdf`,

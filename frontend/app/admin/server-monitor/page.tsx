@@ -226,7 +226,7 @@ export default function AdminServerMonitorPage() {
             <p className="text-muted-foreground">Loading measured metrics…</p>
           ) : data ? (
             <>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 max-sm:gap-3 lg:grid-cols-4">
                 <MetricCard
                   label="CPU"
                   value={host.source === 'unavailable' ? 'Unavailable' : pct(cpu.percent)}
@@ -265,7 +265,7 @@ export default function AdminServerMonitorPage() {
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-4 max-sm:gap-3 lg:grid-cols-4">
                 <MetricCard
                   label="API latency"
                   value={

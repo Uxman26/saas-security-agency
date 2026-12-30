@@ -120,13 +120,60 @@ def _staff_names(group) -> list:
     return names if 0 < len(names) <= MAX_STAFF_NAMES else []
 
 
-def _group_lines_by_day(lines, site_map) -> list:
-    """One row per kind of shift on a day (date, description, timing, rate, site).
+def _day_row(group, site_map) -> dict:
+    first = group[0]
+    day = first.shift_date
+    # Operatives is the Qty typed in: left blank (or 0), none are shown, even with staff
+    # picked. Mirrors groupInvoiceLines() in lib/invoice-lines.ts.
+    qty = sum(float(l.quantity) for l in group if l.quantity)
+    return {
+        "shift_date": day,
+        "label": day.strftime("%d/%m/%Y"),
+        "site_names": sorted({site_map[l.site_id].name for l in group if l.site_id in site_map}),
+        "operatives": int(qty),
+        "hours": round(sum(float(l.hours or 0) for l in group), 2),
+        "rate": float(first.rate or 0),
+        "rate_is_blended": False,
+        "amount": round(sum(float(l.amount or 0) for l in group), 2),
+        "timing": _line_timing(first) or "—",
+        "description": (first.description or "").strip() or "Security services",
+        "service_detail": (getattr(first, "service_detail", None) or "").strip(),
+        "staff_names": _staff_names(group),
+    }
 
-    Mirrors groupInvoiceLines() in lib/invoice-lines.ts. Undated lines (allowances and
-    anything entered by hand) keep a row each, after the work, since a flat charge has no
-    day, no operatives and no hours to report.
+
+def _undated_row(ln, site_map) -> dict:
+    # No description typed: leave the Date cell blank rather than inventing a word.
+    label = ln.description or ("Allowance" if float(ln.allowance_amount or 0) > 0 else "")
+    return {
+        "shift_date": None,
+        "label": label,
+        "site_names": [site_map[ln.site_id].name] if ln.site_id in site_map else [],
+        # A hand-entered line's Qty is the number of staff; a bare allowance has none.
+        "operatives": int(float(ln.quantity or 0)) if (ln.hours or ln.rate) else 0,
+        "hours": round(float(ln.hours or 0), 2),
+        "rate": float(ln.rate) if ln.rate else None,
+        "rate_is_blended": False,
+        "amount": round(float(ln.amount or 0), 2),
+        "timing": _line_timing(ln) or "—",
+        "description": label,
+        "service_detail": (getattr(ln, "service_detail", None) or "").strip(),
+        "staff_names": _staff_names([ln]),
+    }
+
+
+def _group_lines_by_day(lines, site_map) -> list:
+    """The rows an invoice prints. Mirrors groupInvoiceLines() in lib/invoice-lines.ts.
+
+    Lines arranged by hand (any has a position) print one row each, in that order.
+    Otherwise (rota invoices) there is one row per kind of shift on a day (date,
+    description, timing, rate, site), and undated lines keep a row each after the work.
     """
+    if any(getattr(ln, "position", None) is not None for ln in lines):
+        from app.services.invoice_service import ordered_lines
+
+        return [_day_row([ln], site_map) if ln.shift_date else _undated_row(ln, site_map) for ln in ordered_lines(lines)]
+
     groups: dict = {}
     undated: list = []
     for ln in lines:
@@ -143,54 +190,8 @@ def _group_lines_by_day(lines, site_map) -> list:
         else:
             undated.append(ln)
 
-    rows = []
     ordered = sorted(groups.values(), key=lambda g: (g[0].shift_date, (g[0].shift_start or "")))
-    for group in ordered:
-        first = group[0]
-        day = first.shift_date
-        hours = sum(float(l.hours or 0) for l in group)
-        amount = sum(float(l.amount or 0) for l in group)
-        # Operatives is the Qty typed in: left blank (or 0), none are shown, even with staff
-        # picked. Mirrors groupInvoiceLines() in lib/invoice-lines.ts.
-        qty = sum(float(l.quantity) for l in group if l.quantity)
-        rows.append(
-            {
-                "shift_date": day,
-                "label": day.strftime("%d/%m/%Y"),
-                "site_names": sorted({site_map[l.site_id].name for l in group if l.site_id in site_map}),
-                "operatives": int(qty),
-                "hours": round(hours, 2),
-                "rate": float(first.rate or 0),
-                "rate_is_blended": False,
-                "amount": round(amount, 2),
-                "timing": _line_timing(first) or "—",
-                "description": (first.description or "").strip() or "Security services",
-                "service_detail": (getattr(first, "service_detail", None) or "").strip(),
-                "staff_names": _staff_names(group),
-            }
-        )
-
-    for ln in undated:
-        # No description typed: leave the Date cell blank rather than inventing a word.
-        label = ln.description or ("Allowance" if float(ln.allowance_amount or 0) > 0 else "")
-        rows.append(
-            {
-                "shift_date": None,
-                "label": label,
-                "site_names": [site_map[ln.site_id].name] if ln.site_id in site_map else [],
-                # A hand-entered line's Qty is the number of staff; a bare allowance has none.
-                "operatives": int(float(ln.quantity or 0)) if (ln.hours or ln.rate) else 0,
-                "hours": round(float(ln.hours or 0), 2),
-                "rate": float(ln.rate) if ln.rate else None,
-                "rate_is_blended": False,
-                "amount": round(float(ln.amount or 0), 2),
-                "timing": _line_timing(ln) or "—",
-                "description": label,
-                "service_detail": (getattr(ln, "service_detail", None) or "").strip(),
-                "staff_names": _staff_names([ln]),
-            }
-        )
-    return rows
+    return [_day_row(g, site_map) for g in ordered] + [_undated_row(ln, site_map) for ln in undated]
 
 
 def render_invoice_pdf(
@@ -273,7 +274,7 @@ def render_invoice_pdf(
     # Registered company name and billing address (see invoice_billto.billing_party).
     from app.services.invoice_billto import billing_party
 
-    _party = billing_party(client, bill_site)
+    _party = billing_party(client, bill_site, getattr(inv, "billed_contractor", None))
     bill_to = _party["name"]
     bill_contact = _party["contact"]
     bill_address = _party["address"]

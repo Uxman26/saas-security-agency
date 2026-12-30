@@ -615,7 +615,7 @@ export function DocumentEditorDialog({
               </div>
             </Section>
 
-            <div className="sticky bottom-0 -mx-6 flex flex-wrap justify-between gap-2 border-t bg-background px-6 py-3">
+            <div className="sticky -bottom-4 -mx-4 flex flex-wrap justify-between gap-2 border-t bg-background px-4 py-3 sm:-bottom-6 sm:-mx-6 sm:px-6">
               <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={saving !== null}>
                 Cancel
               </Button>

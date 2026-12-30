@@ -4,21 +4,26 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { createPortal, flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { TimeHmField, DurationHmField } from '@/components/ui/time-hm-field';
 import { useRotaShifts } from '@/contexts/rota-shifts-context';
-import { attKey, addMinutesToTime, attendanceStatusLine, attStatusLabel, buildDayRange, buildSiteIndex, buildShiftConflictMap, calcHours, countedHoursForAttendance, dateKey, elapsedFromStart, fmtRotaDayParts, fmtShortDate, formatHoursDecimal, formatMoney, initials, isAttendanceMarked, latestShiftAdjustment, minutesBetweenTimes, normalizeAttStatus, orderDaysTodayFirst, parseDateKey, payableHoursForAttendance, payTypeRateSuffix, shiftConflictKey, shiftSiteLine, shiftsInTimeOrder, timeMins } from '@/lib/rota-shifts-utils';
+import { attKey, addMinutesToTime, attendanceStatusLine, attStatusLabel, buildDayRange, buildSiteIndex, buildShiftConflictMap, calcHours, clientChargeableHours, countedHoursForAttendance, dateKey, elapsedFromStart, fmtRotaDayParts, fmtShortDate, formatHoursDecimal, formatMoney, initials, isAttendanceMarked, latestShiftAdjustment, minutesBetweenTimes, normalizeAttStatus, orderDaysTodayFirst, parseDateKey, payableHoursForAttendance, payTypeRateSuffix, shiftConflictKey, shiftSiteLine, shiftsInTimeOrder, timeMins } from '@/lib/rota-shifts-utils';
 import { downloadPlannerRotaCsv, downloadPlannerRotaPdf } from '@/lib/rota-planner-export';
-import { renderShiftPreviewPdf } from '@/lib/shift-preview-image';
+import { renderShiftPreviewPng } from '@/lib/shift-preview-image';
 import { downloadBlob } from '@/lib/download-blob';
 import type { AttStatus, AttendanceRec, EmployeeRec, RotaViewMode, ShiftAdjustment, ShiftRec, ShiftType } from '@/lib/rota-shifts-types';
-import { SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, isCancelledStatus, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
-import type { RotaPlanListItem } from '@/lib/types';
+import { CANCEL_REASON_OPTS, OPEN_EMP_ID, SHIFT_COLOR_OPTS, SHIFT_TYPE_OPTS, SHIFT_URGENT_COLOR, classifyShiftType, hasAgreedHours, isCancelledStatus, normalizeCancelReason, normalizeShiftType, shiftSiteBarColor } from '@/lib/rota-shifts-types';
+import type { OvertimeRequest, RotaPlanListItem } from '@/lib/types';
+import { OvertimeReviewDialog } from '@/components/overtime/overtime-parts';
+import { AddBookingsDialog } from '@/components/rota/add-bookings-dialog';
+import { isWaitingForRota, useRefreshUpcomingBookings, useUpcomingBookings } from '@/hooks/use-upcoming-bookings';
 import { ShiftDialog } from '@/components/rota/shift-dialog';
 import { DeleteShiftsDialog } from '@/components/rota/delete-shifts-dialog';
 import { ShiftPreviewDialog, buildShiftImageData } from '@/components/rota/shift-preview-dialog';
@@ -26,6 +31,7 @@ import { RatePreviewDialog } from '@/components/rota/rate-preview-dialog';
 import { HoursBreakdownDialog, type BreakdownFocus } from '@/components/rota/hours-breakdown-dialog';
 import { ShiftRotaSections, ShiftTypeBadge } from '@/components/rota/shift-rota-sections';
 import { GuardFormWizard } from '@/app/guards/guard-form-wizard';
+import { announceStaffDraft, clearStaffDraft, hasDraftContent } from '@/lib/staff-draft';
 import { useCreateGuard } from '@/hooks/use-guards';
 import { useDirectoryContractorsList } from '@/hooks/use-directory-contractors';
 import { useMainContractors } from '@/hooks/use-main-contractors';
@@ -40,8 +46,21 @@ import { canModule, isPortalRole } from '@/lib/permissions';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUpDown,
+  Ban,
+  CalendarDays,
+  Copy,
+  FileText,
+  Flag,
+  FlagTriangleRight,
+  LogIn,
+  LogOut,
+  SquarePlus,
   CalendarPlus,
+  CalendarClock,
+  ClipboardList,
+  ListChecks,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -64,23 +83,26 @@ import {
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { addDays } from 'date-fns';
-import { RotaAiPanel } from '@/components/rota/rota-ai-panel';
+import { guardsToEmployees } from '@/lib/rota-guards-pool';
+import { RotaDetailsDialog } from '@/components/rota/rota-details-dialog';
+import { MoveAllShiftsDialog } from '@/components/rota/move-all-shifts-dialog';
+import { RotaAiAssistant, type RotaAiApplyRow, type RotaAiOptions } from '@/components/rota/rota-ai-assistant';
 
 /* Rough rendered heights, used only to decide whether a menu opens down or up.
    Keep these close to reality: overestimating makes menus flip away from the
    cursor when there was actually room below. */
-const SHIFT_MENU_H = 340;
-const EMP_MENU_H = 348;
+const SHIFT_MENU_H = 520;
+const EMP_MENU_H = 390;
 /* Desktop grid column widths. The same numbers are mirrored as CSS custom properties
    on `.rota-grid-table` in globals.css, which narrows them below `sm` so a phone can
    reach every column in fewer swipes. These constants stay the desktop values and are
    only used for scroll maths, which is a no-op on mobile where nothing is frozen. */
-const ROTA_PAY_COL_W = 72;
-const ROTA_CHARGE_COL_W = 72;
+const ROTA_PAY_COL_W = 62;
+const ROTA_CHARGE_COL_W = 68;
 const ROTA_HOURS_COL_W = 66;
 const ROTA_PUBLISH_COL_W = 96;
-const ROTA_EMP_COL_W = 210;
-const ROTA_DAY_COL_W = 160;
+const ROTA_EMP_COL_W = 184;
+const ROTA_DAY_COL_W = 158;
 /** Column widths as CSS vars so the media query in globals.css can override them. */
 const COL_VAR = {
   emp: 'var(--rota-emp-w)',
@@ -155,18 +177,24 @@ const ROTA_STICKY_PUBLISH_BG = {
   isolation: 'isolate',
 } as const;
 
-// Cancelled appears once in the Status list. Whether it was paid is a second question,
-// asked underneath, because the two cancellations behave differently in payroll and the
-// planner stores them as separate statuses.
+/** Toolbar filters shrink together so they stay on one line. */
+const filterCls =
+  'h-8 min-w-0 flex-1 truncate rounded-md border border-input bg-background px-1.5 text-xs max-sm:h-9 max-sm:w-full sm:max-w-[190px]';
 /** Marks a filter dropdown that is narrowing the grid, so a leftover filter is easy to spot. */
 const FILTER_ACTIVE_CLS = 'border-primary bg-primary/10 font-semibold text-primary';
 
+// "Others" appears once in the Status list. What happened, and whether it was paid, are
+// asked underneath: the paid and unpaid ones behave differently in payroll, so the planner
+// stores them as separate statuses (cancelled / cancelled_paid).
 const ATT_STATUS_OPTIONS: { value: AttStatus; label: string }[] = [
   { value: 'on_time', label: 'On time' },
   { value: 'late', label: 'Late' },
   { value: 'absent', label: 'Absent' },
   { value: 'no_show', label: 'No show' },
-  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'cancelled', label: 'Others' },
+  // Booked at short notice and already on site (counts as present): staff and client hours
+  // are entered separately, and the arrival time is the book-on.
+  { value: 'last_min_cover', label: 'Last-Minute Booking' },
 ];
 
 const ATT_PAYMENT_OPTIONS: { value: AttStatus; label: string }[] = [
@@ -174,7 +202,7 @@ const ATT_PAYMENT_OPTIONS: { value: AttStatus; label: string }[] = [
   { value: 'cancelled_paid', label: 'Paid' },
 ];
 
-/** What the Status select shows: both cancellations sit under the one "Cancelled" entry. */
+/** What the Status select shows: paid and unpaid cancellations sit under the one "Others" entry. */
 function attStatusChoice(status: AttStatus | string): AttStatus {
   return isCancelledStatus(status) ? 'cancelled' : (status as AttStatus);
 }
@@ -193,6 +221,8 @@ function EmployeeAvatar({ emp, className }: { emp: EmployeeRec; className?: stri
 
 /** Per-staff publish state + actions. Independent of the whole-rota toolbar buttons. */
 function EmployeePublishCell({
+  missing,
+  onMoveShifts,
   published,
   busy,
   disabled,
@@ -202,6 +232,9 @@ function EmployeePublishCell({
   onPublish,
   onUnpublish,
 }: {
+  /** Deleted from Staff: nothing here can be published until the shifts move to someone else. */
+  missing?: boolean;
+  onMoveShifts?: () => void;
   published: boolean;
   busy: boolean;
   disabled: boolean;
@@ -213,50 +246,74 @@ function EmployeePublishCell({
   onPublish: () => void;
   onUnpublish: () => void;
 }) {
-  const btn = 'w-full rounded px-1.5 py-1 text-[10px] font-semibold border transition-colors disabled:opacity-40 disabled:cursor-not-allowed';
-  return (
-    <div className="flex flex-col items-stretch gap-1">
-      {/* Brand orange + check reads as "done" at a glance; draft stays deliberately quiet. */}
-      <span
-        className={cn(
-          'flex items-center justify-center gap-0.5 rounded-full px-1.5 py-0.5 text-center text-[9px] font-bold leading-tight ring-1',
-          busy
-            ? 'bg-muted text-muted-foreground ring-transparent'
-            : published
-              ? 'bg-primary text-primary-foreground ring-primary'
-              : 'bg-muted text-muted-foreground ring-border'
-        )}
+  const pill = cn(
+    'flex w-full items-center justify-center gap-1 rounded-md px-1 py-1.5 text-[10px] font-semibold leading-none whitespace-nowrap',
+    busy
+      ? 'bg-muted text-muted-foreground'
+      : published
+        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+        : 'bg-orange-100 text-orange-900 dark:bg-orange-950 dark:text-orange-200'
+  );
+  const label = (
+    <>
+      {busy ? (
+        <Loader2 className="size-3 shrink-0 animate-spin" aria-hidden />
+      ) : published ? (
+        <Check className="size-3 shrink-0" aria-hidden />
+      ) : (
+        <Clock className="size-3 shrink-0" aria-hidden />
+      )}
+      {busy ? 'Saving…' : published ? 'Published' : 'Draft'}
+    </>
+  );
+  if (missing) {
+    return (
+      <button
+        type="button"
+        disabled={!onMoveShifts || disabled}
+        onClick={onMoveShifts}
+        className="flex w-full flex-col items-center gap-1 rounded-md bg-rose-100 px-1 py-1.5 text-[10px] leading-none font-semibold text-rose-800 hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none dark:bg-rose-950 dark:text-rose-200"
+        title={`${name} has been deleted from Staff, so these shifts cannot be published. Move them to someone else.`}
       >
-        {busy ? null : published ? <Check className="size-2.5 shrink-0" aria-hidden /> : null}
-        {busy ? 'Saving…' : published ? 'Published' : 'Draft'}
-      </span>
-      {/* Publish carries the brand orange like the header action; Unpublish stays
-          outline so emphasis reads from fill vs outline as well as hue. */}
-      {canPublish ? (
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <AlertTriangle className="size-3 shrink-0" aria-hidden />
+          Not in Staff
+        </span>
+        {onMoveShifts ? <span className="underline">Move shifts</span> : null}
+      </button>
+    );
+  }
+  // Only offer what this user may do from the current state; otherwise it is just a badge.
+  if (published ? !canUnpublish : !canPublish) return <span className={pill}>{label}</span>;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className={cn(btn, 'bg-primary text-primary-foreground border-primary hover:bg-primary/90')}
-          disabled={disabled || published}
-          onClick={onPublish}
-          title={published ? `${name} is already published` : `Publish ${name} only`}
-          aria-label={`Publish ${name}`}
+          disabled={disabled}
+          className={cn(
+            pill,
+            'transition-[filter] hover:brightness-95 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60 dark:hover:brightness-125'
+          )}
+          aria-label={`${name}: ${published ? 'published' : 'draft'}. Change status`}
+          title={published ? `Unpublish ${name} only` : `Publish ${name} only`}
         >
-          Publish
+          {label}
+          <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden />
         </button>
-      ) : null}
-      {canUnpublish ? (
-        <button
-          type="button"
-          className={cn(btn, 'bg-background text-foreground border-input hover:bg-muted')}
-          disabled={disabled || !published}
-          onClick={onUnpublish}
-          title={published ? `Unpublish ${name} only` : `${name} is not published`}
-          aria-label={`Unpublish ${name}`}
-        >
-          Unpublish
-        </button>
-      ) : null}
-    </div>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        {published ? (
+          <DropdownMenuItem onSelect={onUnpublish}>
+            <Undo2 /> Unpublish
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem onSelect={onPublish}>
+            <Check /> Publish
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -331,6 +388,8 @@ export function RotaCalendarClient() {
   const searchParams = useSearchParams();
   const planIdParam = searchParams.get('id');
   const { user } = useAuth();
+  /** One unfinished Add staff draft per signed-in user on this browser (shared with Staff). */
+  const staffDraftKey = `user-${user?.id ?? 'anon'}`;
   const portal = isPortalRole(user);
   /**
    * Portal logins reach this screen read-only: the API serves them a copy of the rota
@@ -341,7 +400,35 @@ export function RotaCalendarClient() {
   const canEditRota = !portal && canModule(user, 'rota', 'edit');
   const canCreateShift = !portal && canModule(user, 'rota', 'create');
   const canDeleteShift = !portal && canModule(user, 'rota', 'delete');
+
+  /** Staff overtime requests waiting on a decision: this rota's, and everyone's count. */
+  const [otReqPending, setOtReqPending] = useState<OvertimeRequest[]>([]);
+  const [otReqCount, setOtReqCount] = useState(0);
+  const [otReqOpen, setOtReqOpen] = useState<OvertimeRequest | null>(null);
+  const loadOtRequests = useCallback(async () => {
+    const id = parseInt(planIdParam || '', 10);
+    if (!canEditRota || !id) return;
+    try {
+      const [list, counts] = await Promise.all([
+        api.overtimeRequests.list({ rota_plan_id: id, status: 'pending' }),
+        api.overtimeRequests.counts(),
+      ]);
+      setOtReqPending(list);
+      setOtReqCount(counts.pending);
+    } catch {
+      // The rota works without them; the Overtime Requests page shows any error.
+    }
+  }, [planIdParam, canEditRota]);
+  useEffect(() => {
+    void loadOtRequests();
+  }, [loadOtRequests]);
+  const otReqByShift = useMemo(() => {
+    const m = new Map<string, OvertimeRequest>();
+    for (const r of otReqPending) m.set(`${r.guard_id}:${r.shift_date}:${r.shift_start}`, r);
+    return m;
+  }, [otReqPending]);
   const canPublishRota = !portal && canModule(user, 'rota', 'publish');
+  const canAddBookings = canEditRota && canModule(user, 'upcoming_bookings', 'view');
   const canUnpublishRota = !portal && canModule(user, 'rota', 'unpublish');
   const canUnpublishGuard = !portal && canModule(user, 'rota', 'unpublish_guard');
   const canExportRota = canModule(user, 'rota', 'export');
@@ -350,6 +437,9 @@ export function RotaCalendarClient() {
   const canCreateStaff = !portal && canModule(user, 'guards', 'create');
   const canViewStaff = canModule(user, 'guards', 'view');
   const [showAi, setShowAi] = useState(false);
+  const [aiOpened, setAiOpened] = useState(false);
+  const createdStaffRef = useRef(new Map<string, EmployeeRec>());
+  const queryClient = useQueryClient();
   /** Payable money is a separate permission — the column collapses entirely without it. */
   const showPayable = canModule(user, 'rota_payable', 'view');
   const payColW = showPayable ? ROTA_PAY_COL_W + ROTA_CHARGE_COL_W : 0;
@@ -387,9 +477,11 @@ export function RotaCalendarClient() {
     state,
     pool,
     poolLoading,
+    rotaPlanId,
+    addShift,
     loadRotaPlan,
     setRotaView,
-    setRotaName,
+    updateRotaDetails,
     totalRotaHours,
     showHoursWithoutBreak,
     setShowHoursWithoutBreak,
@@ -408,6 +500,9 @@ export function RotaCalendarClient() {
     applyShiftChange,
     copyShiftToTargets,
     addEmployeesById,
+    moveAllShiftsToEmployee,
+    addEmployeeRecords,
+    addOpenShiftsRow,
     refreshPool,
     removeEmployee,
     removeEmployees,
@@ -430,16 +525,39 @@ export function RotaCalendarClient() {
     isEmployeePublished,
     setPublishedGuardIds,
     saveRotaPlan,
+    addBookingsToRota,
   } = useRotaShifts();
+
+  /** Save this rota first: approving writes the shift's new end into it on the server. */
+  const openOtRequest = async (r: OvertimeRequest) => {
+    try {
+      await saveRotaPlan();
+    } catch {
+      toast.error('Could not save this rota. Try again before reviewing the overtime.');
+      return;
+    }
+    setOtReqOpen(r);
+  };
+  const onOtRequestDone = async (r: OvertimeRequest) => {
+    setOtReqOpen(null);
+    if (r.status === 'approved' && r.rota_plan_id) {
+      try {
+        loadRotaPlan(await api.rotaPlans.get(r.rota_plan_id));
+      } catch {
+        toast.warning('Overtime approved. Reload the rota to see the new end time.');
+      }
+    }
+    void loadOtRequests();
+  };
 
   const [publishing, setPublishing] = useState(false);
   const [publishingEmpId, setPublishingEmpId] = useState<string | null>(null);
   const [unpublishing, setUnpublishing] = useState(false);
-  const [nameDraft, setNameDraft] = useState('');
-  const [nameEditing, setNameEditing] = useState(false);
-  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  /** The app bar's title area (see app-shell); the rota name sits there on wide screens. */
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setHeaderSlot(document.getElementById('app-header-slot')), []);
   const [exporting, setExporting] = useState(false);
-  const exportMenuRef = useRef<HTMLDivElement>(null);
   const bootstrappedRef = useRef(false);
   const loadRotaPlanRef = useRef(loadRotaPlan);
   loadRotaPlanRef.current = loadRotaPlan;
@@ -451,6 +569,8 @@ export function RotaCalendarClient() {
   const [siblingPlans, setSiblingPlans] = useState<RotaPlanListItem[]>([]);
   const [switchingPlan, setSwitchingPlan] = useState<'prev' | 'next' | null>(null);
   const [previewEmpId, setPreviewEmpId] = useState<string | null>(null);
+  const [missingStaffIds, setMissingStaffIds] = useState<Set<string>>(new Set());
+  const [moveAllFrom, setMoveAllFrom] = useState<string | null>(null);
   const [ratePreviewEmpId, setRatePreviewEmpId] = useState<string | null>(null);
   const [breakdown, setBreakdown] = useState<{ empId: string; focus: BreakdownFocus | null } | null>(null);
   const previewEmployee = useMemo(() => {
@@ -489,6 +609,7 @@ export function RotaCalendarClient() {
       .then((plan) => {
         if (cancelled || seq !== planLoadSeqRef.current) return;
         setPublishedGuardIds(plan.published_guard_ids || []);
+        setMissingStaffIds(new Set((plan.missing_staff_ids || []).map(String)));
         const bootstrap = params.get('bootstrap') === '1';
         if (bootstrap && !bootstrappedRef.current) {
           bootstrappedRef.current = true;
@@ -518,6 +639,14 @@ export function RotaCalendarClient() {
       cancelled = true;
     };
   }, [planIdParam, setPublishedGuardIds]);
+
+  // "Edit name & dates" on the rota list opens the rota with this window already up.
+  const editParam = searchParams.get('edit') === '1';
+  useEffect(() => {
+    if (!editParam || planLoading || !planIdParam || rotaPlanId !== parseInt(planIdParam, 10)) return;
+    setDetailsOpen(true);
+    routerRef.current.replace(`/rota/calendar?id=${planIdParam}`, { scroll: false });
+  }, [editParam, planLoading, planIdParam, rotaPlanId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -568,6 +697,44 @@ export function RotaCalendarClient() {
     setSwitchingPlan(null);
   };
 
+  /**
+   * Upcoming bookings not wholly on a rota yet, from this rota's first day to a month ahead
+   * (or its last day, if the rota is longer). Adding one after the last day extends the rota.
+   */
+  const [bookingsOpen, setBookingsOpen] = useState(false);
+  const bookingsUntil = useMemo(() => {
+    if (!state.days.length) return '';
+    const last = state.days[state.days.length - 1];
+    const [y, m, d] = state.days[0].split('-').map(Number);
+    const ahead = new Date(Date.UTC(y, m - 1, d + 30)).toISOString().slice(0, 10);
+    return ahead > last ? ahead : last;
+  }, [state.days]);
+  const { data: periodBookings = [], isFetching: bookingsLoading, refetch: refetchBookings } = useUpcomingBookings(
+    { start_date: state.days[0], end_date: bookingsUntil },
+    canAddBookings && state.days.length > 0
+  );
+  const refreshBookings = useRefreshUpcomingBookings();
+  const waitingBookings = useMemo(
+    () => periodBookings.filter((b) => isWaitingForRota(b) && b.date >= state.days[0] && b.date <= bookingsUntil),
+    [periodBookings, state.days, bookingsUntil]
+  );
+  // Deleting a booked shift (or undoing that) changes what is waiting, once it has saved.
+  const bookedShiftCount = useMemo(
+    () =>
+      Object.values(state.shifts).reduce(
+        (n, byDay) => n + Object.values(byDay || {}).reduce((m, l) => m + (l || []).filter((s) => s.bookingSlot).length, 0),
+        0
+      ),
+    [state.shifts]
+  );
+  const seenBookedRef = useRef(bookedShiftCount);
+  useEffect(() => {
+    if (!canAddBookings || seenBookedRef.current === bookedShiftCount) return;
+    seenBookedRef.current = bookedShiftCount;
+    const t = setTimeout(() => void refetchBookings(), 3000);
+    return () => clearTimeout(t);
+  }, [bookedShiftCount, canAddBookings, refetchBookings]);
+
   const shiftCount = useMemo(() => {
     let n = 0;
     for (const empId of Object.keys(state.shifts)) {
@@ -596,6 +763,7 @@ export function RotaCalendarClient() {
   const [copyEmpSearch, setCopyEmpSearch] = useState('');
   const [xferOpen, setXferOpen] = useState(false);
   const [xferFrom, setXferFrom] = useState<string | null>(null);
+  const [xferSearch, setXferSearch] = useState('');
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveCtx, setMoveCtx] = useState<{ empId: string; dk: string; idx: number } | null>(null);
   const [moveEmpSearch, setMoveEmpSearch] = useState('');
@@ -647,6 +815,10 @@ export function RotaCalendarClient() {
   const [efChargeable, setEfChargeable] = useState('');
   const [adjSaving, setAdjSaving] = useState(false);
   const [attSaving, setAttSaving] = useState(false);
+  /** Late / edit clock out dialog for one shift. */
+  const [coCtx, setCoCtx] = useState<{ empId: string; dk: string; idx: number; mode: 'late' | 'edit' } | null>(null);
+  const [coTime, setCoTime] = useState('');
+  const [coSaving, setCoSaving] = useState(false);
   const [shiftMenu, setShiftMenu] = useState<{ empId: string; dk: string; idx: number } | null>(null);
   const [shiftMenuAnchor, setShiftMenuAnchor] = useState<{ x: number; y: number; w: number; maxH: number } | null>(null);
   const [empMenu, setEmpMenu] = useState<string | null>(null);
@@ -775,7 +947,7 @@ export function RotaCalendarClient() {
     (f: PlannerFilters, empId: string, dk: string, idx: number, sh: ShiftRec) => {
       if (f.status !== 'all') {
         const a = state.attendance[attKey(empId, dk, idx)];
-        if (!a || normalizeAttStatus(a.status) !== f.status) return false;
+        if (!a || attStatusChoice(normalizeAttStatus(a.status) ?? '') !== f.status) return false;
       }
       if (f.site !== 'all' && (sh.site || '').trim().toLowerCase() !== f.site.toLowerCase()) return false;
       if (f.type !== 'all' && normalizeShiftType(sh.shiftType) !== f.type) return false;
@@ -923,7 +1095,7 @@ export function RotaCalendarClient() {
     forEachPassingShift(without('status'), (e, dk, idx) => {
       const a = state.attendance[attKey(e.id, dk, idx)];
       const st = a ? normalizeAttStatus(a.status) : null;
-      if (st) present.add(st);
+      if (st) present.add(attStatusChoice(st));
     });
     if (statusFilter !== 'all') present.add(statusFilter);
     return ATT_STATUS_OPTIONS.filter((o) => present.has(o.value));
@@ -1294,21 +1466,11 @@ export function RotaCalendarClient() {
     return () => window.cancelAnimationFrame(id);
   }, [state.days.length, daysOpen, scrollDayColumnIntoView]);
 
-  useEffect(() => {
-    if (!exportMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (!exportMenuRef.current?.contains(e.target as Node)) setExportMenuOpen(false);
-    };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [exportMenuOpen]);
-
   const exportRotaCsv = useCallback(() => {
     if (!downloadPlannerRotaCsv(state, resolveShiftRate, showPayable)) {
       toast.warning('No days to export');
       return;
     }
-    setExportMenuOpen(false);
     toast.snack('Rota exported as CSV');
   }, [state, resolveShiftRate, showPayable]);
 
@@ -1319,17 +1481,16 @@ export function RotaCalendarClient() {
     }
     setExporting(true);
     try {
-      await downloadPlannerRotaPdf(state);
-      setExportMenuOpen(false);
+      await downloadPlannerRotaPdf(state, undefined, allSites);
       toast.snack('Rota exported as PDF');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'PDF export failed');
     } finally {
       setExporting(false);
     }
-  }, [state]);
+  }, [state, allSites]);
 
-  /** One employee's own rota as a PDF, from the staff name menu. */
+  /** One employee's own rota as a PNG image, from the staff name menu. */
   const downloadEmployeeRota = useCallback(
     async (empId: string) => {
       const emp = state.employees.find((e) => e.id === empId);
@@ -1340,14 +1501,15 @@ export function RotaCalendarClient() {
       }
       setExporting(true);
       try {
-        // The Shift preview layout (header, totals tiles, shift table), saved as a PDF.
+        // The Shift preview layout (header, totals tiles, shift table), saved as an image
+        // so it can be sent straight to the officer on WhatsApp.
         const data = buildShiftImageData(emp, state, state.rotaName, shiftPreviewSites);
-        const pdf = await renderShiftPreviewPdf(data);
+        const png = await renderShiftPreviewPng(data);
         const safe = (v: string) => v.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
-        downloadBlob(pdf, `${safe(emp.name) || 'staff'}_${safe(state.rotaName || 'rota')}.pdf`);
+        downloadBlob(png, `${safe(emp.name) || 'staff'}_${safe(state.rotaName || 'rota')}.png`);
         toast.snack(`Rota downloaded for ${emp.name}`);
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : 'PDF download failed');
+        toast.error(err instanceof Error ? err.message : 'Image download failed');
       } finally {
         setExporting(false);
       }
@@ -1426,6 +1588,14 @@ export function RotaCalendarClient() {
       .filter((e) => !q || e.name.toLowerCase().includes(q) || (e.role || '').toLowerCase().includes(q));
   }, [moveCtx, moveEmpSearch, state.employees]);
 
+  const xferTargets = useMemo(() => {
+    if (!xferFrom) return [] as EmployeeRec[];
+    const q = xferSearch.trim().toLowerCase();
+    return state.employees
+      .filter((e) => e.id !== xferFrom)
+      .filter((e) => !q || e.name.toLowerCase().includes(q) || (e.role || '').toLowerCase().includes(q));
+  }, [xferFrom, xferSearch, state.employees]);
+
   const startMove = (empId: string, dk: string, idx: number) => {
     closeShiftMenu();
     setMoveCtx({ empId, dk, idx });
@@ -1496,8 +1666,10 @@ export function RotaCalendarClient() {
           ...ex,
           status,
           lateMinutes,
-          paidHours: status === 'cancelled_paid' ? ex.paidHours ?? '' : undefined,
-          clientHours: status === 'cancelled_paid' ? ex.clientHours ?? '' : undefined,
+          paidHours: hasAgreedHours(status) ? ex.paidHours ?? '' : undefined,
+          clientHours: hasAgreedHours(status) ? ex.clientHours ?? '' : undefined,
+          arrivedAt: status === 'last_min_cover' ? ex.arrivedAt : undefined,
+          cancelReason: isCancelledStatus(status) ? normalizeCancelReason(ex.cancelReason) : undefined,
           note: isCancelledStatus(status) ? ex.note ?? '' : ex.note,
         }
       : null;
@@ -1512,8 +1684,9 @@ export function RotaCalendarClient() {
             empId,
             dk,
             si: idx,
-            paidHours: status === 'cancelled_paid' ? '' : undefined,
-            clientHours: status === 'cancelled_paid' ? '' : undefined,
+            paidHours: hasAgreedHours(status) ? '' : undefined,
+            clientHours: hasAgreedHours(status) ? '' : undefined,
+            cancelReason: isCancelledStatus(status) ? 'cancelled' : undefined,
           }
     );
     setAttOpen(true);
@@ -1553,32 +1726,33 @@ export function RotaCalendarClient() {
     const status = normalizeAttStatus(attRec.status) || attRec.status;
     const noteTrimmed = (attRec.note || '').trim();
     if (status !== 'on_time' && !noteTrimmed) {
-      toast.error(
-        isCancelledStatus(status)
-          ? 'A cancellation note is required'
-          : 'Note is required for Late, Absent, and No show'
-      );
+      toast.error('Note is required for Late, Absent, No show, Others and Last-Minute Booking');
       return;
     }
-    // A paid cancellation needs separate staff-pay and client-bill figures; neither
-    // has a sensible fallback if left blank.
+    // A paid cancellation / Last-Minute Booking needs separate staff-pay and client-bill
+    // figures; neither has a sensible fallback if left blank.
     let paidHours: string | undefined;
     let clientHours: string | undefined;
-    if (status === 'cancelled_paid') {
+    if (hasAgreedHours(status)) {
+      const what = status === 'last_min_cover' ? 'this last-minute booking' : 'this shift';
       const rawPaid = String(attRec.paidHours ?? '').trim();
       const nPaid = Number(rawPaid);
       if (!rawPaid || !Number.isFinite(nPaid) || nPaid < 0 || nPaid > 24) {
-        toast.error('Enter the agreed paid hours (0–24) for this cancellation');
+        toast.error(`Enter the paid hours (0–24) for ${what}`);
         return;
       }
       paidHours = nPaid.toFixed(2);
       const rawClient = String(attRec.clientHours ?? '').trim();
       const nClient = Number(rawClient);
       if (!rawClient || !Number.isFinite(nClient) || nClient < 0 || nClient > 24) {
-        toast.error('Enter the agreed client hours (0–24) for this cancellation');
+        toast.error(`Enter the client hours (0–24) for ${what}`);
         return;
       }
       clientHours = nClient.toFixed(2);
+      if (status === 'last_min_cover' && !String(attRec.arrivedAt ?? '').trim()) {
+        toast.error('Enter what time they got to site');
+        return;
+      }
     }
     const sh = state.shifts[attCtx.empId]?.[attCtx.dk]?.[attCtx.idx];
     if (!sh) return;
@@ -1593,9 +1767,12 @@ export function RotaCalendarClient() {
       note: noteTrimmed,
       paidHours,
       clientHours,
+      arrivedAt: status === 'last_min_cover' ? attRec.arrivedAt : undefined,
+      cancelReason: isCancelledStatus(status) ? normalizeCancelReason(attRec.cancelReason) : undefined,
     };
-    if (isCancelledStatus(status)) {
-      // Nothing was worked: the hours on the record are the staff agreed figure, or none.
+    if (isCancelledStatus(status) || status === 'last_min_cover') {
+      // Cancelled: nothing was worked. Last-Minute Booking: on site, paid the hours entered.
+      // Either way the hours on the record are the agreed staff figure.
       rec = { ...rec, hours: paidHours ?? '0.00' };
     }
     let nextShift = sh;
@@ -1611,6 +1788,12 @@ export function RotaCalendarClient() {
       flushSync(() => updateShift(attCtx.empId, attCtx.dk, attCtx.idx, nextShift));
     } else if (rec.status !== 'late' && sh.scheduledStart) {
       nextShift = { ...sh, start: sh.scheduledStart, scheduledStart: undefined };
+      // Hours still at the late-shortened figure go back to the full rota'd shift.
+      const lateHours = calcHours(sh).toFixed(2);
+      const hoursNow = Number(rec.hours);
+      if (rec.status === 'on_time' && (!Number.isFinite(hoursNow) || hoursNow.toFixed(2) === lateHours)) {
+        rec = { ...rec, hours: calcHours(nextShift).toFixed(2) };
+      }
       rec = { ...rec, lateMinutes: undefined, synced: undefined };
       flushSync(() => updateShift(attCtx.empId, attCtx.dk, attCtx.idx, nextShift));
     } else if (rec.status === 'late' && lateM <= 0) {
@@ -1622,7 +1805,7 @@ export function RotaCalendarClient() {
     // Persist resolved rate onto shift so Payable stays correct after save. A paid
     // cancellation is paid at the same rate, on the agreed hours, so it needs one too.
     if (
-      (rec.status === 'on_time' || rec.status === 'late' || rec.status === 'cancelled_paid') &&
+      (rec.status === 'on_time' || rec.status === 'late' || hasAgreedHours(rec.status)) &&
       !(Number(nextShift.shiftRate) > 0)
     ) {
       const rate = resolveShiftRate(nextShift, attCtx.empId);
@@ -1687,6 +1870,8 @@ export function RotaCalendarClient() {
               hours: rec.hours,
               paid_hours: rec.paidHours,
               client_hours: rec.clientHours,
+              cancel_reason: rec.cancelReason,
+              arrived_at: rec.status === 'last_min_cover' ? rec.arrivedAt : undefined,
             });
             attOk = true;
             break;
@@ -1767,6 +1952,101 @@ export function RotaCalendarClient() {
       }
       toast.snack('Attendance removed');
     }, { label: 'Remove' });
+  };
+
+  /**
+   * Record (or with null, remove) when a clocked-in shift clocked out. Hours still stop at
+   * the rota'd end unless overtime is recorded; a late clock out is shown, not paid.
+   */
+  const saveClockOut = async (empId: string, dk: string, idx: number, time: string | null): Promise<boolean> => {
+    const k = attKey(empId, dk, idx);
+    const rec = state.attendance[k];
+    const sh = state.shifts[empId]?.[dk]?.[idx];
+    if (!rec || !sh) {
+      toast.warning('Clock in first');
+      return false;
+    }
+    const guardId = parseInt(empId, 10);
+    if (isEmployeePublished(empId) && Number.isFinite(guardId) && guardId > 0) {
+      const starts = Array.from(
+        new Set([sh.scheduledStart || sh.start, sh.start].map((t) => (t || '').trim()).filter(Boolean))
+      );
+      let ok = false;
+      let err: unknown;
+      for (const start of starts) {
+        try {
+          await api.attendance.upsertByShift({
+            guard_id: guardId,
+            date: dk,
+            shift_start: start,
+            site_name: (sh.site || '').trim(),
+            status: normalizeAttStatus(rec.status) || rec.status,
+            note: rec.note || undefined,
+            hours: rec.hours,
+            paid_hours: rec.paidHours,
+            client_hours: rec.clientHours,
+            cancel_reason: rec.cancelReason,
+            ...(time ? { clock_out: time } : { clear_clock_out: true }),
+          });
+          ok = true;
+          break;
+        } catch (e) {
+          err = e;
+        }
+      }
+      if (!ok) {
+        toast.error(err instanceof Error ? err.message : 'Could not save the clock out');
+        return false;
+      }
+    }
+    beginUndoAction(time ? 'Clock out' : 'Undo clock out');
+    setAttendance(k, { ...rec, clockOut: time || undefined });
+    return true;
+  };
+
+  const clockOutOnTime = async (empId: string, dk: string, idx: number) => {
+    closeShiftMenu();
+    const sh = state.shifts[empId]?.[dk]?.[idx];
+    if (!sh) return;
+    const end = latestShiftAdjustment(sh, 'overtime')?.actualEnd || sh.end;
+    if (await saveClockOut(empId, dk, idx, end)) toast.snack(`Clocked out at ${end}`);
+  };
+
+  const startClockOut = (empId: string, dk: string, idx: number, mode: 'late' | 'edit') => {
+    closeShiftMenu();
+    const sh = state.shifts[empId]?.[dk]?.[idx];
+    const rec = state.attendance[attKey(empId, dk, idx)];
+    if (!sh) return;
+    setCoTime(rec?.clockOut || sh.end);
+    setCoCtx({ empId, dk, idx, mode });
+  };
+
+  const submitClockOut = async () => {
+    if (!coCtx) return;
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(coTime)) {
+      toast.error('Enter the clock out time');
+      return;
+    }
+    setCoSaving(true);
+    try {
+      if (await saveClockOut(coCtx.empId, coCtx.dk, coCtx.idx, coTime)) {
+        toast.snack(`Clock out saved: ${coTime}`);
+        setCoCtx(null);
+      }
+    } finally {
+      setCoSaving(false);
+    }
+  };
+
+  const undoClockOut = (empId: string, dk: string, idx: number) => {
+    closeShiftMenu();
+    toast.confirm(
+      'Remove the clock out from this shift?',
+      async () => {
+        if (await saveClockOut(empId, dk, idx, null)) toast.snack('Clock out removed');
+      },
+      { label: 'Remove' }
+    );
   };
 
   const clearShiftOvertime = (empId: string, dk: string, idx: number) => {
@@ -2129,21 +2409,6 @@ export function RotaCalendarClient() {
     );
   };
 
-  const commitRotaName = () => {
-    const next = nameDraft.trim();
-    if (!next) {
-      toast.warning('Please enter a rota name');
-      setNameDraft(state.rotaName || '');
-      setNameEditing(false);
-      return;
-    }
-    if (next !== state.rotaName) {
-      setRotaName(next);
-      toast.snack('Rota name updated');
-    }
-    setNameEditing(false);
-  };
-
   const openReorder = () => {
     setOrderDraft(state.employees.map((e) => e.id));
     setReorderOpen(true);
@@ -2180,6 +2445,7 @@ export function RotaCalendarClient() {
     return pool.filter((p) => p.name.toLowerCase().includes(q) || p.role.toLowerCase().includes(q));
   }, [pool, pickSearch]);
 
+  const moveAllEmp = moveAllFrom ? state.employees.find((e) => e.id === moveAllFrom) : undefined;
   const viewShiftsEmp = viewShiftsEmpId ? state.employees.find((e) => e.id === viewShiftsEmpId) : null;
 
   const viewShiftsList = useMemo(() => {
@@ -2487,7 +2753,7 @@ export function RotaCalendarClient() {
     const rect = pointerRect(e, e.currentTarget);
     closeEmpMenu();
     setShiftMenu({ empId, dk, idx });
-    setShiftMenuAnchor(placeMenu(rect, 192, SHIFT_MENU_H, shiftsBelow > 0));
+    setShiftMenuAnchor(placeMenu(rect, 220, SHIFT_MENU_H, shiftsBelow > 0));
   };
 
   const toggleShiftMenu = (e: React.MouseEvent<HTMLButtonElement>, empId: string, dk: string, idx: number, shiftsBelow: number) => {
@@ -2542,50 +2808,33 @@ export function RotaCalendarClient() {
     );
   }
 
-  return (
-    <div className="rota-density flex min-h-0 w-full min-w-0 max-w-none flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto sm:overflow-hidden px-3 py-3 sm:gap-4 sm:px-4 sm:py-4 lg:px-5 lg:py-5 xl:px-6">
-      <div className="flex shrink-0 flex-col gap-2 sm:gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0 space-y-1">
-          <Button variant="ghost" size="sm" className="-ml-2 h-8" type="button" onClick={() => router.push('/rota')}>
-            <ArrowLeft className="size-4 mr-1" />
-            Back
-          </Button>
-          <div className="group flex min-w-0 max-w-full items-center gap-2 sm:max-w-2xl">
-            {nameEditing ? (
-              <Input
-                autoFocus
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                onBlur={commitRotaName}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    commitRotaName();
-                  }
-                  if (e.key === 'Escape') {
-                    setNameDraft(state.rotaName || '');
-                    setNameEditing(false);
-                  }
-                }}
-                placeholder="Enter a clear rota name"
-                aria-label="Edit rota name"
-                className="text-xl font-bold h-10 border-primary bg-background shadow-sm px-2"
-              />
-            ) : canEditRota ? (
+  const heading = (
+    <div className="rota-density @container flex min-w-0 flex-1 items-center gap-2">
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="shrink-0"
+        type="button"
+        onClick={() => router.push('/rota')}
+        title="Back to rotas"
+        aria-label="Back to rotas"
+      >
+        <ArrowLeft className="size-4" />
+      </Button>
+      <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-1">
+            {canEditRota ? (
               <button
                 type="button"
-                className="text-xl font-bold h-10 px-0 text-left truncate hover:underline decoration-muted-foreground/40 underline-offset-4 max-w-full"
-                onClick={() => {
-                  setNameDraft(state.rotaName || '');
-                  setNameEditing(true);
-                }}
-                title="Click to rename this rota"
-                aria-label="Rename rota"
+                className="min-w-0 truncate text-left text-base leading-6 font-bold hover:underline decoration-muted-foreground/40 underline-offset-4"
+                onClick={() => setDetailsOpen(true)}
+                title="Edit rota name and dates"
+                aria-label="Edit rota name and dates"
               >
                 {state.rotaName || 'Untitled rota'}
               </button>
             ) : (
-              <h1 className="text-xl font-bold h-10 px-0 text-left truncate max-w-full leading-10">
+              <h1 className="min-w-0 truncate text-base leading-6 font-bold">
                 {state.rotaName || 'Untitled rota'}
               </h1>
             )}
@@ -2593,38 +2842,143 @@ export function RotaCalendarClient() {
               <button
                 type="button"
                 className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted"
-                onClick={() => {
-                  setNameDraft(state.rotaName || '');
-                  setNameEditing(true);
-                }}
-                title="Rename rota"
-                aria-label="Rename rota"
+                onClick={() => setDetailsOpen(true)}
+                title="Edit rota name and dates"
+                aria-label="Edit rota name and dates"
               >
-                <Pencil className="size-4" />
+                <Pencil className="size-3.5" />
               </button>
             ) : null}
           </div>
-          {nameEditing ? (
-            <p className="text-xs text-muted-foreground">
-              Press Enter to save the new name, or Esc to cancel.
-            </p>
-          ) : null}
-          <p className="text-xs text-muted-foreground sm:text-sm">{meta}</p>
-        </div>
-        <div className="flex flex-wrap gap-2 shrink-0">
-          <Button variant="outline" size="sm" type="button" onClick={() => setShowAi((v) => !v)}>
-            <Sparkles className="size-3.5 mr-1" />
-            {showAi ? 'Hide AI' : 'AI Rota'}
-          </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/rota/attendance-report">Attendance report</Link>
-          </Button>
-        </div>
+        <p className="truncate text-xs leading-4 text-muted-foreground" title={meta}>
+          {meta}
+        </p>
       </div>
+      <Button
+        variant={showAi ? 'secondary' : 'outline'}
+        size="sm"
+        type="button"
+        className="shrink-0"
+        onClick={() => {
+          setAiOpened(true);
+          setShowAi((v) => !v);
+        }}
+        aria-pressed={showAi}
+        title={showAi ? 'Hide AI' : 'AI Rota'}
+      >
+        <Sparkles className="size-3.5" />
+        <span className="sr-only @min-[560px]:not-sr-only">{showAi ? 'Hide AI' : 'AI Rota'}</span>
+      </Button>
+      {canEditRota ? (
+        <Button variant="outline" size="sm" className="relative shrink-0" asChild>
+          <Link href="/rota/overtime-requests" title="Overtime requests">
+            <Clock className="size-3.5" />
+            <span className="sr-only @min-[560px]:not-sr-only">Overtime</span>
+            {otReqCount > 0 ? (
+              <span className="ml-0.5 rounded-full bg-orange-500 px-1.5 text-[10px] font-semibold leading-4 text-white tabular-nums">
+                {otReqCount}
+              </span>
+            ) : null}
+          </Link>
+        </Button>
+      ) : null}
+      <Button variant="outline" size="sm" className="shrink-0" asChild>
+        <Link href="/rota/attendance-report" title="Attendance report">
+          <ClipboardList className="size-3.5" />
+          <span className="sr-only @min-[560px]:not-sr-only">Attendance report</span>
+        </Link>
+      </Button>
+    </div>
+  );
 
-      {showAi ? (
-        <div className="shrink-0">
-          <RotaAiPanel />
+  /** A shift already on this rota that the proposed one would overlap, as text, or null. */
+  const aiRotaClash = (empId: string, dk: string, start: string, end: string): string | null => {
+    const span = (d: string, s: string, e: string) => {
+      const base = parseDateKey(d).getTime() / 60000;
+      const a = base + timeMins(s);
+      let b = base + timeMins(e);
+      if (b <= a) b += 24 * 60;
+      return [a, b] as const;
+    };
+    const [a, b] = span(dk, start, end);
+    const prev = dateKey(addDays(parseDateKey(dk), -1));
+    for (const d of [prev, dk]) {
+      for (const sh of state.shifts[empId]?.[d] || []) {
+        if (!sh.start || !sh.end) continue;
+        const [c, e] = span(d, sh.start, sh.end);
+        if (a < e && c < b) return `Already on this rota ${sh.start}–${sh.end}${sh.site ? ` at ${sh.site}` : ''}`;
+      }
+    }
+    return null;
+  };
+
+  /** New staff named in an AI Rota request: a name is enough, the rest is filled in under Staff. */
+  const createStaffByName = async (name: string) => {
+    const made = await api.guards.createByName(name);
+    const [emp] = guardsToEmployees([made]);
+    createdStaffRef.current.set(emp.id, emp);
+    addEmployeeRecords([emp]);
+    void queryClient.invalidateQueries({ queryKey: ['guards'] });
+    return { id: made.id, name: made.full_name };
+  };
+
+  /** Put the AI Rota rows on this rota as draft shifts, adding missing staff rows first. */
+  const applyAiRows = (rows: RotaAiApplyRow[], opts: RotaAiOptions) => {
+    const onRota = new Set(state.employees.map((e) => e.id));
+    // Staff created a moment ago are not in this render's pool yet.
+    const inPool = new Set([...pool.map((p) => p.id), ...createdStaffRef.current.keys()]);
+    const rowId = (r: RotaAiApplyRow) => (r.vacant ? OPEN_EMP_ID : String(r.guard_id));
+    const missing = [...new Set(rows.map(rowId))].filter((id) => !onRota.has(id));
+    const usable = rows.filter((r) => {
+      const id = rowId(r);
+      if (!state.days.includes(r.date)) return false;
+      if (r.vacant) return true;
+      return onRota.has(id) || (opts.addMissingStaff && inPool.has(id));
+    });
+    if (!usable.length) return { added: 0, skipped: rows.length };
+    beginUndoAction(`AI Rota: ${usable.length} shift${usable.length === 1 ? '' : 's'}`);
+    if (opts.addMissingStaff && missing.length) addEmployeesById(missing.filter((id) => inPool.has(id)));
+    if (missing.includes(OPEN_EMP_ID) && usable.some((r) => r.vacant)) addOpenShiftsRow();
+    for (const r of usable) {
+      addShift(rowId(r), r.date, {
+        start: r.shift_start,
+        end: r.shift_end,
+        site: r.site_name || '',
+        notes: '',
+        breakH: 0,
+        breakM: 0,
+        color: r.site_color || SHIFT_COLOR_OPTS[0],
+        label: '',
+        shiftType: classifyShiftType(r.shift_start, r.shift_end),
+      });
+    }
+    return { added: usable.length, skipped: rows.length - usable.length };
+  };
+
+  /** Icon only until the toolbar is wide enough to spell the actions out on one line. */
+  const toolLabel = 'sr-only @min-[1060px]:not-sr-only';
+  const hasMoreMenu = canUnpublishRota || canEditRota;
+
+  return (
+    <div className="rota-density flex min-h-0 w-full min-w-0 max-w-none flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto sm:overflow-hidden px-2 py-2 sm:px-3">
+      {headerSlot ? createPortal(heading, headerSlot) : null}
+      <div className={cn('flex shrink-0', headerSlot && 'xl:hidden')}>{heading}</div>
+
+      {/* Hidden, not removed, so a request being read or reviewed is still there on return. */}
+      {aiOpened ? (
+        <div className={cn('shrink-0', !showAi && 'hidden')}>
+          <RotaAiAssistant
+            key={rotaPlanId ?? 'new'}
+            canCreateStaff={canCreateStaff}
+            onCreateStaff={createStaffByName}
+            planId={rotaPlanId}
+            rotaDays={state.days.length ? [state.days[0], state.days[state.days.length - 1]] : []}
+            staff={pool.map((p) => ({ id: p.id, name: p.name }))}
+            sites={allSites.map((s) => ({ id: s.id, name: s.name, color: s.color }))}
+            rotaClash={aiRotaClash}
+            onApply={applyAiRows}
+            onClose={() => setShowAi(false)}
+          />
         </div>
       ) : null}
 
@@ -2634,151 +2988,132 @@ export function RotaCalendarClient() {
         </div>
       )}
 
-      <div className="flex shrink-0 flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="@container shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 @min-[1780px]:flex-nowrap">
           {canEditRota && (
-            <Button size="sm" type="button" onClick={() => setPickOpen(true)}>
+            <Button size="sm" type="button" className="shrink-0" onClick={() => setPickOpen(true)}>
+              <UserPlus className="size-3.5" />
               Add Staff
             </Button>
           )}
-          <div className="flex rounded-md border p-0.5 bg-muted/40">
+          <div className="flex shrink-0 rounded-md border bg-muted/40 p-px">
             {(['table', 'timeline'] as const).map((v) => (
               <Button
                 key={v}
                 type="button"
-                variant={state.rotaView === v ? 'secondary' : 'ghost'}
+                variant="ghost"
                 size="sm"
-                className="text-xs capitalize"
+                aria-pressed={state.rotaView === v}
+                className={cn(
+                  'h-7 px-2.5 text-xs capitalize',
+                  state.rotaView === v && 'bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary'
+                )}
                 onClick={() => setRotaView(v)}
               >
                 {v}
               </Button>
             ))}
           </div>
+          <div className="flex shrink-0 gap-1">
+            <Button
+              variant="outline"
+              size="icon-sm"
+              type="button"
+              onClick={() => void goToPlan(prevPlan, 'prev')}
+              disabled={!prevPlan || !!switchingPlan}
+              title={prevPlan ? `Previous rota: ${planRangeLabel(prevPlan)}` : 'No earlier rota'}
+              aria-label="View previous rota"
+            >
+              {switchingPlan === 'prev' ? <Loader2 className="size-4 animate-spin" /> : <ChevronLeft className="size-4" />}
+            </Button>
+            <Button
+              variant="outline"
+              size="icon-sm"
+              type="button"
+              onClick={() => void goToPlan(nextPlan, 'next')}
+              disabled={!nextPlan || !!switchingPlan}
+              title={nextPlan ? `Next rota: ${planRangeLabel(nextPlan)}` : 'No later rota'}
+              aria-label="View next rota"
+            >
+              {switchingPlan === 'next' ? <Loader2 className="size-4 animate-spin" /> : <ChevronRight className="size-4" />}
+            </Button>
+          </div>
           {canEditRota && (
             <>
-              <Button variant="outline" size="sm" type="button" onClick={openReorder} title="Reorder employees">
-                <ArrowUpDown className="size-3.5 sm:mr-1" />
-                <span className="max-sm:sr-only">Reorder employees</span>
+              <Button variant="outline" size="sm" type="button" className="shrink-0" onClick={openDaysEditor} title="Add days">
+                <CalendarPlus className="size-3.5" />
+                <span className={toolLabel}>Add days</span>
               </Button>
-              <Button variant="outline" size="sm" type="button" onClick={openDaysEditor} title="Add days">
-                <CalendarPlus className="size-3.5 sm:mr-1" />
-                <span className="max-sm:sr-only">Add days</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                disabled={!canUndo}
-                title={canUndo ? 'Undo last rota action' : 'Nothing to undo'}
-                onClick={() => {
-                  void undoLastAction().then((ok) => {
-                    if (ok) toast.snack('Undone');
-                  });
-                }}
-              >
-                <Undo2 className="size-3.5 sm:mr-1" />
-                <span className="max-sm:sr-only">Undo</span>
+              <Button variant="outline" size="sm" type="button" className="shrink-0" onClick={openReorder} title="Reorder employees">
+                <ArrowUpDown className="size-3.5" />
+                <span className={toolLabel}>Reorder</span>
               </Button>
             </>
           )}
-          <div className={cn('relative', !canExportRota && 'hidden')} ref={exportMenuRef}>
+          {canAddBookings ? (
             <Button
-              variant="outline"
+              variant={waitingBookings.length ? 'secondary' : 'outline'}
               size="sm"
               type="button"
-              onClick={() => setExportMenuOpen((open) => !open)}
-              disabled={!state.days.length || exporting}
-              title="Export rota"
+              className="shrink-0"
+              onClick={() => {
+                void refetchBookings();
+                setBookingsOpen(true);
+              }}
+              title={
+                waitingBookings.length
+                  ? `${waitingBookings.length} upcoming booking${waitingBookings.length === 1 ? '' : 's'} waiting from this rota's start to a month ahead`
+                  : 'Upcoming bookings: none waiting in the month ahead'
+              }
             >
-              <Download className="size-3.5 sm:mr-1" />
-              <span className="max-sm:sr-only">Export rota</span>
-              <ChevronDown className="size-3.5 ml-1 opacity-70" />
+              <CalendarClock className="size-3.5" />
+              <span className={toolLabel}>Upcoming Bookings</span>
+              <span className="tabular-nums">({waitingBookings.length})</span>
             </Button>
-            {exportMenuOpen ? (
-              <div className="absolute right-0 z-50 mt-1 w-52 rounded-md border bg-popover text-popover-foreground shadow-md py-1">
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-muted text-left"
-                  onClick={exportRotaCsv}
-                >
-                  <FileSpreadsheet className="size-3.5 shrink-0" />
-                  CSV spreadsheet
-                </button>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-muted text-left disabled:opacity-50"
-                  onClick={() => void exportRotaPdf()}
-                  disabled={exporting}
-                >
-                  {exporting ? <Loader2 className="size-3.5 shrink-0 animate-spin" /> : <Download className="size-3.5 shrink-0" />}
-                  PDF (shareable)
-                </button>
-              </div>
-            ) : null}
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            type="button"
-            onClick={() => void goToPlan(prevPlan, 'prev')}
-            disabled={!prevPlan || !!switchingPlan}
-            title={prevPlan ? `Open ${planRangeLabel(prevPlan)}` : 'No earlier rota'}
-          >
-            {switchingPlan === 'prev' ? (
-              <Loader2 className="size-3.5 mr-1 animate-spin" />
-            ) : (
-              <ChevronLeft className="size-3.5 sm:mr-1" />
-            )}
-            <span className="max-sm:sr-only">View Previous Rota</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            type="button"
-            onClick={() => void goToPlan(nextPlan, 'next')}
-            disabled={!nextPlan || !!switchingPlan}
-            title={nextPlan ? `Open ${planRangeLabel(nextPlan)}` : 'No later rota'}
-          >
-            <span className="max-sm:sr-only">View Next Rota</span>
-            {switchingPlan === 'next' ? (
-              <Loader2 className="size-3.5 sm:ml-1 animate-spin" />
-            ) : (
-              <ChevronRight className="size-3.5 sm:ml-1" />
-            )}
-          </Button>
-          {!canEditRota ? null : employeeSelectMode ? (
-            <>
-              <Button variant="outline" size="sm" type="button" onClick={exitEmployeeSelectMode}>
-                Cancel selection
-              </Button>
-              {selectedEmpIds.size > 0 ? (
+          ) : null}
+          {canExportRota ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
                 <Button
                   variant="outline"
                   size="sm"
                   type="button"
-                  className="text-destructive border-destructive/40 hover:bg-destructive/10"
-                  onClick={removeSelectedEmployees}
+                  className="shrink-0"
+                  disabled={!state.days.length || exporting}
+                  title="Export rota"
                 >
-                  <Trash2 className="size-3.5 mr-1" />
-                  Remove selected ({selectedEmpIds.size})
+                  {exporting ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
+                  <span className={toolLabel}>Export</span>
                 </Button>
-              ) : null}
-            </>
-          ) : (
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                <DropdownMenuItem onSelect={exportRotaCsv}>
+                  <FileSpreadsheet /> CSV spreadsheet
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void exportRotaPdf()} disabled={exporting}>
+                  <Download /> PDF (shareable)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {canEditRota && (
             <Button
               variant="outline"
               size="sm"
               type="button"
-              onClick={() => setEmployeeSelectMode(true)}
-              disabled={rows.length === 0}
+              className="shrink-0"
+              disabled={!canUndo}
+              title={canUndo ? 'Undo last rota action' : 'Nothing to undo'}
+              onClick={() => {
+                void undoLastAction().then((ok) => {
+                  if (ok) toast.snack('Undone');
+                });
+              }}
             >
-              <span className="sm:hidden">Select</span>
-              <span className="max-sm:hidden">Select employees</span>
+              <Undo2 className="size-3.5" />
+              <span className={toolLabel}>Undo</span>
             </Button>
           )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
           <Button
             size="sm"
             variant={mobileFiltersOpen || activeFilterCount > 0 ? 'secondary' : 'outline'}
@@ -2787,173 +3122,185 @@ export function RotaCalendarClient() {
             aria-expanded={mobileFiltersOpen}
             onClick={() => setMobileFiltersOpen((v) => !v)}
           >
-            <SlidersHorizontal className="size-3.5 mr-1" />
+            <SlidersHorizontal className="size-3.5" />
             Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
           </Button>
+          {/* Filters share the row only when every label still fits; otherwise they take a second row. */}
           <div
             className={cn(
-              'max-sm:order-last max-sm:grid max-sm:w-full max-sm:grid-cols-2 max-sm:gap-2 sm:contents',
+              'order-last grid w-full grid-cols-2 gap-1.5 sm:flex @min-[1780px]:order-none @min-[1780px]:w-auto @min-[1780px]:min-w-0 @min-[1780px]:flex-1 @min-[1780px]:justify-end',
               !mobileFiltersOpen && 'max-sm:hidden'
             )}
           >
-          <select
-            className={cn(
-              "h-8 rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0",
-              statusFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | AttStatus)}
-            aria-label="Status"
-          >
-            <option value="all">Status: All</option>
-            {statusOptions.map((o) => (
-              <option key={o.value} value={o.value}>
-                Status: {o.label}
-              </option>
-            ))}
-          </select>
-          {jobTitleOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 max-w-[150px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
-              jobTitleFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
-              value={jobTitleFilter}
-              onChange={(e) => setJobTitleFilter(e.target.value)}
-              aria-label="Job title"
+              className={cn(filterCls, statusFilter !== 'all' && FILTER_ACTIVE_CLS)}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | AttStatus)}
+              aria-label="Attendance status"
+              title="Attendance status"
             >
-              <option value="all">Job title: All</option>
-              {jobTitleOptions.map((t) => (
-                <option key={t} value={t}>
-                  Job title: {t}
+              <option value="all">All status</option>
+              {statusOptions.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>
-          ) : null}
-          {siteOptions.length > 0 ? (
+            {siteOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 max-w-[150px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
-              siteFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
+              className={cn(filterCls, siteFilter !== 'all' && FILTER_ACTIVE_CLS)}
               value={siteFilter}
               onChange={(e) => setSiteFilter(e.target.value)}
               aria-label="Site"
+              title="Site"
             >
-              <option value="all">Site: All</option>
-              {siteOptions.map((t) => (
-                <option key={t} value={t}>
-                  Site: {t}
+              <option value="all">All sites</option>
+              {siteOptions.map((o) => (
+                <option key={o} value={o}>
+                  {o}
                 </option>
               ))}
             </select>
-          ) : null}
-          {contractorOptions.length > 0 ? (
+            ) : null}
+            {jobTitleOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 max-w-[170px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
-              contractorFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
+              className={cn(filterCls, jobTitleFilter !== 'all' && FILTER_ACTIVE_CLS)}
+              value={jobTitleFilter}
+              onChange={(e) => setJobTitleFilter(e.target.value)}
+              aria-label="Job title"
+              title="Job title"
+            >
+              <option value="all">All jobs</option>
+              {jobTitleOptions.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+            ) : null}
+            {contractorOptions.length > 0 ? (
+            <select
+              className={cn(filterCls, contractorFilter !== 'all' && FILTER_ACTIVE_CLS)}
               value={contractorFilter}
               onChange={(e) => setContractorFilter(e.target.value)}
               aria-label="Contractor"
+              title="Contractor"
             >
-              <option value="all">Contractor: All</option>
-              {contractorOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Contractor: {c.name}
+              <option value="all">All contractors</option>
+              {contractorOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
                 </option>
               ))}
             </select>
-          ) : null}
-          {subContractorOptions.length > 0 ? (
+            ) : null}
+            {subContractorOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 max-w-[170px] rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0 max-sm:max-w-none",
-              subContractorFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
+              className={cn(filterCls, subContractorFilter !== 'all' && FILTER_ACTIVE_CLS)}
               value={subContractorFilter}
               onChange={(e) => setSubContractorFilter(e.target.value)}
               aria-label="Sub-contractor"
+              title="Sub-contractor"
             >
-              <option value="all">Sub-contractor: All</option>
-              {subContractorOptions.map((c) => (
-                <option key={c.id} value={c.id}>
-                  Sub-contractor: {c.name}
+              <option value="all">All sub-contractors</option>
+              {subContractorOptions.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
                 </option>
               ))}
             </select>
-          ) : null}
-          {typeOptions.length > 0 ? (
+            ) : null}
+            {typeOptions.length > 0 ? (
             <select
-              className={cn(
-              "h-8 rounded-md border border-input bg-background px-2 text-xs max-sm:h-9 max-sm:w-full max-sm:min-w-0",
-              typeFilter !== 'all' && FILTER_ACTIVE_CLS
-            )}
+              className={cn(filterCls, typeFilter !== 'all' && FILTER_ACTIVE_CLS)}
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as 'all' | ShiftType)}
               aria-label="Shift period"
+              title="Shift period"
             >
-              <option value="all">Shift: All</option>
+              <option value="all">All shifts</option>
               {typeOptions.map((o) => (
                 <option key={o.value} value={o.value}>
-                  Shift: {o.label.charAt(0) + o.label.slice(1).toLowerCase()}
+                  {o.label.charAt(0) + o.label.slice(1).toLowerCase()}
                 </option>
               ))}
             </select>
+            ) : null}
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 @min-[1780px]:ml-0">
+            {canPublishRota ? (
+              <Button size="sm" type="button" onClick={publish} disabled={publishing || unpublishing} title="Publish the whole rota">
+                {publishing ? 'Publishing…' : 'Publish'}
+              </Button>
+            ) : null}
+            {hasMoreMenu ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon-sm" type="button" title="More options" aria-label="More options">
+                    {unpublishing ? <Loader2 className="size-4 animate-spin" /> : <MoreHorizontal className="size-4" />}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  {canEditRota ? (
+                    <DropdownMenuItem
+                      disabled={!employeeSelectMode && rows.length === 0}
+                      onSelect={() => (employeeSelectMode ? exitEmployeeSelectMode() : setEmployeeSelectMode(true))}
+                    >
+                      <ListChecks /> {employeeSelectMode ? 'Cancel selection' : 'Select employees'}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canUnpublishRota ? (
+                    <DropdownMenuItem
+                      disabled={unpublishing || publishing || publishedGuardIds.size === 0}
+                      onSelect={unpublishAll}
+                    >
+                      <Undo2 /> Unpublish whole rota
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* Only takes up space while a selection or a filter is in use. */}
+      {(canEditRota && employeeSelectMode) || activeFilterCount > 0 ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
+          {canEditRota && employeeSelectMode ? (
+            <>
+              <span className="font-medium">{selectedEmpIds.size} selected</span>
+              <Button variant="outline" size="xs" type="button" onClick={exitEmployeeSelectMode}>
+                Cancel selection
+              </Button>
+              {selectedEmpIds.size > 0 ? (
+                <Button
+                  variant="outline"
+                  size="xs"
+                  type="button"
+                  className="border-destructive/40 text-destructive hover:bg-destructive/10"
+                  onClick={removeSelectedEmployees}
+                >
+                  <Trash2 />
+                  Remove selected ({selectedEmpIds.size})
+                </Button>
+              ) : null}
+            </>
           ) : null}
           {activeFilterCount > 0 ? (
             <>
               {/* Totals are a property of the rota, not of the filter, so they keep
                   counting every shift — say so rather than let the numbers look wrong. */}
-              <span className="text-[11px] text-muted-foreground max-sm:col-span-2">
+              <span className="text-muted-foreground">
                 {rows.length} of {state.employees.length} staff · totals cover the whole rota
               </span>
-              <Button size="sm" variant="ghost" type="button" onClick={clearFilters} className="h-8 text-xs max-sm:col-span-2">
+              <Button size="xs" variant="outline" type="button" onClick={clearFilters}>
                 Clear filters ({activeFilterCount})
               </Button>
             </>
           ) : null}
-          </div>
-          {canPublishRota ? (
-            <Button
-              size="sm"
-              type="button"
-              onClick={publish}
-              disabled={publishing || unpublishing}
-            >
-              {publishing ? 'Publishing…' : 'Publish'}
-            </Button>
-          ) : null}
-          {canUnpublishRota ? (
-            <Button
-              size="sm"
-              variant="outline"
-              type="button"
-              onClick={unpublishAll}
-              disabled={unpublishing || publishing || publishedGuardIds.size === 0}
-            >
-              {unpublishing ? 'Unpublishing…' : 'Unpublish'}
-            </Button>
-          ) : null}
-          <span className="shrink-0 whitespace-nowrap text-xs rounded-full bg-sky-100 dark:bg-sky-950/50 text-sky-900 dark:text-sky-100 px-2 py-1 tabular-nums">
-            Total {formatHoursDecimal(totalRotaHours)}
-            <span className="text-muted-foreground font-normal ml-1">
-              {showHoursWithoutBreak ? '(incl. breaks)' : '(excl. breaks)'}
-            </span>
-          </span>
-          {showPayable ? (
-            <span className="shrink-0 whitespace-nowrap text-xs rounded-full bg-emerald-100 dark:bg-emerald-950/50 text-emerald-900 dark:text-emerald-100 px-2 py-1 tabular-nums">
-              Payable {formatMoney(totalRotaPayable)}
-            </span>
-          ) : null}
-          {showPayable ? (
-            <span className="shrink-0 whitespace-nowrap text-xs rounded-full bg-sky-100 dark:bg-sky-950/50 text-sky-900 dark:text-sky-100 px-2 py-1 tabular-nums">
-              Chargeable {formatMoney(totalRotaChargeable)}
-            </span>
-          ) : null}
         </div>
-      </div>
+      ) : null}
 
       {state.rotaView === 'table' && (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card max-sm:h-[78svh] max-sm:flex-none">
@@ -2986,8 +3333,9 @@ export function RotaCalendarClient() {
           >
             <colgroup>
               <col style={{ width: COL_VAR.emp, minWidth: COL_VAR.emp }} />
+              {/* No width: the table's min-width keeps days readable and they share the rest. */}
               {tableDays.map((dk) => (
-                <col key={dk} style={{ width: COL_VAR.day, minWidth: COL_VAR.day }} />
+                <col key={dk} />
               ))}
               <col style={{ width: COL_VAR.hours, minWidth: COL_VAR.hours }} />
               {showPayable ? <col style={{ width: COL_VAR.pay, minWidth: COL_VAR.pay }} /> : null}
@@ -2997,15 +3345,14 @@ export function RotaCalendarClient() {
             <thead>
               <tr>
                 <th
-                  className="rota-sticky-emp rota-corner-header sticky top-0 left-0 z-[70] p-2 text-left align-top border-b border-r shadow-[2px_2px_8px_-2px_rgba(0,0,0,0.2)] overflow-hidden isolate"
+                  className="rota-sticky-emp rota-corner-header sticky top-0 left-0 z-[70] px-2 py-1.5 text-left align-middle border-b border-r shadow-[2px_2px_8px_-2px_rgba(0,0,0,0.2)] overflow-hidden isolate"
                   style={{ ...ROTA_STICKY_EMP_BG }}
                 >
-                  <div className="flex items-start justify-start gap-1.5 mb-2 min-w-0 w-full">
-                    <span className="mt-2 shrink-0 w-5" aria-hidden />
+                  <div className="flex items-center justify-start gap-1.5 min-w-0 w-full">
                     {employeeSelectMode ? (
                       <input
                         type="checkbox"
-                        className="mt-2.5 size-4 shrink-0 rounded border-input"
+                        className="size-4 shrink-0 rounded border-input"
                         checked={allVisibleSelected}
                         ref={(el) => {
                           if (el) el.indeterminate = someVisibleSelected && !allVisibleSelected;
@@ -3017,22 +3364,23 @@ export function RotaCalendarClient() {
                       />
                     ) : null}
                     <Input
-                      placeholder="Search staff by name…"
+                      placeholder={`Search ${state.employees.length} staff…`}
                       value={empFilter}
                       onChange={(e) => setEmpFilter(e.target.value)}
-                      className="h-8 text-xs flex-1 min-w-0 text-left"
+                      className="h-8 min-w-0 flex-1 px-2 text-left text-xs font-normal md:text-xs"
                       aria-label="Search shifts by staff name"
                     />
+                    {/* Kept to one line so the header row stays slim; the how-to lives in the tooltip. */}
+                    <button
+                      type="button"
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 max-sm:hidden"
+                      onClick={openReorder}
+                      title="Employee custom order. You can also drag the ⋮⋮ handle on a row. Publish each staff member in the Status column."
+                      aria-label="Employee custom order"
+                    >
+                      <ArrowUpDown className="size-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="inline-flex items-center justify-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-bold text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
-                    onClick={openReorder}
-                  >
-                    ⇅ Employee custom order
-                  </button>
-                  <p className="text-[10px] text-muted-foreground mt-1">Publish each staff in the Status column</p>
-                  <p className="text-[10px] text-muted-foreground">Or drag the ⋮⋮ handle on a row</p>
                 </th>
                 {tableDays.map((dk, dayIdx) => {
                   const mark = dayEditMark(dayIdx);
@@ -3079,7 +3427,7 @@ export function RotaCalendarClient() {
                   );
                 })}
                 <th
-                  className="rota-sticky-hours sticky top-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-top shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
+                  className="rota-sticky-hours sticky top-0 z-[60] p-1 text-center text-[11px] border-l border-b align-middle shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
                   style={{ right: `calc(${COL_VAR.publish}${showPayable ? ` + ${COL_VAR.pay} + ${COL_VAR.charge}` : ''})`, ...ROTA_STICKY_HOURS_BG }}
                 >
                   <div className="font-semibold leading-tight">Total hours</div>
@@ -3093,18 +3441,18 @@ export function RotaCalendarClient() {
                         ? 'Showing full shift hours (breaks not deducted). Click to deduct breaks.'
                         : 'Showing hours with breaks deducted. Click to show hours without break.'
                     }
-                    className={`mt-1 w-full rounded border px-1 py-0.5 text-[9px] font-medium leading-tight transition-colors ${
+                    className={`mt-0.5 w-full rounded border px-0 py-0.5 text-[9px] font-medium tracking-tight whitespace-nowrap leading-tight transition-colors ${
                       showHoursWithoutBreak
                         ? 'border-orange-500 bg-orange-500 text-white'
                         : 'border-border bg-background text-muted-foreground hover:bg-muted'
                     }`}
                   >
-                    {showHoursWithoutBreak ? 'Without break' : 'Breaks deducted'}
+                    {showHoursWithoutBreak ? 'Incl. breaks' : 'Excl. breaks'}
                   </button>
                 </th>
                 {showPayable ? (
                   <th
-                    className="rota-sticky-pay sticky top-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-top shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
+                    className="rota-sticky-pay sticky top-0 z-[60] p-1 text-center text-[11px] border-l border-b align-middle shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
                     style={{ right: `calc(${COL_VAR.publish} + ${COL_VAR.charge})`, ...ROTA_STICKY_PAY_BG }}
                   >
                     <div className="font-semibold leading-tight">Payable</div>
@@ -3112,27 +3460,17 @@ export function RotaCalendarClient() {
                 ) : null}
                 {showPayable ? (
                   <th
-                    className="rota-sticky-pay sticky top-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-top shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
+                    className="rota-sticky-pay sticky top-0 z-[60] p-1 text-center text-[11px] border-l border-b align-middle shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
                     style={{ right: `${COL_VAR.publish}`, ...ROTA_STICKY_PAY_BG }}
                   >
-                    <div className="font-semibold leading-tight">Chargeable</div>
+                    <div className="leading-tight font-semibold tracking-tight">Chargeable</div>
                   </th>
                 ) : null}
                 <th
-                  className="rota-sticky-publish sticky top-0 right-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-top shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
+                  className="rota-sticky-publish sticky top-0 right-0 z-[60] p-1.5 text-center text-[11px] border-l border-b align-middle shadow-[0_2px_4px_-2px_rgba(0,0,0,0.1),-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
                   style={{ ...ROTA_STICKY_PUBLISH_BG }}
                 >
                   <div className="font-semibold leading-tight">Status</div>
-                  <p
-                    className={cn(
-                      'mt-1 font-semibold text-[9px] leading-tight tabular-nums',
-                      publishedRowCount > 0 && publishedRowCount === rows.length
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-muted-foreground'
-                    )}
-                  >
-                    {publishedRowCount}/{rows.length} published
-                  </p>
                 </th>
               </tr>
             </thead>
@@ -3152,7 +3490,7 @@ export function RotaCalendarClient() {
                 >
                   <td
                     className={cn(
-                      'rota-sticky-emp sticky left-0 z-50 p-2 align-top border-r border-b shadow-[2px_0_8px_-2px_rgba(0,0,0,0.18)] isolate',
+                      'rota-sticky-emp sticky left-0 z-50 px-1.5 py-1 align-middle border-r border-b shadow-[2px_0_8px_-2px_rgba(0,0,0,0.18)] isolate',
                       emp.rotaPending && 'border-amber-500',
                       // Published marker lives on the sticky name cell so it stays
                       // visible however far the grid is scrolled sideways.
@@ -3172,13 +3510,13 @@ export function RotaCalendarClient() {
                       } as CSSProperties
                     }
                   >
-                    <div className="flex gap-1.5 items-start min-w-0">
+                    <div className="flex gap-1 items-center min-w-0">
                       <button
                         type="button"
                         draggable
                         onDragStart={(e) => onRowReorderDragStart(e, emp.id)}
                         onDragEnd={onDragEnd}
-                        className="mt-2 shrink-0 rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted cursor-grab active:cursor-grabbing"
+                        className="shrink-0 rounded py-0.5 text-muted-foreground hover:text-foreground hover:bg-muted cursor-grab active:cursor-grabbing max-sm:hidden"
                         aria-label={`Drag to reorder ${emp.name}`}
                         title="Drag to reorder"
                       >
@@ -3187,7 +3525,7 @@ export function RotaCalendarClient() {
                       {employeeSelectMode ? (
                         <input
                           type="checkbox"
-                          className="mt-2.5 size-4 shrink-0 rounded border-input"
+                          className="size-4 shrink-0 rounded border-input"
                           checked={selectedEmpIds.has(emp.id)}
                           onChange={(e) => toggleEmpSelected(emp.id, e.target.checked)}
                           aria-label={`Select ${emp.name}`}
@@ -3197,16 +3535,16 @@ export function RotaCalendarClient() {
                         <button
                           type="button"
                           className={cn(
-                            'flex gap-1.5 text-left w-full min-w-0 rounded-md hover:bg-muted/60 p-1 -m-1',
+                            'flex items-center gap-1.5 text-left w-full min-w-0 rounded-md hover:bg-muted/60 py-1',
                             emp.rotaPending && 'border border-amber-500 bg-amber-50 dark:bg-amber-950'
                           )}
                           onClick={(e) => toggleEmpMenu(e, emp.id)}
                         >
-                          <EmployeeAvatar emp={emp} className="size-9 text-[11px] shrink-0" />
+                          <EmployeeAvatar emp={emp} className="size-8 text-[11px] shrink-0 max-sm:hidden" />
                           <span className="min-w-0 flex-1">
                             {/* Block (not flex) so a long name wraps across lines and the
                                 warning icon flows inline after it rather than squashing it. */}
-                            <span className="text-[13px] font-bold block break-words whitespace-normal leading-snug">
+                            <span className="text-[12px] font-bold block break-words whitespace-normal leading-tight">
                               {emp.name}
                               {empHasConflict(emp.id) || emp.rotaPending ? (
                                 <AlertTriangle
@@ -3220,7 +3558,7 @@ export function RotaCalendarClient() {
                               <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Pending</span>
                             ) : null}
                           </span>
-                          <MoreHorizontal className="size-3.5 shrink-0 text-muted-foreground mt-0.5" />
+                          <MoreHorizontal className="size-3.5 shrink-0 text-muted-foreground max-sm:hidden" />
                         </button>
                       </div>
                     </div>
@@ -3245,7 +3583,7 @@ export function RotaCalendarClient() {
                       <td
                         key={dk}
                         className={cn(
-                          'relative z-0 align-top p-1 border-l border-b border-border overflow-hidden transition-colors',
+                          'relative z-0 h-px align-middle p-1 border-l border-b border-border overflow-hidden transition-colors',
                           mark === 'adding' && 'bg-emerald-50 dark:bg-emerald-950/40 ring-1 ring-inset ring-emerald-400/50',
                           mark === 'removing' && 'bg-red-50 dark:bg-red-950/40 opacity-55',
                           // The grid's centre is white: shift cards, their colour bars and
@@ -3270,11 +3608,14 @@ export function RotaCalendarClient() {
                         }
                         onDrop={mark ? undefined : (e) => onDropDay(e, dk, emp.id)}
                       >
-                        <div className="flex flex-col gap-1 min-h-[72px] min-w-0">
+                        {/* min-height, not height: Safari resolves a % height in an h-px cell to 1px,
+                            so the row never grew to fit its shifts and long shifts were cut off
+                            (seen on monthly rotas). Chrome still stretches it to the row. */}
+                        <div className="flex min-h-[max(100%,2.5rem)] min-w-0 flex-col gap-0.5">
                           {shiftsInTimeOrder(list).map(({ shift: sh, idx }) => {
                             const att = state.attendance[attKey(emp.id, dk, idx)];
                             const attStatus = att ? normalizeAttStatus(att.status) : null;
-                            const attMissing = isAttendanceMissing(dk, sh, att);
+                            const attMissing = emp.id !== OPEN_EMP_ID && isAttendanceMissing(dk, sh, att);
                             if (!shiftMatchesFilters(emp.id, dk, idx, sh)) return null;
                             const menuOpen = shiftMenu?.empId === emp.id && shiftMenu?.dk === dk && shiftMenu.idx === idx;
                             const conflicts = shiftConflicts.get(shiftConflictKey(emp.id, dk, idx)) || [];
@@ -3285,6 +3626,7 @@ export function RotaCalendarClient() {
                               att
                                 ? attendanceStatusLine({
                                     status: att.status,
+                                    cancelReason: att.cancelReason,
                                     lateMinutes:
                                       normalizeAttStatus(att.status) === 'late' ? att.lateMinutes : 0,
                                   })
@@ -3304,7 +3646,7 @@ export function RotaCalendarClient() {
                                 onDragStart={mark || !canEditRota ? undefined : (e) => onShiftDragStart(e, emp.id, dk, idx)}
                                 onDragEnd={mark || !canEditRota ? undefined : onDragEnd}
                                 className={cn(
-                                  'w-full max-w-full min-w-0 overflow-hidden rounded border border-border bg-card px-1 py-1 text-left text-[10px] leading-tight shadow-sm relative',
+                                  'w-full max-w-full min-w-0 overflow-hidden rounded border border-border bg-card p-1 pt-0.5 text-left text-[10px] leading-tight shadow-sm relative',
                                   mark ? 'pointer-events-none' : 'hover:bg-muted',
                                   !mark && canEditRota && 'cursor-grab active:cursor-grabbing',
                                   !mark && !canEditRota && 'cursor-default',
@@ -3336,7 +3678,7 @@ export function RotaCalendarClient() {
                                     Otherwise the site colour stands, falling back to the
                                     period hue when the shift has none. */}
                                 <div
-                                  className="h-1 rounded-full mb-1"
+                                  className="mb-0.5 h-1 rounded-full"
                                   style={{
                                     backgroundColor:
                                       conflicts.length > 0
@@ -3349,7 +3691,23 @@ export function RotaCalendarClient() {
                                 ) : attMissing ? (
                                   <Clock className="absolute top-1 right-1 size-3 text-rose-600 dark:text-rose-400" />
                                 ) : null}
-                                <ShiftRotaSections shift={sh} attendance={att} compact />
+                                <ShiftRotaSections
+                                  shift={sh}
+                                  attendance={att}
+                                  compact
+                                  pendingOvertimeMinutes={
+                                    otReqByShift.get(`${emp.id}:${dk}:${sh.scheduledStart || sh.start}`)?.requested_minutes
+                                  }
+                                  onPendingOvertimeClick={(() => {
+                                    const r = otReqByShift.get(`${emp.id}:${dk}:${sh.scheduledStart || sh.start}`);
+                                    return r ? () => void openOtRequest(r) : undefined;
+                                  })()}
+                                />
+                                {sh.awaitingPublish && publishedGuardIds.size > 0 ? (
+                                  <div className="mt-0.5 text-[8px] font-semibold text-sky-700 dark:text-sky-300">
+                                    Not published
+                                  </div>
+                                ) : null}
                                 {conflicts.length === 0 && attMissing ? (
                                   <div className="mt-0.5 text-[8px] font-semibold text-rose-700 dark:text-rose-300">
                                     Attendance not marked
@@ -3371,30 +3729,34 @@ export function RotaCalendarClient() {
                           ) : mark === 'adding' ? (
                             <span className="text-[9px] text-center text-emerald-700 dark:text-emerald-300 py-2">New day</span>
                           ) : canCreateShift ? (
-                          <Button
+                          // An empty day is one big target; under a shift it is a slim strip
+                          // (taller for fingers) so it does not stretch the row.
+                          <button
                             type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-6 w-full shrink-0 font-normal text-muted-foreground/80 hover:text-foreground"
+                            className={cn(
+                              'flex w-full items-center justify-center rounded text-muted-foreground/80 hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                              list.length ? 'h-3 shrink-0 pointer-coarse:h-7' : 'min-h-10 flex-1'
+                            )}
                             onClick={() => openAddShift(dk, emp.id)}
-                            aria-label="Add shift"
+                            aria-label={`Add shift for ${emp.name} on ${fmtShortDate(dk)}`}
+                            title="Add shift"
                           >
                             <Plus className="size-3 stroke-[1.5]" />
-                          </Button>
+                          </button>
                           ) : null}
                         </div>
                       </td>
                     );
                   })}
                   <td
-                    className="rota-sticky-hours sticky z-50 text-center align-top p-1.5 border-l border-b text-[11px] tabular-nums font-medium shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
+                    className="rota-sticky-hours sticky z-50 text-center align-middle p-1 leading-tight border-l border-b text-[11px] tabular-nums font-medium shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
                     style={{ right: `calc(${COL_VAR.publish}${showPayable ? ` + ${COL_VAR.pay} + ${COL_VAR.charge}` : ''})`, ...ROTA_STICKY_HOURS_BG }}
                   >
                     {formatHoursDecimal(empTotalHours(emp.id))}
                     <div>
                       <button
                         type="button"
-                        className="mt-1 max-w-full rounded border border-border bg-background px-1 py-0.5 text-[10px] font-medium text-foreground hover:bg-muted"
+                        className="mt-0.5 rounded px-0.5 py-0.5 text-[10px] leading-none font-medium tracking-tight text-primary hover:underline"
                         onClick={() => setBreakdown({ empId: emp.id, focus: null })}
                         title="See how this was calculated"
                       >
@@ -3404,7 +3766,7 @@ export function RotaCalendarClient() {
                   </td>
                   {showPayable ? (
                     <td
-                      className="rota-sticky-pay sticky z-50 text-center align-top p-1.5 border-l border-b text-[11px] tabular-nums font-medium whitespace-nowrap shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
+                      className="rota-sticky-pay sticky z-50 text-center align-middle p-1 border-l border-b text-[11px] tabular-nums font-medium whitespace-nowrap shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
                       style={{ right: `calc(${COL_VAR.publish} + ${COL_VAR.charge})`, ...ROTA_STICKY_PAY_BG }}
                     >
                       {formatMoney(empTotalPayable(emp.id))}
@@ -3425,22 +3787,24 @@ export function RotaCalendarClient() {
                   ) : null}
                   {showPayable ? (
                     <td
-                      className="rota-sticky-pay sticky z-50 text-center align-top p-1.5 border-l border-b text-[11px] tabular-nums font-medium whitespace-nowrap shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
+                      className="rota-sticky-pay sticky z-50 text-center align-middle p-1 border-l border-b text-[11px] tabular-nums font-medium whitespace-nowrap shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-visible isolate"
                       style={{ right: `${COL_VAR.publish}`, ...ROTA_STICKY_PAY_BG }}
                     >
                       {formatMoney(empTotalChargeable(emp.id))}
                     </td>
                   ) : null}
                   <td
-                    className="rota-sticky-publish sticky right-0 z-50 align-top p-1.5 border-l border-b shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
+                    className="rota-sticky-publish sticky right-0 z-50 align-middle p-1 border-l border-b shadow-[-2px_0_8px_-2px_rgba(0,0,0,0.18)] overflow-hidden isolate"
                     style={{ ...ROTA_STICKY_PUBLISH_BG }}
                   >
                     <EmployeePublishCell
+                      missing={missingStaffIds.has(emp.id)}
+                      onMoveShifts={canEditRota ? () => setMoveAllFrom(emp.id) : undefined}
                       published={isEmployeePublished(emp.id)}
                       busy={publishingEmpId === emp.id}
                       disabled={publishingEmpId === emp.id || publishing || unpublishing}
                       name={emp.name}
-                      canPublish={canPublishRota}
+                      canPublish={canPublishRota && emp.id !== OPEN_EMP_ID}
                       canUnpublish={canUnpublishGuard}
                       onPublish={() => toggleEmployeePublished(emp, true)}
                       onUnpublish={() => toggleEmployeePublished(emp, false)}
@@ -3466,9 +3830,9 @@ export function RotaCalendarClient() {
               ) : null}
             </tbody>
             <tfoot>
-              <tr className="font-extrabold text-xs">
+              <tr className="text-xs leading-tight font-extrabold">
                 <td
-                  className="rota-sticky-emp rota-corner-total sticky left-0 bottom-0 z-[55] p-2 border-r border-t text-center shadow-[2px_0_8px_-2px_rgba(0,0,0,0.18),0_-2px_4px_-2px_rgba(0,0,0,0.12)] overflow-hidden isolate"
+                  className="rota-sticky-emp rota-corner-total sticky left-0 bottom-0 z-[55] px-2 py-1.5 border-r border-t text-center shadow-[2px_0_8px_-2px_rgba(0,0,0,0.18),0_-2px_4px_-2px_rgba(0,0,0,0.12)] overflow-hidden isolate"
                   style={{ ...ROTA_STICKY_EMP_BG }}
                 >
                   Daily total
@@ -3479,7 +3843,7 @@ export function RotaCalendarClient() {
                   <td
                     key={dk}
                     className={cn(
-                      'sticky bottom-0 z-30 text-center p-2 border-l border-t tabular-nums shadow-[0_-2px_4px_-2px_rgba(0,0,0,0.1)]',
+                      'sticky bottom-0 z-30 text-center px-1 py-1.5 border-l border-t tabular-nums shadow-[0_-2px_4px_-2px_rgba(0,0,0,0.1)]',
                       mark === 'adding' && 'bg-emerald-100 dark:bg-emerald-950',
                       mark === 'removing' && 'bg-red-100 opacity-60 dark:bg-red-950',
                       !mark && 'rota-day-total'
@@ -3528,8 +3892,15 @@ export function RotaCalendarClient() {
       {state.rotaView === 'timeline' && (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border bg-card max-sm:h-[78svh] max-sm:flex-none">
           <div className="rota-grid-scroll min-h-[min(50vh,420px)] flex-1 space-y-3 p-3 sm:min-h-[min(60vh,520px)] lg:min-h-0">
-            <p className="text-xs text-muted-foreground shrink-0">
-              Scroll each day left/right along the 24-hour axis. Today auto-scrolls to the current time.
+            <p className="flex shrink-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span>Scroll each day left/right along the 24-hour axis. Today auto-scrolls to the current time.</span>
+              {/* The table shows these in its bottom row; this view has none. */}
+              <span className="font-semibold text-foreground tabular-nums">
+                Total {formatHoursDecimal(totalRotaHours)} {showHoursWithoutBreak ? '(incl. breaks)' : '(excl. breaks)'}
+                {showPayable
+                  ? ` · Payable ${formatMoney(totalRotaPayable)} · Chargeable ${formatMoney(totalRotaChargeable)}`
+                  : ''}
+              </span>
             </p>
             {timelineDays.map((dk, dayIdx) => {
               const tone = TIMELINE_DAY_TONES[dayIdx % TIMELINE_DAY_TONES.length];
@@ -3693,6 +4064,20 @@ export function RotaCalendarClient() {
           </div>
         </div>
       )}
+
+      {bookingsOpen ? (
+        <AddBookingsDialog
+          bookings={waitingBookings}
+          rotaLastDay={state.days[state.days.length - 1]}
+          loading={bookingsLoading}
+          onAdd={async (ids, onConflict) => {
+            const result = await addBookingsToRota(ids, onConflict);
+            void refreshBookings();
+            return result;
+          }}
+          onClose={() => setBookingsOpen(false)}
+        />
+      ) : null}
 
       <ShiftDialog
         open={shiftOpen}
@@ -4056,6 +4441,15 @@ export function RotaCalendarClient() {
         </DialogContent>
       </Dialog>
 
+      {detailsOpen && canEditRota ? (
+        <RotaDetailsDialog
+          state={state}
+          hasPublished={state.employees.some((e) => isEmployeePublished(e.id))}
+          onSave={updateRotaDetails}
+          onClose={() => setDetailsOpen(false)}
+        />
+      ) : null}
+
       <Dialog
         open={daysOpen}
         modal={false}
@@ -4235,11 +4629,20 @@ export function RotaCalendarClient() {
       <Dialog
         open={addStaffOpen}
         onOpenChange={(o) => {
+          // What was typed stays as a draft (and in the form) to carry on later.
+          if (!o && hasDraftContent(addStaffForm.getValues())) {
+            announceStaffDraft(staffDraftKey, () => addStaffForm.reset(guardFormDefaults));
+          }
           setAddStaffOpen(o);
-          if (!o) addStaffForm.reset(guardFormDefaults);
         }}
       >
-        <DialogContent className="rota-density sm:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0 z-[110]">
+        <DialogContent
+          className="rota-density sm:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0 z-[110]"
+          // A stray click outside must not throw away a half-filled form.
+          onInteractOutside={(e) => {
+            if (hasDraftContent(addStaffForm.getValues())) e.preventDefault();
+          }}
+        >
           <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
             <DialogTitle>Add New Staff</DialogTitle>
             <DialogDescription className="sr-only">
@@ -4253,6 +4656,7 @@ export function RotaCalendarClient() {
               subs={subs}
               isPending={createGuard.isPending}
               submitLabel="Create staff"
+              draftKey={staffDraftKey}
               photoFile={addStaffPhoto}
               onPhotoFileChange={setAddStaffPhoto}
               allowLogin
@@ -4267,6 +4671,7 @@ export function RotaCalendarClient() {
                       toast.error('Staff created, but photo upload failed');
                     }
                   }
+                  clearStaffDraft(staffDraftKey);
                   setAddStaffPhoto(null);
                   await refreshPool();
                   setPickSel((prev) => new Set([...prev, String(created.id)]));
@@ -4427,37 +4832,56 @@ export function RotaCalendarClient() {
         onDeleteAll={handleDeleteAllShifts}
       />
 
-      <Dialog open={xferOpen} onOpenChange={setXferOpen}>
+      <Dialog
+        open={xferOpen}
+        onOpenChange={(o) => {
+          setXferOpen(o);
+          if (!o) setXferSearch('');
+        }}
+      >
         <DialogContent showCloseButton className="rota-density sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Copy shifts to another employee</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-2 max-h-64 overflow-y-auto">
-            {xferFrom
-              ? state.employees
-                  .filter((e) => e.id !== xferFrom)
-                  .map((e) => (
-                    <Button
-                      key={e.id}
-                      type="button"
-                      variant="outline"
-                      className="justify-start h-auto py-2"
-                      onClick={() => {
-                        copyAllShiftsBetweenEmployees(xferFrom, e.id);
-                        setXferOpen(false);
-                        setXferFrom(null);
-                      }}
-                    >
-                      <span className="size-8 rounded-full mr-2 flex items-center justify-center text-[10px] text-white font-semibold shrink-0" style={{ backgroundColor: e.avatarColor }}>
-                        {initials(e.name)}
-                      </span>
-                      <span className="text-left">
-                        <span className="font-medium block">{e.name}</span>
-                        <span className="text-xs text-muted-foreground">{e.role}</span>
-                      </span>
-                    </Button>
-                  ))
-              : null}
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={xferSearch}
+              onChange={(e) => setXferSearch(e.target.value)}
+              placeholder="Search staff…"
+              className="h-9 pl-8 text-sm"
+              aria-label="Search staff"
+            />
+          </div>
+          <div className="grid gap-2 max-h-64 content-start overflow-y-auto">
+            {xferTargets.length === 0 ? (
+              <p className="px-1 py-2 text-sm text-muted-foreground">
+                {xferSearch.trim() ? 'No staff match that search.' : 'No other staff on this rota.'}
+              </p>
+            ) : (
+              xferTargets.map((e) => (
+                <Button
+                  key={e.id}
+                  type="button"
+                  variant="outline"
+                  className="justify-start h-auto py-2"
+                  onClick={() => {
+                    if (xferFrom) copyAllShiftsBetweenEmployees(xferFrom, e.id);
+                    setXferOpen(false);
+                    setXferFrom(null);
+                    setXferSearch('');
+                  }}
+                >
+                  <span className="size-8 rounded-full mr-2 flex items-center justify-center text-[10px] text-white font-semibold shrink-0" style={{ backgroundColor: e.avatarColor }}>
+                    {initials(e.name)}
+                  </span>
+                  <span className="min-w-0 text-left">
+                    <span className="font-medium block truncate">{e.name}</span>
+                    <span className="text-xs text-muted-foreground">{e.role}</span>
+                  </span>
+                </Button>
+              ))
+            )}
           </div>
         </DialogContent>
       </Dialog>
@@ -4578,13 +5002,43 @@ export function RotaCalendarClient() {
                   value={attStatusChoice(attRec.status)}
                   onChange={(e) => {
                     const next = e.target.value as AttendanceRec['status'];
-                    // Leaving Cancelled drops the agreed figure, so a shift that goes back
+                    if (next === 'last_min_cover') {
+                      // Start from "arrived on time": paid the shift, client charged in full.
+                      // Changing the arrival time then recomputes the paid hours.
+                      const sh = attCtx ? state.shifts[attCtx.empId]?.[attCtx.dk]?.[attCtx.idx] : null;
+                      const arrivedAt = attRec.arrivedAt || sh?.scheduledStart || sh?.start || '';
+                      setAttRec({
+                        ...attRec,
+                        status: next,
+                        arrivedAt,
+                        cancelReason: undefined,
+                        paidHours: sh ? calcHours({ ...sh, start: arrivedAt || sh.start }).toFixed(2) : '',
+                        clientHours: sh ? clientChargeableHours({ ...sh, start: sh.scheduledStart || sh.start }).toFixed(2) : '',
+                      });
+                      return;
+                    }
+                    // Switching between On time and Late recomputes the hours from the
+                    // rota'd start, so going back to On time restores the full shift.
+                    const shNow = attCtx ? state.shifts[attCtx.empId]?.[attCtx.dk]?.[attCtx.idx] : null;
+                    let hours = attRec.hours;
+                    if (shNow && (next === 'on_time' || next === 'late')) {
+                      const scheduled = shNow.scheduledStart || shNow.start;
+                      const lateM = next === 'late' ? Math.max(0, Number(attRec.lateMinutes) || 0) : 0;
+                      hours = calcHours({
+                        ...shNow,
+                        start: lateM > 0 ? addMinutesToTime(scheduled, lateM) : scheduled,
+                      }).toFixed(2);
+                    }
+                    // Leaving Others drops the agreed figure, so a shift that goes back
                     // to worked cannot be paid on hours nobody agreed to any more.
                     setAttRec({
                       ...attRec,
                       status: next,
+                      hours,
+                      arrivedAt: undefined,
                       paidHours: isCancelledStatus(next) ? attRec.paidHours : undefined,
                       clientHours: isCancelledStatus(next) ? attRec.clientHours : undefined,
+                      cancelReason: isCancelledStatus(next) ? normalizeCancelReason(attRec.cancelReason) : undefined,
                     });
                   }}
                 >
@@ -4597,6 +5051,21 @@ export function RotaCalendarClient() {
               </div>
               {isCancelledStatus(attRec.status) ? (
                 <>
+                  <div className="space-y-1">
+                    <LabelMini>Reason</LabelMini>
+                    <select
+                      aria-label="Reason"
+                      className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm"
+                      value={normalizeCancelReason(attRec.cancelReason)}
+                      onChange={(e) => setAttRec({ ...attRec, cancelReason: normalizeCancelReason(e.target.value) })}
+                    >
+                      {CANCEL_REASON_OPTS.map((o) => (
+                        <option key={o.value} value={o.value}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="space-y-1">
                     <LabelMini>Payment Status</LabelMini>
                     <select
@@ -4664,6 +5133,59 @@ export function RotaCalendarClient() {
                   )}
                 </>
               ) : null}
+              {attRec.status === 'last_min_cover' ? (
+                <>
+                  <div className="space-y-1">
+                    <LabelMini>What time did they get to site? (book on)</LabelMini>
+                    <TimeHmField
+                      aria-label="Arrived at"
+                      value={attRec.arrivedAt ?? ''}
+                      onChange={(arrivedAt) => {
+                        const sh = attCtx ? state.shifts[attCtx.empId]?.[attCtx.dk]?.[attCtx.idx] : null;
+                        setAttRec({
+                          ...attRec,
+                          arrivedAt,
+                          paidHours: sh && arrivedAt ? calcHours({ ...sh, start: arrivedAt }).toFixed(2) : attRec.paidHours,
+                        });
+                      }}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <LabelMini>How many hours are payable to staff?</LabelMini>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={24}
+                      step="0.25"
+                      inputMode="decimal"
+                      aria-label="Paid Hours"
+                      placeholder="Paid Hours"
+                      value={attRec.paidHours ?? ''}
+                      onChange={(e) => setAttRec({ ...attRec, paidHours: e.target.value })}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Filled in from the arrival time to the end of the shift; change it if a different figure was agreed. This is what the rota and payroll use.
+                    </p>
+                  </div>
+                  <div className="space-y-1">
+                    <LabelMini>How many hours are chargeable to the client?</LabelMini>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={24}
+                      step="0.25"
+                      inputMode="decimal"
+                      aria-label="Client Hours"
+                      placeholder="Client Hours"
+                      value={attRec.clientHours ?? ''}
+                      onChange={(e) => setAttRec({ ...attRec, clientHours: e.target.value })}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      This is what the client invoice bills. The shift counts as present on attendance.
+                    </p>
+                  </div>
+                </>
+              ) : null}
               {attRec.status === 'late' ? (
                 <div className="space-y-1">
                   <LabelMini>Lateness (hours + minutes)</LabelMini>
@@ -4693,15 +5215,20 @@ export function RotaCalendarClient() {
                   />
                 </div>
               ) : null}
-              {isCancelledStatus(attRec.status) ? null : (
+              {isCancelledStatus(attRec.status) || attRec.status === 'last_min_cover' ? null : (
                 <div className="space-y-1">
                   <LabelMini>Actual hours</LabelMini>
                   <Input value={attRec.hours} onChange={(e) => setAttRec({ ...attRec, hours: e.target.value })} />
+                  {Number.isFinite(Number(attRec.hours)) && Number(attRec.hours) > 0 ? (
+                    <p className="text-[11px] text-muted-foreground tabular-nums">
+                      = {Math.floor(Number(attRec.hours))}h {Math.round((Number(attRec.hours) % 1) * 60)}m
+                    </p>
+                  ) : null}
                 </div>
               )}
               <div className="space-y-1">
                 <LabelMini>
-                  {isCancelledStatus(attRec.status) ? 'Cancellation Note' : 'Note'}
+                  Note
                   {attRec.status !== 'on_time' ? ' (required)' : ' (optional)'}
                 </LabelMini>
                 <textarea
@@ -4710,10 +5237,12 @@ export function RotaCalendarClient() {
                   onChange={(e) => setAttRec({ ...attRec, note: e.target.value })}
                   placeholder={
                     isCancelledStatus(attRec.status)
-                      ? 'Enter cancellation reason or notes'
+                      ? 'What happened'
                       : attRec.status === 'on_time'
                         ? 'Optional note'
-                        : 'Required for Late / Absent / No show'
+                        : attRec.status === 'last_min_cover'
+                          ? 'Why it was booked last minute'
+                          : 'Required for Late / Absent / No show'
                   }
                 />
               </div>
@@ -4749,6 +5278,31 @@ export function RotaCalendarClient() {
           <DialogFooter>
             <Button type="button" disabled={adjSaving} onClick={() => void saveOvertime()}>
               Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!coCtx} onOpenChange={(v) => !v && !coSaving && setCoCtx(null)}>
+        <DialogContent showCloseButton className="rota-density sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{coCtx?.mode === 'late' ? 'Late clock out' : 'Edit clock out'}</DialogTitle>
+            <DialogDescription>
+              {(() => {
+                const sh = coCtx ? state.shifts[coCtx.empId]?.[coCtx.dk]?.[coCtx.idx] : null;
+                return sh
+                  ? `Shift ${sh.start}–${sh.end}. Hours stop at the shift end unless you record overtime.`
+                  : '';
+              })()}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1">
+            <LabelMini>What time did they clock out?</LabelMini>
+            <TimeHmField aria-label="Clock out time" value={coTime} onChange={setCoTime} />
+          </div>
+          <DialogFooter>
+            <Button type="button" disabled={coSaving} onClick={() => void submitClockOut()}>
+              {coSaving ? 'Saving…' : 'Save'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -4816,6 +5370,7 @@ export function RotaCalendarClient() {
           const menuSh = state.shifts[shiftMenu.empId]?.[shiftMenu.dk]?.[shiftMenu.idx];
           const menuAtt = state.attendance[attKey(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)];
           const hasAttendance = isAttendanceMarked(menuAtt?.status);
+          const menuStatus = menuAtt ? normalizeAttStatus(menuAtt.status) : null;
           const menuOt = menuSh ? latestShiftAdjustment(menuSh, 'overtime') : null;
           const menuEf = menuSh ? latestShiftAdjustment(menuSh, 'early_finish') : null;
           const hasOvertime = !!(menuOt && minutesBetweenTimes(menuOt.scheduledEnd, menuOt.actualEnd) > 0);
@@ -4823,117 +5378,140 @@ export function RotaCalendarClient() {
           return (
         <div
           ref={shiftMenuPortalRef}
-          className="fixed z-[200] rounded-md border border-border bg-background text-foreground shadow-xl overflow-hidden isolate py-1 text-xs"
+          className="fixed z-[200] rounded-lg border border-border bg-background text-foreground shadow-xl overflow-hidden isolate p-1 text-xs"
           style={{ left: shiftMenuAnchor.x, top: shiftMenuAnchor.y, width: shiftMenuAnchor.w, maxHeight: shiftMenuAnchor.maxH, overflowY: 'auto' }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            className="w-full text-left px-3 py-1.5 hover:bg-muted"
-            onClick={() => {
-              closeShiftMenu();
-              openShiftDescription(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx);
-            }}
-          >
-            Description
-          </button>
-          {canEditRota ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted"
-              onClick={() => {
+          {(() => {
+            const { empId, dk, idx } = shiftMenu;
+            const worked = menuStatus === 'on_time' || menuStatus === 'late';
+            const clockOut = (menuAtt?.clockOut || '').trim();
+            const item = (
+              key: string,
+              Icon: React.ComponentType<{ className?: string }>,
+              label: string,
+              onClick: () => void,
+              tone?: 'danger'
+            ) => (
+              <button
+                key={key}
+                type="button"
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left hover:bg-muted',
+                  tone === 'danger' && 'text-destructive'
+                )}
+                onClick={onClick}
+              >
+                <Icon className="size-3.5 shrink-0 opacity-80" />
+                {label}
+              </button>
+            );
+            const header = (Icon: React.ComponentType<{ className?: string }>, label: string, cls: string) => (
+              <div className={cn('mt-1 flex items-center gap-2 rounded-md px-2.5 py-1.5 font-semibold first:mt-0', cls)}>
+                <Icon className="size-3.5 shrink-0" />
+                {label}
+              </div>
+            );
+            const shiftItems = [
+              item('desc', FileText, 'Description', () => {
                 closeShiftMenu();
-                openEditShift(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx);
-              }}
-            >
-              Edit
-            </button>
-          ) : null}
-          {canCreateShift ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startCopy(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              Copy shift…
-            </button>
-          ) : null}
-          {canEditRota ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startMove(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              Move shift
-            </button>
-          ) : null}
-          {canCreateShift ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted"
-              onClick={() => {
-                closeShiftMenu();
-                openAddShift(shiftMenu.dk, shiftMenu.empId);
-              }}
-            >
-              Add another shift
-            </button>
-          ) : null}
-          {canEditRota ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startAtt(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              {hasAttendance ? 'Edit attendance' : 'Mark attendance'}
-            </button>
-          ) : null}
-          {hasAttendance && canEditRota ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted text-destructive"
-              onClick={() => clearShiftAttendance(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}
-            >
-              Undo attendance
-            </button>
-          ) : null}
-          {canLogOvertime ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startOvertime(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              {hasOvertime ? 'Edit overtime' : 'Overtime'}
-            </button>
-          ) : null}
-          {hasOvertime && canLogOvertime ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted text-destructive"
-              onClick={() => clearShiftOvertime(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}
-            >
-              Undo overtime
-            </button>
-          ) : null}
-          {canLogEarlyFinish ? (
-            <button type="button" className="w-full text-left px-3 py-1.5 hover:bg-muted" onClick={() => startEarlyFinish(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}>
-              {hasEarlyFinish ? 'Edit finished early' : 'Finished early'}
-            </button>
-          ) : null}
-          {hasEarlyFinish && canLogEarlyFinish ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted text-destructive"
-              onClick={() => clearShiftEarlyFinish(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}
-            >
-              Undo finished early
-            </button>
-          ) : null}
-          {canEditRota ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted"
-              onClick={() => startCancel(shiftMenu.empId, shiftMenu.dk, shiftMenu.idx)}
-            >
-              Cancelled
-            </button>
-          ) : null}
-          {canDeleteShift ? (
-            <button
-              type="button"
-              className="w-full text-left px-3 py-1.5 hover:bg-muted text-destructive"
-              onClick={() => {
-                const { empId, dk } = shiftMenu;
-                openDeleteShifts(empId, dk);
-              }}
-            >
-              Delete
-            </button>
-          ) : null}
+                openShiftDescription(empId, dk, idx);
+              }),
+              canEditRota
+                ? item('edit', Pencil, 'Edit Shift', () => {
+                    closeShiftMenu();
+                    openEditShift(empId, dk, idx);
+                  })
+                : null,
+              canCreateShift ? item('copy', Copy, 'Copy Shift…', () => startCopy(empId, dk, idx)) : null,
+              canEditRota ? item('move', ArrowLeftRight, 'Move Shift', () => startMove(empId, dk, idx)) : null,
+              canCreateShift
+                ? item('another', SquarePlus, 'Add Another Shift', () => {
+                    closeShiftMenu();
+                    openAddShift(dk, empId);
+                  })
+                : null,
+            ].filter(Boolean);
+            const clockInItems = canEditRota
+              ? hasAttendance
+                ? [
+                    item('in-edit', Pencil, 'Edit Clock In', () => startAtt(empId, dk, idx)),
+                    item('in-undo', Undo2, 'Undo Clock In', () => clearShiftAttendance(empId, dk, idx), 'danger'),
+                  ]
+                : [item('in', LogIn, 'Clock In', () => startAtt(empId, dk, idx, 'on_time'))]
+              : [];
+            const clockOutItems = canEditRota && worked
+              ? clockOut
+                ? [
+                    item('out-edit', Pencil, 'Edit Clock Out', () => startClockOut(empId, dk, idx, 'edit')),
+                    item('out-undo', Undo2, 'Undo Clock Out', () => undoClockOut(empId, dk, idx), 'danger'),
+                  ]
+                : [
+                    item('out', LogOut, 'Clock Out (on time)', () => void clockOutOnTime(empId, dk, idx)),
+                    item('out-late', Clock, 'Late Clock Out', () => startClockOut(empId, dk, idx, 'late')),
+                  ]
+              : [];
+            const statusItems = [
+              canLogOvertime
+                ? item('ot', Clock, hasOvertime ? 'Edit Overtime' : 'Overtime', () => startOvertime(empId, dk, idx))
+                : null,
+              hasOvertime && canLogOvertime
+                ? item('ot-undo', Undo2, 'Undo Overtime', () => clearShiftOvertime(empId, dk, idx), 'danger')
+                : null,
+              canLogEarlyFinish
+                ? item('ef', FlagTriangleRight, hasEarlyFinish ? 'Edit Finished Early' : 'Finished Early', () =>
+                    startEarlyFinish(empId, dk, idx)
+                  )
+                : null,
+              hasEarlyFinish && canLogEarlyFinish
+                ? item('ef-undo', Undo2, 'Undo Finished Early', () => clearShiftEarlyFinish(empId, dk, idx), 'danger')
+                : null,
+              canEditRota ? item('cancel', Ban, 'Others', () => startCancel(empId, dk, idx)) : null,
+            ].filter(Boolean);
+            return (
+              <>
+                {header(CalendarDays, 'Shift Options', 'bg-orange-50 text-orange-900 dark:bg-orange-950/50 dark:text-orange-200')}
+                {shiftItems}
+                {clockInItems.length ? (
+                  <>
+                    {header(LogIn, 'Clock In', 'bg-sky-50 text-sky-900 dark:bg-sky-950/50 dark:text-sky-200')}
+                    {clockInItems}
+                  </>
+                ) : null}
+                {canEditRota ? (
+                  <>
+                    {header(LogOut, 'Clock Out', 'bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200')}
+                    {clockOutItems.length ? (
+                      clockOutItems
+                    ) : (
+                      <div className="px-2.5 py-1.5 text-muted-foreground">
+                        {hasAttendance ? 'Not a worked shift' : 'Clock in first'}
+                      </div>
+                    )}
+                  </>
+                ) : null}
+                {statusItems.length ? (
+                  <>
+                    {header(Flag, 'Shift Status', 'bg-violet-50 text-violet-900 dark:bg-violet-950/50 dark:text-violet-200')}
+                    {statusItems}
+                  </>
+                ) : null}
+                {canDeleteShift ? (
+                  <>
+                    <div className="my-1 border-t" />
+                    <button
+                      type="button"
+                      className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-semibold text-destructive hover:bg-destructive/10"
+                      onClick={() => openDeleteShifts(empId, dk)}
+                    >
+                      <Trash2 className="size-3.5 shrink-0" />
+                      Delete Shift
+                    </button>
+                  </>
+                ) : null}
+              </>
+            );
+          })()}
         </div>
           );
         })(),
@@ -4977,6 +5555,18 @@ export function RotaCalendarClient() {
               }}
             >
               Copy shifts to another employee
+            </button>
+          ) : null}
+          {canEditRota && empMenu !== OPEN_EMP_ID ? (
+            <button
+              type="button"
+              className="w-full text-left px-4 py-2.5 text-sky-600 hover:bg-muted font-medium"
+              onClick={() => {
+                setMoveAllFrom(empMenu);
+                closeEmpMenu();
+              }}
+            >
+              Move all shifts to another employee
             </button>
           ) : null}
           <button type="button" className="w-full text-left px-4 py-2.5 text-sky-600 hover:bg-muted font-medium" onClick={() => openViewShifts(empMenu)}>
@@ -5046,6 +5636,20 @@ export function RotaCalendarClient() {
         document.body
       )}
 
+      {moveAllEmp ? (
+        <MoveAllShiftsDialog
+          from={moveAllEmp}
+          shiftCount={Object.values(state.shifts[moveAllEmp.id] || {}).reduce((n, l) => n + (l?.length || 0), 0)}
+          deleted={missingStaffIds.has(moveAllEmp.id)}
+          staff={pool}
+          onClose={() => setMoveAllFrom(null)}
+          onMove={(to) => {
+            moveAllShiftsToEmployee(moveAllEmp.id, to.id);
+            setMoveAllFrom(null);
+            toast.success(`Shifts moved to ${to.name}. Publish the rota to send them.`);
+          }}
+        />
+      ) : null}
       <ShiftPreviewDialog
         open={!!previewEmpId}
         onOpenChange={(o) => !o && setPreviewEmpId(null)}
@@ -5065,6 +5669,13 @@ export function RotaCalendarClient() {
         state={state}
         resolveShiftRate={resolveShiftRate}
         onRateChange={canEditRota ? amendPreviewRate : undefined}
+      />
+      <OvertimeReviewDialog
+        request={otReqOpen}
+        open={!!otReqOpen}
+        onOpenChange={(o) => !o && setOtReqOpen(null)}
+        canDecide={canEditRota}
+        onDone={(r) => void onOtRequestDone(r)}
       />
     </div>
   );

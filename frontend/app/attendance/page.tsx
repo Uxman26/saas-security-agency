@@ -15,8 +15,8 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { api } from '@/lib/api';
 import { BulkActionBar, BulkDeleteButton, RowCheckbox, SelectAllCheckbox, useBulkSelection } from '@/components/bulk-select';
 import type { Attendance, Guard, Assignment, Site } from '@/lib/types';
-import { attStatusLabel, normalizeAttStatus } from '@/lib/rota-shifts-utils';
-import { isCancelledStatus } from '@/lib/rota-shifts-types';
+import { attStatusLabel, lateMinutesLabel, normalizeAttStatus } from '@/lib/rota-shifts-utils';
+import { CANCEL_REASON_OPTS, hasAgreedHours, isCancelledStatus, normalizeCancelReason } from '@/lib/rota-shifts-types';
 import { SortableHead, TablePaginationBar } from '@/components/table-controls';
 import { DEFAULT_TABLE_PAGE_SIZE, useTableList, useTableSort } from '@/lib/use-table-list';
 import { ModulePage, ModuleTabs } from '@/components/module-layout';
@@ -31,14 +31,45 @@ import {
   StatCards,
   type StatCardSpec,
 } from '@/components/module-dashboard';
+import { ClockLocations } from '@/components/attendance/clock-locations';
+import { ClockMethodBadge } from '@/components/attendance/clock-method-badge';
+import { ClockRules } from '@/components/attendance/clock-rules';
+import { WhosInBoard } from '@/components/attendance/whos-in-board';
 import { StatusPieChart } from '@/components/charts/status-chart';
-import { AlertTriangle, Calendar, Clock, Plus, Pencil, PoundSterling, Trash2, Users } from 'lucide-react';
+import {
+  DueNowPanel,
+  FigureCards,
+  LiveActivityFeed,
+  LiveActivityTable,
+  LiveSites,
+  TodayPanel,
+  UpcomingPanel,
+  type FigureCard,
+} from '@/components/attendance/live-board';
+import {
+  AlertTriangle,
+  Calendar,
+  CalendarCheck,
+  Clock,
+  History,
+  Layers,
+  LayoutGrid,
+  MapPin,
+  Pencil,
+  Plus,
+  PoundSterling,
+  RefreshCw,
+  SlidersHorizontal,
+  Trash2,
+  UserCheck,
+  Users,
+} from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { TimeHmField, normalizeHm } from '@/components/ui/time-hm-field';
 import { useAuth } from '@/contexts/auth-context';
-import { canModule } from '@/lib/permissions';
+import { canModule, isPortalRole } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
-import { formatDateTimeLocalInput, formatDateTimeUK, londonWallToIso } from '@/lib/date-format';
+import { formatDateTimeLocalInput, formatDateTimeUK, localDateOffset, localWallToIso } from '@/lib/date-format';
 import {
   ATT_STATUS_FILTERS,
   EMPTY_ATT_FILTERS,
@@ -49,8 +80,10 @@ import {
   groupBySite,
   groupByStaff,
   hasLateHighlight,
+  isLiveOpen,
   lateCountFor,
   lateCountsByGuardMonth,
+  liveBoard,
   shiftDateOf,
   type AttFilters,
   type AttStatusFilter,
@@ -61,12 +94,13 @@ const STATUS_OPTIONS = [
   { value: 'late', label: 'Late' },
   { value: 'absent', label: 'Absent' },
   { value: 'no_show', label: 'No Show' },
-  { value: 'cancelled', label: 'Cancelled - Not Paid' },
-  { value: 'cancelled_paid', label: 'Cancelled - Paid' },
+  { value: 'cancelled', label: 'Others - Not Paid' },
+  { value: 'cancelled_paid', label: 'Others - Paid' },
+  { value: 'last_min_cover', label: 'Last-Minute Booking' },
 ];
 
-function displayStatus(status?: string | null) {
-  return attStatusLabel(normalizeAttStatus(status));
+function displayStatus(a: Attendance) {
+  return attStatusLabel(normalizeAttStatus(a.status), a.cancel_reason);
 }
 
 function attendanceLocation(a: Attendance): { name?: string; lat?: number; lng?: number } {
@@ -89,7 +123,7 @@ function statusTone(status?: string | null): 'positive' | 'danger' | 'warning' |
   const s = normalizeAttStatus(status);
   if (s === 'on_time') return 'positive';
   if (s === 'late' || s === 'no_show') return 'danger';
-  if (s === 'cancelled_paid') return 'info';
+  if (s === 'cancelled_paid' || s === 'last_min_cover') return 'info';
   if (s === 'cancelled' || s === 'absent') return 'warning';
   return 'muted';
 }
@@ -110,7 +144,7 @@ function toLocalInput(iso?: string | null) {
 }
 
 function fromLocalInput(v: string) {
-  return londonWallToIso(v);
+  return localWallToIso(v);
 }
 
 function maxLocalDateTime() {
@@ -119,15 +153,21 @@ function maxLocalDateTime() {
 
 function isFutureLocalInput(v: string) {
   if (!v) return false;
-  const iso = londonWallToIso(v);
+  const iso = localWallToIso(v);
   return !!iso && new Date(iso).getTime() > Date.now();
 }
+
+/** "7m", "1h 5m": how far past the end of the shift somebody booked off. */
+const lateSpan = (mins: number) => (mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h${mins % 60 ? ` ${mins % 60}m` : ''}`);
+
+const LIVE_REFRESH_MS = 30_000;
 
 export default function AttendancePage() {
   const { user: permUser } = useAuth();
   const canCreateMod = canModule(permUser, 'attendance', 'create');
   const canEditMod = canModule(permUser, 'attendance', 'edit');
   const canDeleteMod = canModule(permUser, 'attendance', 'delete');
+  const canMarkOnRota = canModule(permUser, 'rota', 'edit');
   const [attendance, setAttendance] = useState<Attendance[]>([]);
   const [guards, setGuards] = useState<Guard[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
@@ -136,6 +176,7 @@ export default function AttendancePage() {
   const [bookOpen, setBookOpen] = useState(false);
   const [editRec, setEditRec] = useState<Attendance | null>(null);
   const [editStatus, setEditStatus] = useState('on_time');
+  const [editReason, setEditReason] = useState('cancelled');
   const [editNote, setEditNote] = useState('');
   const [editPaidHours, setEditPaidHours] = useState('');
   const [editClientHours, setEditClientHours] = useState('');
@@ -143,9 +184,9 @@ export default function AttendancePage() {
   const [editBookedOffAt, setEditBookedOffAt] = useState('');
   const [editDateError, setEditDateError] = useState('');
   const [filters, setFilters] = useState<AttFilters>(EMPTY_ATT_FILTERS);
-  const [tab, setTab] = useState<'overview' | 'today' | 'records' | 'exceptions' | 'breakdown' | 'history'>(
-    'overview'
-  );
+  const [tab, setTab] = useState<
+    'overview' | 'today' | 'whos_in' | 'records' | 'exceptions' | 'breakdown' | 'history' | 'locations' | 'rules'
+  >('overview');
   const { sortKey, sortDir, toggleSort } = useTableSort();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(DEFAULT_TABLE_PAGE_SIZE);
@@ -153,6 +194,9 @@ export default function AttendancePage() {
   const [bookAssignmentId, setBookAssignmentId] = useState('');
   const [bookGuardId, setBookGuardId] = useState('');
   const [bookOff, setBookOff] = useState(false);
+  /** Record the rota'd start / end (on time) rather than the current time. */
+  const [bookAtShift, setBookAtShift] = useState(true);
+  const [quickBusy, setQuickBusy] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const guardMap = useMemo(() => new Map(guards.map((g) => [g.id, g.full_name])), [guards]);
@@ -197,26 +241,70 @@ export default function AttendancePage() {
     api.assignments.list({ start_date: start, end_date: end }).then(setAssignments).catch(() => {});
   }, []);
 
-  const dueUpcoming = useMemo(
-    () => dueAndUpcoming(assignments, attendance, guards, sites, { siteId: filters.siteId, guardId: filters.guardId }),
-    [assignments, attendance, guards, sites, filters.siteId, filters.guardId]
+  // The live panels keep their own copy: always today, whatever the Records filters say.
+  const [live, setLive] = useState<{ assignments: Assignment[]; attendance: Attendance[] } | null>(null);
+  const [liveOnline, setLiveOnline] = useState(true);
+  const [now, setNow] = useState(() => new Date());
+  const loadLive = useCallback(async () => {
+    const range = { start_date: localDateOffset(-1), end_date: localDateOffset(3) };
+    try {
+      const [shifts, marks] = await Promise.all([api.assignments.list(range), api.attendance.list(range)]);
+      setLive({ assignments: shifts, attendance: marks });
+      setLiveOnline(true);
+    } catch {
+      setLiveOnline(false);
+    }
+    setNow(new Date());
+  }, []);
+
+  const showsLive = tab === 'overview' || tab === 'today';
+  useEffect(() => {
+    void loadLive();
+  }, [loadLive]);
+  useEffect(() => {
+    if (!showsLive) return;
+    const refresh = () => {
+      if (!document.hidden) void loadLive();
+    };
+    const id = window.setInterval(refresh, LIVE_REFRESH_MS);
+    // Coming back to the browser tab catches up straight away.
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [showsLive, loadLive]);
+
+  const liveRows = useMemo(
+    () => (live ? liveBoard(live.assignments, live.attendance, guards, sites, now) : []),
+    [live, guards, sites, now]
   );
+  const openRows = useMemo(() => liveRows.filter(isLiveOpen), [liveRows]);
+  const upcomingRows = useMemo(
+    () => (live ? dueAndUpcoming(live.assignments, live.attendance, guards, sites).upcoming : []),
+    [live, guards, sites]
+  );
+
+  const refreshAll = () => {
+    loadAttendance();
+    void loadLive();
+  };
 
   const handleBook = async () => {
     if (!bookAssignmentId) return;
     setSubmitting(true);
     try {
       if (bookOff) {
-        await api.attendance.bookOff(parseInt(bookAssignmentId));
+        await api.attendance.bookOff(parseInt(bookAssignmentId), { at_shift_time: bookAtShift });
       } else {
-        await api.attendance.bookOn(parseInt(bookAssignmentId));
+        await api.attendance.bookOn(parseInt(bookAssignmentId), { at_shift_time: bookAtShift });
       }
       setBookOpen(false);
       setBookAssignmentId('');
       setBookGuardId('');
       setBookOff(false);
-      loadAttendance();
-      toast.success(bookOff ? 'Booked off' : 'Booked on');
+      refreshAll();
+      toast.success(bookOff ? 'Clocked out' : 'Clocked in');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Booking failed');
     } finally {
@@ -227,6 +315,7 @@ export default function AttendancePage() {
   const openEdit = (a: Attendance) => {
     setEditRec(a);
     setEditStatus(normalizeAttStatus(a.status) ?? 'on_time');
+    setEditReason(normalizeCancelReason(a.cancel_reason));
     setEditNote(a.note ?? '');
     setEditPaidHours(a.paid_hours == null ? '' : String(a.paid_hours));
     setEditClientHours(a.client_hours == null ? '' : String(a.client_hours));
@@ -238,25 +327,21 @@ export default function AttendancePage() {
   const handleEditSave = async () => {
     if (!editRec) return;
     if (editStatus !== 'on_time' && !editNote.trim()) {
-      toast.error(
-        isCancelledStatus(editStatus)
-          ? 'A cancellation note is required'
-          : 'Note is required for Late, Absent, and No show'
-      );
+      toast.error('Note is required for Late, Absent, No show, Others and Last-Minute Booking');
       return;
     }
     let paidHours: number | null = null;
     let clientHours: number | null = null;
-    if (editStatus === 'cancelled_paid') {
+    if (hasAgreedHours(editStatus)) {
       const n = Number(editPaidHours.trim());
       if (!editPaidHours.trim() || !Number.isFinite(n) || n < 0 || n > 24) {
-        toast.error('Enter the agreed paid hours (0\u201324) for this cancellation');
+        toast.error('Enter the paid hours (0\u201324) for this shift');
         return;
       }
       paidHours = Number(n.toFixed(2));
       const nc = Number(editClientHours.trim());
       if (!editClientHours.trim() || !Number.isFinite(nc) || nc < 0 || nc > 24) {
-        toast.error('Enter the agreed client hours (0\u201324) for this cancellation');
+        toast.error('Enter the client hours (0\u201324) for this shift');
         return;
       }
       clientHours = Number(nc.toFixed(2));
@@ -277,11 +362,12 @@ export default function AttendancePage() {
         note: editNote.trim() || null,
         paid_hours: paidHours,
         client_hours: clientHours,
+        cancel_reason: isCancelledStatus(editStatus) ? editReason : null,
         booked_at: fromLocalInput(editBookedAt),
         booked_off_at: fromLocalInput(editBookedOffAt),
       });
       setEditRec(null);
-      loadAttendance();
+      refreshAll();
       toast.success('Attendance updated');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Update failed');
@@ -296,7 +382,7 @@ export default function AttendancePage() {
       async () => {
         try {
           await api.attendance.delete(id);
-          loadAttendance();
+          refreshAll();
           toast.success('Attendance deleted');
         } catch (e) {
           toast.error(e instanceof Error ? e.message : 'Delete failed');
@@ -386,19 +472,26 @@ export default function AttendancePage() {
     getSortValue
   );
 
-  const openBookOn = (assignmentId: number, guardId: number) => {
-    setBookAssignmentId(String(assignmentId));
-    setBookGuardId(String(guardId));
-    setBookOff(false);
-    setBookOpen(true);
+  /**
+   * Clock in / out from a row: recorded at the shift's own start or end, on time. A
+   * different time is recorded with Edit, or with Mark on the rota.
+   */
+  const quickClock = async (assignmentId: number, off: boolean) => {
+    if (quickBusy) return;
+    setQuickBusy(assignmentId);
+    try {
+      if (off) await api.attendance.bookOff(assignmentId, { at_shift_time: true });
+      else await api.attendance.bookOn(assignmentId, { at_shift_time: true });
+      toast.success(off ? 'Clocked out at the shift end (on time)' : 'Clocked in at the shift start (on time)');
+      refreshAll();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : off ? 'Could not clock out' : 'Could not clock in');
+    } finally {
+      setQuickBusy(null);
+    }
   };
-
-  const openBookOff = (assignmentId: number, guardId: number) => {
-    setBookAssignmentId(String(assignmentId));
-    setBookGuardId(String(guardId));
-    setBookOff(true);
-    setBookOpen(true);
-  };
+  const openBookOn = (assignmentId: number) => void quickClock(assignmentId, false);
+  const openBookOff = (assignmentId: number) => void quickClock(assignmentId, true);
 
   useEffect(() => {
     setPage(1);
@@ -422,65 +515,93 @@ export default function AttendancePage() {
   const exceptionTotal =
     exceptions.notBookedOn.length + exceptions.notBookedOff.length + metrics.noShow + metrics.late;
 
-  const primaryStats: StatCardSpec[] = [
+  const openRecords = (status: AttStatusFilter) => {
+    setFilter('status', status);
+    setTab('records');
+  };
+  const scope = hasActiveFilters ? 'In current filter' : 'All records';
+  const figures: FigureCard[] = [
     {
       key: 'due',
-      label: 'Due now',
-      value: dueUpcoming.due.length,
-      icon: Clock,
-      tone: dueUpcoming.due.length ? 'warning' : 'muted',
-      action: { label: 'Open', onClick: () => setTab('today') },
+      label: 'Due Now',
+      value: openRows.length,
+      caption: 'To clock in or out',
+      icon: CalendarCheck,
+      tone: 'orange',
+      onClick: () => setTab('today'),
     },
     {
-      key: 'clocked',
+      key: 'on_time',
       label: 'On Time',
       value: metrics.onTime,
-      icon: Users,
-      tone: 'positive',
+      caption: scope,
+      icon: UserCheck,
+      tone: 'green',
+      onClick: () => openRecords('on_time'),
     },
     {
       key: 'late',
       label: 'Late',
       value: metrics.late,
+      caption: scope,
       icon: Clock,
-      tone: metrics.late ? 'danger' : 'muted',
-      action: metrics.late ? { label: 'View', onClick: () => { setFilter('status', 'late'); setTab('records'); } } : undefined,
+      tone: 'red',
+      onClick: () => openRecords('late'),
     },
     {
       key: 'exceptions',
-      label: 'Needs action',
+      label: 'Needs Action',
       value: exceptionTotal,
+      caption: 'Late or missed',
       icon: AlertTriangle,
-      tone: exceptionTotal ? 'danger' : 'muted',
-      action: exceptionTotal ? { label: 'View', onClick: () => setTab('exceptions') } : undefined,
+      tone: 'red',
+      onClick: () => setTab('exceptions'),
     },
     {
       key: 'shifts',
-      label: 'Shifts in filter',
+      label: 'Shifts in Filter',
       value: metrics.totalShifts,
+      caption: scope,
       icon: Calendar,
-      tone: 'neutral',
+      tone: 'blue',
+      onClick: () => setTab('records'),
     },
     {
       key: 'staff',
-      label: 'Staff in filter',
+      label: 'Staff in Filter',
       value: metrics.totalStaff,
+      caption: scope,
       icon: Users,
-      tone: 'neutral',
+      tone: 'blue',
+      onClick: () => setTab('breakdown'),
     },
   ];
+  const bookProps = { canBook: canCreateMod, canMark: canMarkOnRota, onBookOn: openBookOn, onBookOff: openBookOff };
 
+  // Every summary card opens the shifts behind its figure.
+  const viewRecords = (status: AttStatusFilter) => ({ label: 'View', onClick: () => openRecords(status) });
+  const viewExceptions = (section: string) => ({
+    label: 'View',
+    onClick: () => {
+      setTab('exceptions');
+      // The section only exists once the Exceptions tab has rendered.
+      window.setTimeout(() => document.getElementById(section)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+    },
+  });
   const secondaryStats: StatCardSpec[] = [
-    { key: 'no_show', label: 'No Show', value: metrics.noShow, icon: AlertTriangle, tone: metrics.noShow ? 'danger' : 'muted' },
-    { key: 'early', label: 'Finished Early', value: metrics.finishedEarly, icon: Clock, tone: 'warning' },
-    { key: 'ot', label: 'Overtime', value: metrics.overtime, icon: Clock, tone: 'info' },
-    { key: 'c_paid', label: 'Cancelled - Paid', value: metrics.cancelledPaid, icon: PoundSterling, tone: 'info' },
+    { key: 'last_min', label: 'Last-Minute Booking', value: metrics.lastMinute, icon: Clock, tone: 'info', action: viewRecords('last_min_cover') },
+    { key: 'no_show', label: 'No Show', value: metrics.noShow, icon: AlertTriangle, tone: metrics.noShow ? 'danger' : 'muted', action: viewRecords('no_show') },
+    { key: 'early', label: 'Finished Early', value: metrics.finishedEarly, icon: Clock, tone: 'warning', action: viewRecords('finished_early') },
+    { key: 'ot', label: 'Overtime', value: metrics.overtime, icon: Clock, tone: 'info', action: viewRecords('overtime') },
+    { key: 'late_off', label: 'Late Booked Off', value: metrics.lateBookOff, icon: Clock, tone: 'warning', action: viewRecords('late_book_off') },
+    { key: 'c_paid', label: 'Others - Paid', value: metrics.cancelledPaid, icon: PoundSterling, tone: 'info', action: viewRecords('cancelled_paid') },
     {
       key: 'c_unpaid',
-      label: 'Cancelled - Not Paid',
+      label: 'Others - Not Paid',
       value: metrics.cancelledNotPaid,
       icon: AlertTriangle,
       tone: metrics.cancelledNotPaid ? 'warning' : 'muted',
+      action: viewRecords('cancelled'),
     },
     {
       key: 'not_on',
@@ -488,7 +609,7 @@ export default function AttendancePage() {
       value: metrics.notBookedOn,
       icon: AlertTriangle,
       tone: metrics.notBookedOn ? 'danger' : 'muted',
-      action: metrics.notBookedOn ? { label: 'View', onClick: () => setTab('exceptions') } : undefined,
+      action: viewExceptions('not-booked-on'),
     },
     {
       key: 'not_off',
@@ -496,7 +617,7 @@ export default function AttendancePage() {
       value: metrics.notBookedOff,
       icon: AlertTriangle,
       tone: metrics.notBookedOff ? 'warning' : 'muted',
-      action: metrics.notBookedOff ? { label: 'View', onClick: () => setTab('exceptions') } : undefined,
+      action: viewExceptions('not-booked-off'),
     },
   ];
 
@@ -520,11 +641,13 @@ export default function AttendancePage() {
         <ModulePage>
           <DashboardHeader
             title="Attendance"
-            hint="Book on/off stamps the current time. Late is measured against the shift start."
-            description="Due → clocked in → late → missing → completed. Use the tabs to focus on what needs action."
+            icon={CalendarCheck}
+            hint="Clock in / Clock out from a row records the shift's own start or end as on time. Use Edit, or Mark on the rota, to record a different time."
+            description="Track workforce attendance for today and take action when needed."
             actions={
               <div className="flex gap-2">
-                <Button variant="outline" onClick={loadAttendance} disabled={loading}>
+                <Button variant="outline" onClick={refreshAll} disabled={loading}>
+                  <RefreshCw className={cn('size-4', loading && 'animate-spin')} />
                   {loading ? 'Loading...' : 'Refresh'}
                 </Button>
                 <Dialog open={bookOpen} onOpenChange={setBookOpen}>
@@ -532,17 +655,17 @@ export default function AttendancePage() {
                     <DialogTrigger asChild>
                       <Button>
                         <Plus className="size-4 mr-2" />
-                        Book Attendance
+                        Clock In / Out
                       </Button>
                     </DialogTrigger>
                   ) : null}
                   <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                      <DialogTitle>Book staff attendance</DialogTitle>
+                      <DialogTitle>Clock staff in or out</DialogTitle>
                     </DialogHeader>
                     <div className="space-y-4 py-2">
                       <p className="text-sm text-muted-foreground">
-                        Records the current time as the book-on or book-off time for the selected assignment.
+                        Records the clock in or clock out for the selected assignment, at the shift time (on time) or now.
                       </p>
                       <div className="space-y-1">
                         <Label>Filter by staff</Label>
@@ -576,19 +699,38 @@ export default function AttendancePage() {
                             className={`flex-1 py-2 text-sm font-medium transition-colors ${!bookOff ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-accent'}`}
                             onClick={() => setBookOff(false)}
                           >
-                            Book On
+                            Clock In
                           </button>
                           <button
                             type="button"
                             className={`flex-1 py-2 text-sm font-medium transition-colors ${bookOff ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-accent'}`}
                             onClick={() => setBookOff(true)}
                           >
-                            Book Off
+                            Clock Out
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <Label>Time to record</Label>
+                        <div className="flex rounded-md border overflow-hidden">
+                          <button
+                            type="button"
+                            className={`flex-1 py-2 text-sm font-medium transition-colors ${bookAtShift ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-accent'}`}
+                            onClick={() => setBookAtShift(true)}
+                          >
+                            Shift {bookOff ? 'end' : 'start'} (on time)
+                          </button>
+                          <button
+                            type="button"
+                            className={`flex-1 py-2 text-sm font-medium transition-colors ${!bookAtShift ? 'bg-primary text-primary-foreground' : 'bg-background text-muted-foreground hover:bg-accent'}`}
+                            onClick={() => setBookAtShift(false)}
+                          >
+                            Now
                           </button>
                         </div>
                       </div>
                       <Button className="w-full" onClick={handleBook} disabled={submitting || !bookAssignmentId}>
-                        {submitting ? 'Booking...' : `Book ${bookOff ? 'Off' : 'On'} Now`}
+                        {submitting ? 'Saving…' : bookOff ? 'Clock Out' : 'Clock In'}
                       </Button>
                     </div>
                   </DialogContent>
@@ -599,24 +741,40 @@ export default function AttendancePage() {
 
           <ModuleTabs
             tabs={[
-              { id: 'overview', label: 'Overview' },
+              { id: 'overview', label: 'Overview', icon: LayoutGrid },
               {
                 id: 'today',
-                label: `Today (${dueUpcoming.due.length + dueUpcoming.upcoming.length})`,
+                icon: CalendarCheck,
+                label: `Today (${openRows.length})`,
               },
-              { id: 'records', label: 'Records' },
+              { id: 'whos_in', label: 'Who’s in', icon: UserCheck },
+              { id: 'records', label: 'Records', icon: Layers },
               {
                 id: 'exceptions',
-                label: `Exceptions (${exceptions.notBookedOn.length + exceptions.notBookedOff.length + metrics.noShow})`,
+                icon: AlertTriangle,
+                label: `Exceptions (${exceptionTotal})`,
               },
-              { id: 'breakdown', label: 'By site / staff' },
-              { id: 'history', label: 'History' },
+              { id: 'breakdown', label: 'By site / staff', icon: Users },
+              { id: 'history', label: 'History', icon: History },
+              // Set up by the office; the API refuses staff and client logins.
+              ...(isPortalRole(permUser)
+                ? []
+                : [
+                    ...(canModule(permUser, 'sites', 'view')
+                      ? [{ id: 'locations' as const, label: 'Clock-in locations', icon: MapPin }]
+                      : []),
+                    { id: 'rules' as const, label: 'Clock-in rules', icon: SlidersHorizontal },
+                  ]),
             ]}
             value={tab}
             onChange={setTab}
           />
 
-          <StatCards cards={primaryStats} />
+          {tab === 'whos_in' && <WhosInBoard />}
+          {tab === 'locations' && <ClockLocations canEdit={canModule(permUser, 'sites', 'edit')} />}
+          {tab === 'rules' && <ClockRules canEdit={canModule(permUser, 'billing', 'profile_edit')} />}
+
+          {tab !== 'whos_in' && tab !== 'locations' && tab !== 'rules' && <FigureCards cards={figures} />}
 
           {(tab === 'records' || tab === 'history' || tab === 'breakdown' || tab === 'exceptions') && (
             <FilterBar
@@ -677,46 +835,23 @@ export default function AttendancePage() {
 
           {tab === 'overview' && (
             <div className="space-y-6">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                {[
-                  {
-                    title: 'Due / upcoming',
-                    count: dueUpcoming.due.length + dueUpcoming.upcoming.length,
-                    hint: `${dueUpcoming.due.length} due · ${dueUpcoming.upcoming.length} upcoming`,
-                    tab: 'today' as const,
-                  },
-                  {
-                    title: 'Missing book-on',
-                    count: metrics.notBookedOn,
-                    hint: 'Started shifts without clock-in',
-                    tab: 'exceptions' as const,
-                  },
-                  {
-                    title: 'Missing book-off',
-                    count: metrics.notBookedOff,
-                    hint: 'Ended shifts still open',
-                    tab: 'exceptions' as const,
-                  },
-                  {
-                    title: 'Late this filter',
-                    count: metrics.late,
-                    hint: 'Review patterns by staff',
-                    tab: 'breakdown' as const,
-                  },
-                ].map((card) => (
-                  <button
-                    key={card.title}
-                    type="button"
-                    onClick={() => setTab(card.tab)}
-                    className="rounded-xl border bg-card p-4 text-left shadow-sm transition hover:border-primary/40 hover:bg-accent/30"
-                  >
-                    <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{card.title}</div>
-                    <div className="mt-1 text-2xl font-semibold tabular-nums">{card.count}</div>
-                    <div className="mt-1 text-xs text-muted-foreground">{card.hint}</div>
-                  </button>
-                ))}
+              <div className="grid gap-5 xl:grid-cols-3">
+                <LiveActivityTable
+                  className="xl:col-span-2"
+                  rows={liveRows}
+                  now={now.getTime()}
+                  loading={!live}
+                  online={liveOnline}
+                  onViewAll={() => setTab('today')}
+                />
+                <LiveSites rows={liveRows} loading={!live} onViewDetails={() => setTab('breakdown')} />
+              </div>
+              <div className="grid gap-5 xl:grid-cols-2">
+                <DueNowPanel rows={openRows} now={now.getTime()} loading={!live} {...bookProps} />
+                <UpcomingPanel rows={upcomingRows} loading={!live} />
               </div>
 
+              <h2 className="pt-2 text-lg font-semibold tracking-tight">Attendance summary</h2>
               <StatCards cards={secondaryStats} />
 
               {loading ? (
@@ -726,9 +861,10 @@ export default function AttendancePage() {
                   data={[
                     { name: 'On Time', value: metrics.onTime },
                     { name: 'Late', value: metrics.late },
+                    { name: 'Last-Minute Booking', value: metrics.lastMinute },
                     { name: 'No Show', value: metrics.noShow },
-                    { name: 'Cancelled - Paid', value: metrics.cancelledPaid },
-                    { name: 'Cancelled - Not Paid', value: metrics.cancelledNotPaid },
+                    { name: 'Others - Paid', value: metrics.cancelledPaid },
+                    { name: 'Others - Not Paid', value: metrics.cancelledNotPaid },
                     { name: 'Finished Early', value: metrics.finishedEarly },
                     { name: 'Overtime', value: metrics.overtime },
                   ].filter((d) => d.value > 0)}
@@ -755,7 +891,7 @@ export default function AttendancePage() {
                   {
                     key: 'payroll',
                     title: 'Payroll',
-                    description: 'On time, Late, and Cancelled - Paid feed payable hours.',
+                    description: 'On time, Late, Last-Minute Booking and Others - Paid feed payable hours.',
                     icon: PoundSterling,
                     tone: 'positive',
                     action: { label: 'Open payroll', href: '/payroll' },
@@ -774,99 +910,24 @@ export default function AttendancePage() {
           )}
 
           {tab === 'today' && (
-            <div className="space-y-6">
-              <ResultsCard title="Due now" count={dueUpcoming.due.length}>
-                <div className="overflow-x-auto p-4">
-                  {dueUpcoming.due.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-muted-foreground">Nothing due right now.</p>
-                  ) : (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Staff</TableHead>
-                          <TableHead>Site</TableHead>
-                          <TableHead>Shift</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead className="w-28" />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {dueUpcoming.due.map((row) => (
-                          <TableRow key={`due-${row.assignment_id}`} className="bg-amber-500/5">
-                            <TableCell className="font-medium">{row.guard_name}</TableCell>
-                            <TableCell>{row.site_name}</TableCell>
-                            <TableCell className="whitespace-nowrap tabular-nums">
-                              {row.shift_start || '—'}–{row.shift_end || '—'}
-                            </TableCell>
-                            <TableCell>
-                              <Pill tone={row.booked_on ? 'info' : 'warning'}>
-                                {row.booked_on && !row.booked_off
-                                  ? 'Clocked in'
-                                  : row.status === 'not_booked_on'
-                                    ? 'Not booked on'
-                                    : 'Due'}
-                              </Pill>
-                            </TableCell>
-                            <TableCell>
-                              {canCreateMod && !row.booked_on ? (
-                                <Button size="sm" variant="outline" className="h-7" onClick={() => openBookOn(row.assignment_id, row.guard_id)}>
-                                  Book on
-                                </Button>
-                              ) : canCreateMod && row.booked_on && !row.booked_off ? (
-                                <Button size="sm" variant="outline" className="h-7" onClick={() => openBookOff(row.assignment_id, row.guard_id)}>
-                                  Book off
-                                </Button>
-                              ) : (
-                                '—'
-                              )}
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
-                </div>
-              </ResultsCard>
-
-              <ResultsCard title="Upcoming (next 3 days)" count={dueUpcoming.upcoming.length}>
-                <div className="overflow-x-auto p-4">
-                  {dueUpcoming.upcoming.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-muted-foreground">No upcoming shifts in the next 3 days.</p>
-                  ) : (
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Date</TableHead>
-                          <TableHead>Staff</TableHead>
-                          <TableHead>Site</TableHead>
-                          <TableHead>Shift</TableHead>
-                          <TableHead>Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {dueUpcoming.upcoming.map((row) => (
-                          <TableRow key={`up-${row.assignment_id}`}>
-                            <TableCell className="whitespace-nowrap">{row.date}</TableCell>
-                            <TableCell className="font-medium">{row.guard_name}</TableCell>
-                            <TableCell>{row.site_name}</TableCell>
-                            <TableCell className="whitespace-nowrap tabular-nums">
-                              {row.shift_start || '—'}–{row.shift_end || '—'}
-                            </TableCell>
-                            <TableCell>
-                              <Pill tone="info">Scheduled</Pill>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  )}
-                </div>
-              </ResultsCard>
+            <div className="grid items-start gap-5 xl:grid-cols-3">
+              <div className="min-w-0 space-y-5 xl:col-span-2">
+                <TodayPanel rows={liveRows} now={now.getTime()} loading={!live} {...bookProps} />
+                <UpcomingPanel rows={upcomingRows} loading={!live} />
+              </div>
+              <LiveActivityFeed
+                rows={liveRows}
+                now={now.getTime()}
+                loading={!live}
+                online={liveOnline}
+                onViewAll={() => setTab('records')}
+              />
             </div>
           )}
 
           {tab === 'exceptions' && (
             <div className="space-y-6">
+              <div id="not-booked-on" className="scroll-mt-20">
               <ResultsCard title="Not Booked On" count={exceptions.notBookedOn.length}>
                 <div className="overflow-x-auto p-4">
                   {exceptions.notBookedOn.length === 0 ? (
@@ -893,8 +954,8 @@ export default function AttendancePage() {
                             </TableCell>
                             <TableCell>
                               {canCreateMod ? (
-                                <Button size="sm" variant="outline" className="h-7" onClick={() => openBookOn(e.assignment_id, e.guard_id)}>
-                                  Book on
+                                <Button size="sm" variant="outline" className="h-7" disabled={quickBusy === e.assignment_id} onClick={() => openBookOn(e.assignment_id)}>
+                                  Clock in
                                 </Button>
                               ) : (
                                 '—'
@@ -907,7 +968,9 @@ export default function AttendancePage() {
                   )}
                 </div>
               </ResultsCard>
+              </div>
 
+              <div id="not-booked-off" className="scroll-mt-20">
               <ResultsCard title="Not Booked Off" count={exceptions.notBookedOff.length}>
                 <div className="overflow-x-auto p-4">
                   {exceptions.notBookedOff.length === 0 ? (
@@ -934,8 +997,8 @@ export default function AttendancePage() {
                             </TableCell>
                             <TableCell>
                               {canCreateMod ? (
-                                <Button size="sm" variant="outline" className="h-7" onClick={() => openBookOff(e.assignment_id, e.guard_id)}>
-                                  Book off
+                                <Button size="sm" variant="outline" className="h-7" disabled={quickBusy === e.assignment_id} onClick={() => openBookOff(e.assignment_id)}>
+                                  Clock out
                                 </Button>
                               ) : (
                                 '—'
@@ -948,6 +1011,7 @@ export default function AttendancePage() {
                   )}
                 </div>
               </ResultsCard>
+              </div>
 
               <ResultsCard
                 title="Late / No Show"
@@ -979,7 +1043,7 @@ export default function AttendancePage() {
                               </TableCell>
                               <TableCell>{a.site_name || '—'}</TableCell>
                               <TableCell>
-                                <Pill tone={statusTone(a.status)}>{displayStatus(a.status)}</Pill>
+                                <Pill tone={statusTone(a.status)}>{displayStatus(a)}</Pill>
                               </TableCell>
                               <TableCell className="max-w-[240px] truncate">{a.note || '—'}</TableCell>
                               <TableCell className="text-right">
@@ -1017,6 +1081,7 @@ export default function AttendancePage() {
                           <TableHead>No Show</TableHead>
                           <TableHead>Early</TableHead>
                           <TableHead>OT</TableHead>
+                          <TableHead>Late Off</TableHead>
                           <TableHead>Cancel Paid</TableHead>
                           <TableHead>Cancel Not Paid</TableHead>
                         </TableRow>
@@ -1032,6 +1097,7 @@ export default function AttendancePage() {
                             <TableCell className={g.noShow ? 'text-destructive font-semibold' : ''}>{g.noShow}</TableCell>
                             <TableCell>{g.finishedEarly}</TableCell>
                             <TableCell>{g.overtime}</TableCell>
+                            <TableCell>{g.lateBookOff}</TableCell>
                             <TableCell>{g.cancelledPaid}</TableCell>
                             <TableCell>{g.cancelledNotPaid}</TableCell>
                           </TableRow>
@@ -1057,6 +1123,7 @@ export default function AttendancePage() {
                           <TableHead>No Show</TableHead>
                           <TableHead>Early</TableHead>
                           <TableHead>OT</TableHead>
+                          <TableHead>Late Off</TableHead>
                           <TableHead>Cancel Paid</TableHead>
                           <TableHead>Cancel Not Paid</TableHead>
                           <TableHead>Booked On</TableHead>
@@ -1087,6 +1154,7 @@ export default function AttendancePage() {
                               <TableCell className={g.noShow ? 'text-destructive font-semibold' : ''}>{g.noShow}</TableCell>
                               <TableCell>{g.finishedEarly}</TableCell>
                               <TableCell>{g.overtime}</TableCell>
+                              <TableCell>{g.lateBookOff}</TableCell>
                               <TableCell>{g.cancelledPaid}</TableCell>
                               <TableCell>{g.cancelledNotPaid}</TableCell>
                               <TableCell>{g.bookedOn}</TableCell>
@@ -1136,7 +1204,7 @@ export default function AttendancePage() {
                           selection={selection}
                           noun="attendance record"
                           deleteOne={(id) => api.attendance.delete(id)}
-                          onDone={() => { loadAttendance(); }}
+                          onDone={refreshAll}
                           description="Any the server won’t allow are skipped and listed afterwards. This cannot be undone."
                         />
                       </BulkActionBar>
@@ -1196,17 +1264,24 @@ export default function AttendancePage() {
                               <TableCell className="max-w-[220px] text-sm">
                                 {(() => {
                                   const loc = attendanceLocation(a);
-                                  if (!loc.name && loc.lat == null) return '—';
+                                  const hasLoc = Boolean(loc.name) || loc.lat != null;
+                                  if (!hasLoc && !a.clock_in_method && !a.clock_out_method) return '—';
                                   return (
-                                    <div className="min-w-0">
-                                      <div className="truncate font-medium" title={loc.name}>
-                                        {loc.name || 'GPS'}
-                                      </div>
+                                    <div className="min-w-0 space-y-1">
+                                      {hasLoc ? (
+                                        <div className="truncate font-medium" title={loc.name}>
+                                          {loc.name || 'GPS'}
+                                        </div>
+                                      ) : null}
                                       {loc.lat != null && loc.lng != null ? (
                                         <div className="truncate text-xs text-muted-foreground tabular-nums">
                                           {loc.lat.toFixed(6)}, {loc.lng.toFixed(6)}
                                         </div>
                                       ) : null}
+                                      <div className="flex flex-wrap gap-1 empty:hidden">
+                                        <ClockMethodBadge method={a.clock_in_method} distance={a.clock_in_distance_m} event="In" />
+                                        <ClockMethodBadge method={a.clock_out_method} distance={a.clock_out_distance_m} event="Out" />
+                                      </div>
                                     </div>
                                   );
                                 })()}
@@ -1216,7 +1291,7 @@ export default function AttendancePage() {
                                 {a.shift_start ? (
                                   <span className="text-muted-foreground">
                                     {' '}
-                                    {a.shift_start}–{a.shift_end || '?'}
+                                    {a.shift_start}–{a.overtime_end || a.shift_end || '?'}
                                   </span>
                                 ) : null}
                               </TableCell>
@@ -1224,9 +1299,9 @@ export default function AttendancePage() {
                                 {a.status ? (
                                   <div className="flex flex-col gap-1">
                                     <Pill dot tone={statusTone(a.status)}>
-                                      {displayStatus(a.status)}
+                                      {displayStatus(a)}
                                     </Pill>
-                                    {a.status === 'cancelled_paid' && a.paid_hours != null ? (
+                                    {hasAgreedHours(a.status) && a.paid_hours != null ? (
                                       <span className="text-xs text-muted-foreground">
                                         Paid: {Number(a.paid_hours).toFixed(2)}h
                                         {a.client_hours != null
@@ -1242,8 +1317,22 @@ export default function AttendancePage() {
                               <TableCell className="space-y-1 text-xs">
                                 {a.has_early_finish ? <div><Pill tone="warning">Finished early</Pill></div> : null}
                                 {a.has_overtime ? <div><Pill tone="info">Overtime</Pill></div> : null}
-                                {a.late_minutes ? <div><Pill tone="danger">Late {a.late_minutes}m</Pill></div> : null}
-                                {!a.has_early_finish && !a.has_overtime && !a.late_minutes ? '—' : null}
+                                {a.late_book_off ? (
+                                  <div>
+                                    <Pill tone="warning">
+                                      {a.late_off_minutes ? `Late booked off ${lateSpan(a.late_off_minutes)}` : 'Late booked off'}
+                                    </Pill>
+                                    {a.booked_off_at ? null : <div className="mt-0.5 text-muted-foreground">Did not book off</div>}
+                                  </div>
+                                ) : null}
+                                {a.late_minutes ? (
+                                  <div>
+                                    <Pill tone="danger">
+                                      {lateMinutesLabel(a.late_minutes) || `Late ${a.late_minutes}m`}
+                                    </Pill>
+                                  </div>
+                                ) : null}
+                                {!a.has_early_finish && !a.has_overtime && !a.late_book_off && !a.late_minutes ? '—' : null}
                               </TableCell>
                               <TableCell className="max-w-[180px] truncate text-sm" title={a.note ?? undefined}>
                                 {a.note?.trim() ? a.note : '—'}
@@ -1332,7 +1421,24 @@ export default function AttendancePage() {
                       </SelectContent>
                     </Select>
                   </div>
-                  {editStatus === 'cancelled_paid' ? (
+                  {isCancelledStatus(editStatus) ? (
+                    <div className="space-y-1">
+                      <Label>Reason</Label>
+                      <Select value={editReason} onValueChange={setEditReason}>
+                        <SelectTrigger aria-label="Reason">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {CANCEL_REASON_OPTS.map((o) => (
+                            <SelectItem key={o.value} value={o.value}>
+                              {o.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  ) : null}
+                  {hasAgreedHours(editStatus) ? (
                     <>
                       <div className="space-y-1">
                         <Label>
@@ -1368,7 +1474,7 @@ export default function AttendancePage() {
                   ) : null}
                   <div className="space-y-1">
                     <Label>
-                      {isCancelledStatus(editStatus) ? 'Cancellation Note' : 'Note'}
+                      Note
                       {editStatus !== 'on_time' ? <span className="text-destructive"> *</span> : ' (optional)'}
                     </Label>
                     <Textarea
@@ -1376,7 +1482,7 @@ export default function AttendancePage() {
                       onChange={(e) => setEditNote(e.target.value)}
                       placeholder={
                         isCancelledStatus(editStatus)
-                          ? 'Enter cancellation reason or notes'
+                          ? 'What happened'
                           : editStatus === 'on_time'
                             ? 'Optional note'
                             : 'Required for Late / Absent / No show'

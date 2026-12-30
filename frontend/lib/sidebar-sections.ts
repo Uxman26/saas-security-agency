@@ -8,6 +8,10 @@ export const TENANT_SECTION_ORDER = [
   'sectionField',
   'sectionSafety',
   'sectionSales',
+  'sectionPayroll',
+  'sectionInvoicing',
+  'sectionAccounts',
+  // Modules an admin added by hand may still carry the old single Finance section.
   'sectionFinance',
   'sectionReports',
   'sectionSettings',

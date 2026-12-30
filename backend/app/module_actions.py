@@ -77,6 +77,7 @@ MODULE_ACTIONS: dict[str, tuple[ActionDef, ...]] = {
         ActionDef("approve", "Approve or decline", "edit"),
         ActionDef("export", "Export", "view"),
     ),
+    "holidays": CRUD,
     "documents": (VIEW, CREATE, DELETE)
     + ARCHIVING
     + (
@@ -156,6 +157,8 @@ MODULE_ACTIONS: dict[str, tuple[ActionDef, ...]] = {
         ActionDef("log_early_finish", "Log early finish", "edit"),
         ActionDef("log_lateness", "Log lateness", "edit"),
     ),
+    # Adding a booking to a rota is an edit of that rota, so it is guarded by rota.edit.
+    "upcoming_bookings": CRUD,
     "rota_payable": (VIEW,),
     "patrol": CRUD
     + ARCHIVING
@@ -297,6 +300,12 @@ MODULE_ACTIONS: dict[str, tuple[ActionDef, ...]] = {
     "allowances": CRUD + ARCHIVING + (ActionDef("seed_uk", "Seed UK bank holidays", "create"),),
     "statements": (VIEW, CREATE, EDIT),
     "custom_invoices": CRUD,
+    "receipts": CRUD
+    + (
+        ActionDef("send", "Email to customer", "edit"),
+        ActionDef("pdf_download", "Download PDF", "view"),
+    ),
+    "custom_receipts": CRUD,
     "vendors": CRUD + ARCHIVING,
     "fixed_expenses": CRUD,
     "recurring_invoices": CRUD,

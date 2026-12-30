@@ -7,14 +7,16 @@ from typing import Optional
 from datetime import date
 from app.database import get_db
 from app.models import User
-from app.rbac import require_module
+from app.rbac import require_module, require_overtime_record_access
 from app.services import assignment_service
+from app.services import rota_plan_service
 from app.services import rota_service
 from app.services import rota_export
 from app.services import shift_adjustment_service
 from app.schemas import (
     AssignmentCreate,
     AssignmentResponse,
+    OpenShiftResponse,
     RotaResponse,
     RotaDetailResponse,
     RotaSummaryRow,
@@ -62,6 +64,17 @@ def get_assignments(
         sub_contractor_id=sub_contractor_id,
         job_title=job_title,
     )
+
+
+@router.get("/open-shifts", response_model=list[OpenShiftResponse])
+def get_open_shifts(
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("rota", "view")),
+):
+    """Vacant shifts waiting on rotas, draft or published."""
+    return rota_plan_service.list_open_shifts(db, current_user.id, start_date, end_date)
 
 
 @router.get("/rota/detail", response_model=list[RotaDetailResponse])
@@ -255,7 +268,7 @@ def record_assignment_overtime(
     assignment_id: int,
     body: ShiftOvertimeRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_module("rota", "log_overtime")),
+    current_user: User = Depends(require_overtime_record_access()),
 ):
     return shift_adjustment_service.record_overtime(db, current_user.id, assignment_id, body.new_end, body.reason)
 

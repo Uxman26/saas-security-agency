@@ -21,6 +21,7 @@ from typing import List, Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import ABSENCE_KINDS, ABSENCE_STATUSES, AbsenceRecord, Guard
 from app.services import audit_service
 from app.services.company_service import get_company_by_user_id
@@ -63,17 +64,22 @@ def _hours_from(guard: Guard, start: date, end: date, hours: Optional[float]) ->
     """
     if hours is not None:
         return max(0.0, float(hours))
+    days = (end - start).days + 1
+    return max(0.0, hours_per_day(guard) * max(1, days))
+
+
+def hours_per_day(guard: Guard) -> float:
+    """The employee's average working day in hours: what one day of leave costs them."""
     per_day = float(guard.average_day_hrs or 0) + float(guard.average_day_mins or 0) / 60.0
     if per_day <= 0:
         weekly = float(guard.weekly_contracted_hours or 0)
         per_day = weekly / 5.0 if weekly > 0 else 8.0
-    days = (end - start).days + 1
-    return max(0.0, per_day * max(1, days))
+    return per_day
 
 
 def leave_year_bounds(guard: Guard, on: Optional[date] = None) -> tuple[date, date]:
     """The leave year containing ``on`` for this employee."""
-    today = on or date.today()
+    today = on or _today_in_zone()
     day = int(guard.leave_year_start_day or 1)
     month = int(guard.leave_year_start_month or 1)
     day = min(max(day, 1), 28)

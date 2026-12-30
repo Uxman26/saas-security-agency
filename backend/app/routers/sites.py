@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 from typing import List
 from app.database import get_db
@@ -6,13 +6,15 @@ from app.models import User
 from app.schemas import (
     CompanyUserResetPassword,
     DeleteImpactResponse,
+    GeocodeResult,
     PortalLoginOut,
     SiteCreate,
     SiteInstructionAckRequest,
+    SiteLocationUpdate,
     SiteResponse,
 )
 from app.rbac import require_internal_module, require_module, user_has_permission_db
-from app.services import site_service
+from app.services import clock_location_service, geocode_service, site_service
 from app.services.portal_access import redact_sites_for_portal
 from app.services.portal_login_view import portal_login_out
 from app.services.required_fields import require_on_create, require_on_update
@@ -42,6 +44,70 @@ def get_sites(
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     rows = site_service.get_sites(db, current_user.id, view)
     return _sites_out(db, current_user, rows)
+
+@router.get("/geocode", response_model=List[GeocodeResult])
+def geocode_address(
+    q: str = Query(min_length=3, max_length=200),
+    current_user: User = Depends(require_internal_module("sites", "view")),
+):
+    """Find an address or postcode for the site map. Run on demand, never per key press."""
+    results = geocode_service.search_address(q)
+    if results is None:
+        raise HTTPException(status_code=503, detail="Address search is unavailable. Try again, or place the pin by hand.")
+    return results
+
+
+@router.patch("/{site_id}/location", response_model=SiteResponse)
+def update_site_location(
+    site_id: int,
+    body: SiteLocationUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("sites", "edit")),
+):
+    site = clock_location_service.update_location(db, current_user, site_id, body)
+    return _sites_out(db, current_user, [site])[0]
+
+
+@router.get("/{site_id}/clock-qr.png")
+def site_clock_qr_png(
+    site_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("sites", "edit")),
+):
+    site = clock_location_service.site_with_qr(db, current_user, site_id)
+    return Response(
+        content=clock_location_service.qr_png(site),
+        media_type="image/png",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/{site_id}/clock-qr.pdf")
+def site_clock_qr_pdf(
+    site_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("sites", "edit")),
+):
+    site = clock_location_service.site_with_qr(db, current_user, site_id)
+    return Response(
+        content=clock_location_service.qr_pdf(site),
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="clock-in-qr-{site.id}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/{site_id}/clock-qr/rotate", status_code=status.HTTP_204_NO_CONTENT)
+def rotate_site_clock_qr(
+    site_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("sites", "edit")),
+):
+    """Issue a new code. Every printed copy of the old one stops working."""
+    clock_location_service.rotate_qr(db, current_user, site_id)
+
 
 @router.get("/{site_id}", response_model=SiteResponse)
 def get_site(site_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_module("sites", "view"))):

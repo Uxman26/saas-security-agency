@@ -1,5 +1,6 @@
 'use client';
 
+import { PRIVATE_ROOTS } from '@/lib/site';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -58,30 +59,8 @@ function validateIntake(intake: { full_name: string; email: string; company_name
   return errors;
 }
 
-const APP_PREFIXES = [
-  '/dashboard',
-  '/guards',
-  '/sites',
-  '/clients',
-  '/assignments',
-  '/rota',
-  '/client-portal',
-  '/requests',
-  '/attendance',
-  '/absence',
-  '/documents',
-  '/contractors',
-  '/sub-contractors',
-  '/payroll',
-  '/reports',
-  '/invoices',
-  '/expenses',
-  '/payments',
-  '/allowances',
-  '/leads',
-  '/settings',
-  '/admin',
-];
+// The signed-in app has its own assistant; two floating buttons would sit on top of each other.
+const APP_PREFIXES = PRIVATE_ROOTS.map((root) => `/${root}`);
 
 function isAppRoute(pathname: string) {
   return APP_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -210,7 +189,7 @@ export function HelpAssistant() {
       const canStart = status.available || status.can_queue;
       if (!canStart) {
         const next = status.next_open_at
-          ? `\n\nNext available: ${new Date(status.next_open_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} (${status.timezone || 'Europe/London'}).`
+          ? `\n\nNext available: ${new Date(status.next_open_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} (${status.timezone || 'UTC'}).`
           : '';
         const note = `${status.offline_message || 'Live agents are currently unavailable.'}${next}${
           status.contact_email ? `\n\nYou can also email ${status.contact_email}.` : ''

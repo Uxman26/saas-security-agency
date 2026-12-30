@@ -205,6 +205,31 @@ def create_recurring(body: RecurringIn, db: Session = Depends(get_db), user: Use
     return {"id": row.id}
 
 
+@router.put("/recurring-invoices/{rid}")
+def update_recurring(
+    rid: int,
+    body: RecurringIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_module("recurring_invoices", "edit")),
+):
+    """Edit a schedule. Invoices it already raised are not touched."""
+    from app.services.invoice_currency import normalize_invoice_currency
+
+    company = get_company_by_user_id(db, user.id)
+    row = db.query(RecurringInvoice).filter(RecurringInvoice.id == rid, RecurringInvoice.company_id == company.id).first()
+    if not row:
+        raise HTTPException(404, "Recurring invoice not found")
+    payload = body.model_dump(exclude={"status"})
+    payload["currency"] = normalize_invoice_currency(payload.get("currency"))
+    # A new start date restarts the schedule from it; otherwise the next run stands.
+    if body.start_date != row.start_date:
+        row.next_run = body.start_date
+    for k, v in payload.items():
+        setattr(row, k, v)
+    db.commit()
+    return {"id": row.id}
+
+
 @router.patch("/recurring-invoices/{rid}/status")
 def recurring_status(rid: int, status: str = Query(...), db: Session = Depends(get_db), user: User = Depends(require_module("recurring_invoices", "edit"))):
     company = get_company_by_user_id(db, user.id)

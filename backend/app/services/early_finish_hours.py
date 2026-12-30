@@ -7,7 +7,10 @@ and of the time the shift actually ended.
 from typing import Any, Optional
 
 # An outcome that says the shift was not worked outranks an early finish logged on it.
-_NOT_WORKED = frozenset({"absent", "no_show", "cancelled", "cancelled_unpaid", "cancelled_paid"})
+# Last minute cover is worked, but its own paid/client hours already settle the shift.
+_NOT_WORKED = frozenset(
+    {"absent", "no_show", "cancelled", "cancelled_unpaid", "cancelled_paid", "last_min_cover"}
+)
 
 
 def agreed_hours_apply(status: Optional[str]) -> bool:

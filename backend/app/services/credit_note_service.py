@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Client, CreditNote, Invoice, Site
 from app.services.company_service import get_company_by_user_id
 from app.services.invoice_payment_service import sync_invoice_payment_status
@@ -94,7 +95,7 @@ def _serialize(cn: CreditNote) -> dict:
         "created_at": cn.created_at,
         "updated_at": cn.updated_at,
         "invoice_number": invoice_no(inv) if inv else None,
-        "client_name": client.name if client else (inv.client.name if inv and inv.client else None),
+        "client_name": client.name if client else (inv.customer_name if inv else None),
         "site_name": site.name if site else None,
     }
 
@@ -203,7 +204,7 @@ def create_credit_note(db: Session, data: dict, user_id: int) -> dict:
     if status == ISSUED:
         _assert_within_remaining(db, inv, total)
 
-    credit_date = data.get("credit_date") or date.today()
+    credit_date = data.get("credit_date") or _today_in_zone()
     if isinstance(credit_date, datetime):
         credit_date = credit_date.date()
     elif isinstance(credit_date, str):

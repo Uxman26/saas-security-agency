@@ -1,6 +1,6 @@
 import { buildDayRange, normalizeAttStatus, payableHoursForAttendance, shiftPayAmount } from './rota-shifts-utils';
 import type { AttendanceRec, RotaJsState, ShiftRec } from './rota-shifts-types';
-import { SHIFT_COLOR_OPTS, AVATAR_PALETTE, normalizePayType, normalizeShiftType } from './rota-shifts-types';
+import { SHIFT_COLOR_OPTS, AVATAR_PALETTE, detachFromBooking, normalizePayType, normalizeShiftType } from './rota-shifts-types';
 
 export type PlannerPayload = {
   rotaView: RotaJsState['rotaView'];
@@ -33,6 +33,8 @@ function normalizeShift(sh: Partial<ShiftRec>, idx: number): ShiftRec {
     synced: a.synced,
     payableHours: a.payableHours,
     chargeableHours: a.chargeableHours,
+    requestId: a.requestId,
+    billEnd: a.billEnd,
   }));
   return {
     start: sh.start ?? '09:00',
@@ -50,6 +52,8 @@ function normalizeShift(sh: Partial<ShiftRec>, idx: number): ShiftRec {
     scheduledEnd: sh.scheduledEnd || undefined,
     scheduledStart: sh.scheduledStart || undefined,
     adjustments: adjustments.length ? adjustments : undefined,
+    bookingSlot: sh.bookingSlot || undefined,
+    awaitingPublish: sh.awaitingPublish || undefined,
   };
 }
 
@@ -122,7 +126,7 @@ export function remapPlannerPayload(
     const mapped: Record<string, ShiftRec[]> = {};
     for (const [oldDk, blocks] of Object.entries(byD || {})) {
       const newDk = dayMap[oldDk];
-      if (newDk && blocks?.length) mapped[newDk] = blocks.map((b) => ({ ...b }));
+      if (newDk && blocks?.length) mapped[newDk] = blocks.map((b) => ({ ...detachFromBooking(b) }));
     }
     if (Object.keys(mapped).length) shifts[empId] = mapped;
   }

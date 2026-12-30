@@ -45,6 +45,28 @@ export function composePhone(dial: string, national: string, dropLeadingZero?: b
   return `+${digitsOnly(dial)}${n}`;
 }
 
+/**
+ * Splits whatever was typed or pasted in the number box. A whole number ("+44 7344 833580",
+ * "0044…", "447344833580") gives up its country code; anything else is the national part.
+ */
+export function splitPhoneEntry(raw: string, current: CountryDial): { country: CountryDial; national: string } {
+  const text = (raw || '').trim().replace(/\(0\)/g, '');
+  const max = (c: CountryDial) => c.nationalLength + (c.dropLeadingZero ? 1 : 0);
+  const fit = (country: CountryDial, d: string) => ({ country, national: d.slice(0, max(country)) });
+  let digits = digitsOnly(text);
+  const international = text.startsWith('+') || digits.startsWith('00');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  // The country already chosen wins, so a +1 number stays Canadian when Canada is picked.
+  if ((international || digits.length > max(current)) && digits.startsWith(current.dial)) {
+    return fit(current, digits.slice(current.dial.length));
+  }
+  if (international) {
+    const c = [...PHONE_COUNTRIES].sort((a, b) => b.dial.length - a.dial.length).find((x) => digits.startsWith(x.dial));
+    if (c) return fit(c, digits.slice(c.dial.length));
+  }
+  return fit(current, digits);
+}
+
 export function parseStoredPhone(stored: string | null | undefined): {
   country: CountryDial;
   national: string;
@@ -91,4 +113,25 @@ export function validatePhoneValue(
     };
   }
   return { ok: true };
+}
+
+/**
+ * Contact numbers on staff, sites and clients: digits only, with an optional leading +
+ * for the country code. No letters, spaces, dashes or brackets.
+ */
+export const CONTACT_NUMBER_RE = /^\+?\d{7,15}$/;
+export const CONTACT_NUMBER_MSG = 'Numbers only (7–15 digits, + allowed at the start)';
+
+/** Strips everything but digits as the user types, keeping a leading +. */
+export function sanitizeContactNumber(raw: string): string {
+  const s = (raw || '').trim().replace(/\(0\)/g, '');
+  const d = digitsOnly(s).slice(0, 15);
+  return s.startsWith('+') ? `+${d}` : d;
+}
+
+/** Error message for a contact number, or null when it is blank or valid. */
+export function contactNumberError(value: string | null | undefined): string | null {
+  const v = (value || '').trim();
+  if (!v) return null;
+  return CONTACT_NUMBER_RE.test(v) ? null : CONTACT_NUMBER_MSG;
 }

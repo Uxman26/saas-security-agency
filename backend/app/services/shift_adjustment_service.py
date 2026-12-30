@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import date
-from typing import List, Optional
+from typing import Iterable, List, Optional
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session, joinedload
@@ -277,7 +277,8 @@ def record_overtime(
     assignment_id: int,
     new_end: str,
     reason: str,
-) -> ShiftOvertimeLog:
+):
+    """Record overtime on a shift (managers), or ask for it (staff: see below)."""
     company = get_company_by_user_id(db, user_id)
     reason = (reason or "").strip()
     if not reason:
@@ -286,6 +287,31 @@ def record_overtime(
     if not new_end:
         raise HTTPException(status_code=400, detail="New end time is required")
     a = _assignment_for_company(db, company.id, assignment_id, user_id)
+    from app.services.portal_access import is_portal_role
+
+    caller = db.query(User).filter(User.id == user_id).first()
+    if caller and is_portal_role(caller):
+        # Staff cannot record overtime themselves any more: it goes to a manager as a
+        # request. Answered in the shape this endpoint always had, plus its status, so
+        # the mobile app keeps working before it is updated.
+        from app.services import overtime_request_service
+
+        req = overtime_request_service.create_request(db, user_id, a.id, new_end, reason)
+        return {
+            "id": req.id,
+            "assignment_id": req.assignment_id,
+            "guard_id": req.guard_id,
+            "site_id": req.site_id,
+            "shift_date": req.shift_date,
+            "shift_start": req.shift_start,
+            "scheduled_end": req.scheduled_end,
+            "reason": req.reason,
+            "recorded_by": req.requested_by,
+            "created_at": req.created_at,
+            "new_end": req.requested_end,
+            "status": req.status,
+            "overtime_request_id": req.id,
+        }
     scheduled = a.shift_end or ""
     if _elapsed_mins(a.shift_start, new_end) <= _elapsed_mins(a.shift_start, scheduled, full_day_on_zero=True):
         raise HTTPException(status_code=400, detail="New end time must be after scheduled end")
@@ -672,8 +698,21 @@ def overtime_report_rows(
     )
     if guard_id:
         q = q.filter(ShiftOvertimeLog.guard_id == guard_id)
+    # Imported here: attendance_service imports this module.
+    from app.services.attendance_service import recorded_overtime
+
+    logs = q.all()
+    marks = {
+        (m.assignment_id, m.guard_id): m
+        for m in db.query(Attendance)
+        .filter(Attendance.assignment_id.in_({log.assignment_id for log in logs if log.assignment_id}))
+        .all()
+    }
     rows = []
-    for log in q.all():
+    for log in logs:
+        # Only overtime somebody recorded, not entries a late clock-out used to create.
+        if recorded_overtime(log, marks.get((log.assignment_id, log.guard_id))) is None:
+            continue
         extra = max(0, _parse_mins(log.new_end) - _parse_mins(log.scheduled_end))
         rows.append(
             {
@@ -732,6 +771,31 @@ def early_finish_report_rows(
     return rows
 
 
+def current_late_logs(logs: Iterable[ShiftLateLog]) -> List[ShiftLateLog]:
+    """One entry per late shift, in the order given.
+
+    Republishing a rota saves its lateness again against the new assignment rows and
+    leaves the earlier entries behind with no assignment, so a shift published twenty
+    times has twenty entries. The ones still attached to an assignment are current. Where
+    none is (the shift has since gone), the latest entry for each start time stands.
+    """
+    groups: dict[tuple, list[ShiftLateLog]] = {}
+    for log in logs:
+        groups.setdefault((log.guard_id, log.shift_date, log.site_id), []).append(log)
+    keep: set[int] = set()
+    for group in groups.values():
+        linked = [log for log in group if log.assignment_id]
+        if linked:
+            keep.update(log.id for log in linked)
+            continue
+        latest: dict[str, int] = {}
+        for log in group:
+            start = (log.scheduled_start or "").strip()
+            latest[start] = max(latest.get(start, 0), log.id)
+        keep.update(latest.values())
+    return [log for log in logs if log.id in keep]
+
+
 def lateness_report_rows(
     db: Session,
     user_id: int,
@@ -753,7 +817,7 @@ def lateness_report_rows(
     if guard_id:
         q = q.filter(ShiftLateLog.guard_id == guard_id)
     rows = []
-    for log in q.all():
+    for log in current_late_logs(q.all()):
         rows.append(
             {
                 "date": log.shift_date.isoformat(),

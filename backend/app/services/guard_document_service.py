@@ -8,6 +8,7 @@ from typing import List, Optional
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import GuardDocument, Guard
 from app.schemas import GuardDocumentCreate
 from app.services.company_service import get_company_by_user_id
@@ -163,7 +164,7 @@ def get_expiring(db: Session, user_id: int, days: int = 30) -> List[GuardDocumen
     company = get_company_by_user_id(db, user_id)
     from datetime import timedelta
 
-    cutoff = date.today() + timedelta(days=days)
+    cutoff = _today_in_zone() + timedelta(days=days)
     return (
         db.query(GuardDocument)
         .join(Guard)

@@ -119,12 +119,19 @@ function PaymentPendingContent() {
     }
   };
 
-  const isPaid = receipt?.status === 'paid' || verified;
-  // A card-free signup trial: checkout only saves the card, the first charge is at trial end.
+  const fmtDate = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  const trialing = receipt?.subscription_status === 'trialing' || (!!receipt?.trial_ends_at && receipt?.status !== 'paid');
+  // Checkout during a trial only saves the card — nothing is charged until the trial ends.
+  const cardSaved = trialing && (!!receipt?.card_on_file || verified);
+  const isPaid = !trialing && (receipt?.status === 'paid' || verified);
   const trialEnds = !isPaid && receipt?.trial_ends_at ? new Date(receipt.trial_ends_at) : null;
-  const trialEndsLabel = trialEnds
-    ? trialEnds.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
-    : '';
+  const trialEndsLabel = trialEnds ? fmtDate(trialEnds) : '';
+  const nextPayment = receipt?.next_payment_date ? new Date(receipt.next_payment_date) : trialEnds;
+  const nextPaymentLabel = nextPayment ? fmtDate(nextPayment) : '';
+  const cycleLabel = receipt?.billing_cycle === 'yearly' ? t('cycleYearly') : t('cycleMonthly');
+  const loginHref = receipt?.company_login_id
+    ? `/login?company_id=${encodeURIComponent(receipt.company_login_id)}`
+    : '/login';
 
   useEffect(() => {
     if (!autoCheckout || autoCheckoutRef.current) return;
@@ -147,10 +154,20 @@ function PaymentPendingContent() {
       <Card className="w-full max-w-lg shadow-xl">
         <CardHeader className="text-center">
           <CardTitle className="text-2xl">
-            {isPaid ? t('paymentSuccessTitle') : trialEnds ? t('trialTitle') : t('title')}
+            {cardSaved ? t('cardSavedTitle') : isPaid ? t('paymentSuccessTitle') : trialEnds ? t('trialTitle') : t('title')}
           </CardTitle>
           <CardDescription>
-            {isPaid ? t('paymentSuccessDescription') : trialEnds ? t('trialDescription') : t('description')}
+            {cardSaved
+              ? nextPaymentLabel && receipt
+                ? t('cardSavedDescription', { amount: `£${receipt.amount.toFixed(2)}`, date: nextPaymentLabel })
+                : t('cardSavedDescriptionNoDate')
+              : isPaid
+                ? nextPaymentLabel
+                  ? t('paymentSuccessNextDescription', { date: nextPaymentLabel })
+                  : t('paymentSuccessDescription')
+                : trialEnds
+                  ? t('trialDescription')
+                  : t('description')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -162,6 +179,13 @@ function PaymentPendingContent() {
           {loading && <p className="text-center text-muted-foreground">{t('loadingReceipt')}</p>}
           {!loading && ref && receipt && (
             <div className="rounded-lg border bg-muted/40 p-4 space-y-2 text-sm">
+              {receipt.company_login_id ? (
+                <div className="rounded-md border border-primary/30 bg-primary/5 p-3 mb-2 text-center">
+                  <p className="text-xs text-muted-foreground">{t('companyIdLabel')}</p>
+                  <p className="font-mono text-lg font-bold tracking-wider">{receipt.company_login_id}</p>
+                  <p className="text-xs text-muted-foreground mt-1">{t('companyIdHint')}</p>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-4">
                 <span className="text-muted-foreground">{t('reference')}</span>
                 <span className="font-mono font-semibold">{receipt.ref_id}</span>
@@ -180,9 +204,17 @@ function PaymentPendingContent() {
               </div>
               <div className="flex justify-between gap-4">
                 <span className="text-muted-foreground">{t('cycle')}</span>
-                <span>{t('days', { count: receipt.period_days })}</span>
+                <span>{cycleLabel}</span>
               </div>
-              {trialEnds ? (
+              {(isPaid || cardSaved) && nextPaymentLabel ? (
+                <div className="flex justify-between gap-4">
+                  <span className="text-muted-foreground">{t('nextPayment')}</span>
+                  <span className="font-semibold">
+                    £{receipt.amount.toFixed(2)} &middot; {nextPaymentLabel}
+                  </span>
+                </div>
+              ) : null}
+              {trialEnds && !cardSaved ? (
                 <>
                   <div className="flex justify-between gap-4">
                     <span className="text-muted-foreground">{t('trialEnds')}</span>
@@ -204,10 +236,20 @@ function PaymentPendingContent() {
                 <span className="text-muted-foreground">{t('status')}</span>
                 <span
                   className={
-                    isPaid ? 'text-emerald-600 dark:text-emerald-400 font-medium' : 'text-amber-600 dark:text-amber-400 font-medium'
+                    isPaid || cardSaved
+                      ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                      : 'text-amber-600 dark:text-amber-400 font-medium'
                   }
                 >
-                  {isPaid ? t('paid') : receipt.status === 'pending' ? t('awaiting') : receipt.status}
+                  {cardSaved
+                    ? t('statusTrialCardSaved')
+                    : isPaid
+                      ? t('paid')
+                      : trialEnds
+                        ? t('statusTrial')
+                        : receipt.status === 'pending'
+                          ? t('awaiting')
+                          : receipt.status}
                 </span>
               </div>
             </div>
@@ -216,7 +258,7 @@ function PaymentPendingContent() {
             <p className="text-center text-destructive text-sm">{t('notFound')}</p>
           )}
           {!ref && <p className="text-center text-muted-foreground text-sm">{t('noRef')}</p>}
-          {!isPaid && stripeEnabled && ref && receipt ? (
+          {!isPaid && !cardSaved && stripeEnabled && ref && receipt ? (
             <>
               <div className="flex rounded-lg border p-1 gap-1">
                 <button
@@ -240,8 +282,10 @@ function PaymentPendingContent() {
               </Button>
             </>
           ) : null}
-          <Button asChild className="w-full" variant={isPaid ? 'default' : trialEnds ? 'ghost' : 'outline'}>
-            <Link href="/login">{trialEnds ? t('continueTrial') : tc('backToSignIn')}</Link>
+          <Button asChild className="w-full" variant={isPaid || cardSaved ? 'default' : trialEnds ? 'ghost' : 'outline'}>
+            <Link href={loginHref}>
+              {isPaid || cardSaved ? t('signInNow') : trialEnds ? t('continueTrial') : tc('backToSignIn')}
+            </Link>
           </Button>
         </CardContent>
       </Card>

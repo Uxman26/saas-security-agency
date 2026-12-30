@@ -85,6 +85,22 @@ Authenticated images and documents must be downloaded through the HTTP client
 with an Authorization header. Do not pass their URL directly to an image
 widget that cannot attach headers.
 
+### Site clock-in: GPS and door QR code
+
+`POST /portal/attendance/clock-in`, `POST /portal/attendance/clock-out` and
+`POST /attendance/book` accept an optional `site_qr_token`: the text read from the QR
+code at the site, either the full link (`https://controlops.co.uk/clock/{token}`) or
+the token alone. A valid code replaces the GPS, accuracy and boundary checks. Send the
+GPS fix as well when there is one, so the distance is recorded.
+
+Offer the scanner when a clock event is refused with `gps_required`, `gps_inaccurate`
+or `outside_geofence`. A code that belongs to another site, or that has been replaced,
+is refused with `wrong_site_qr`. `too_early` and `reason_required` still apply.
+
+Each company chooses where staff must be on site: `onsite` (in and out, the default),
+`flexible_clock_out` (in only) or `flexible` (never). The server applies the rule, so
+the app should always send the fix it has and act on the returned code.
+
 ## Regenerating artifacts
 
 From an environment with the backend dependencies installed:

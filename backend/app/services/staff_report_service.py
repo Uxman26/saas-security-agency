@@ -3,9 +3,110 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models import Guard
+from app.services.timezone_service import today_in_zone as _today_in_zone
+from app.models import Client, Guard, Site
+from app.services.cancel_reasons import cancelled_label
 from app.services.company_service import get_company_by_user_id
 from app.services.rota_service import list_rota_details, rota_summary
+
+
+# Outcomes where nobody worked the shift, whatever clock time is still on the record.
+NOT_WORKED_STATUSES = frozenset({"absent", "no_show", "cancelled", "cancelled_paid"})
+
+
+def worked_hours(detail) -> Optional[float]:
+    """Hours actually worked on a shift, or None when nobody has booked on (or it was missed)."""
+    if detail.attendance_status in NOT_WORKED_STATUSES or detail.actual_hours is None:
+        return None
+    return round(float(detail.actual_hours), 2)
+
+
+def hours_by_site(db: Session, company_id: int, details, *, client_id: Optional[int] = None,
+                  site_id: Optional[int] = None, allowed_sites: Optional[set[int]] = None) -> list[dict]:
+    """Shifts, staff and hours for each site, busiest first.
+
+    With a client picked, every site linked to that client is listed, including the ones
+    with no shifts in the period, so the breakdown always accounts for the whole client.
+    """
+    buckets: dict[int, dict] = {}
+
+    def bucket(sid, site_name, client_name) -> dict:
+        return buckets.setdefault(
+            sid or 0,
+            {
+                "site_id": sid,
+                "site": site_name or "No site",
+                "client": client_name or "",
+                "shifts": 0,
+                "scheduled_hours": 0.0,
+                "actual_hours": 0.0,
+                "_staff": set(),
+            },
+        )
+
+    if client_id:
+        q = (
+            db.query(Site.id, Site.name, Client.name)
+            .join(Client, Client.id == Site.client_id)
+            .filter(Site.company_id == company_id, Site.client_id == client_id)
+        )
+        if site_id:
+            q = q.filter(Site.id == site_id)
+        for sid, name, client_name in q.all():
+            if allowed_sites is None or sid in allowed_sites:
+                bucket(sid, name, client_name)
+    for d in details:
+        b = bucket(d.site_id, d.site_name, d.client_name)
+        b["shifts"] += 1
+        b["scheduled_hours"] += float(d.hours or 0)
+        b["actual_hours"] += worked_hours(d) or 0.0
+        if d.guard_id:
+            b["_staff"].add(d.guard_id)
+    out = []
+    for b in buckets.values():
+        staff = b.pop("_staff")
+        out.append(
+            {
+                **b,
+                "staff_count": len(staff),
+                "scheduled_hours": round(b["scheduled_hours"], 2),
+                "actual_hours": round(b["actual_hours"], 2),
+            }
+        )
+    out.sort(key=lambda b: (-b["scheduled_hours"], b["site"].lower()))
+    return out
+
+
+def hours_totals(details, by_site: list[dict]) -> dict:
+    return {
+        "total_sites": len(by_site),
+        "total_shifts": len(details),
+        "total_staff": len({d.guard_id for d in details if d.guard_id}),
+        "total_scheduled_hours": round(sum(float(d.hours or 0) for d in details), 2),
+        "total_actual_hours": round(sum(worked_hours(d) or 0.0 for d in details), 2),
+    }
+
+
+def report_clients(db: Session, user_id: int) -> list[dict]:
+    """Clients to offer in the report filters, with how many sites each one covers."""
+    from app.models import User
+    from app.services.portal_access import pinned_site_ids
+
+    company = get_company_by_user_id(db, user_id)
+    user = db.query(User).filter(User.id == user_id).first()
+    allowed = pinned_site_ids(db, user) if user else None
+    counts: dict[int, int] = {}
+    for sid, cid in db.query(Site.id, Site.client_id).filter(
+        Site.company_id == company.id, Site.client_id.isnot(None)
+    ):
+        if allowed is None or sid in allowed:
+            counts[cid] = counts.get(cid, 0) + 1
+    rows = db.query(Client.id, Client.name).filter(Client.company_id == company.id).order_by(Client.name).all()
+    return [
+        {"id": cid, "name": name, "site_count": counts.get(cid, 0)}
+        for cid, name in rows
+        if allowed is None or cid in counts
+    ]
 
 
 def _committed_hours(guard: Optional[Guard], start_date: date, end_date: date) -> float:
@@ -48,9 +149,9 @@ def staff_individual_report(db: Session, user_id: int, guard_id: int, start_date
     if not guard:
         return {}
     details = list_rota_details(db, user_id, start_date, end_date, guard_id=guard_id)
-    today = date.today()
+    today = _today_in_zone()
     scheduled = sum(1 for d in details if d.date >= today or d.attendance_status == "scheduled")
-    completed = sum(1 for d in details if d.date < today and d.attendance_status in ("on_time", "late", "absent"))
+    completed = sum(1 for d in details if d.date < today and d.attendance_status in ("on_time", "late", "last_min_cover", "absent"))
     total_hours = round(sum(d.hours for d in details), 2)
     summary = rota_summary(db, user_id, start_date, end_date, guard_id=guard_id)
     ot = summary[0].overtime_hours if summary else 0
@@ -127,19 +228,22 @@ def shift_hours_report(
     end_date: date,
     guard_id: Optional[int] = None,
     site_id: Optional[int] = None,
+    client_id: Optional[int] = None,
 ) -> dict:
     company = get_company_by_user_id(db, user_id)
-    details = list_rota_details(db, user_id, start_date, end_date, guard_id=guard_id, site_id=site_id)
-    summary_rows = rota_summary(db, user_id, start_date, end_date, guard_id=guard_id, site_id=site_id)
+    details = list_rota_details(db, user_id, start_date, end_date, guard_id=guard_id, site_id=site_id, client_id=client_id)
+    summary_rows = rota_summary(db, user_id, start_date, end_date, guard_id=guard_id, site_id=site_id, client_id=client_id)
     by_employee = [r.model_dump() for r in summary_rows]
     guard_ids_with_shifts = {r["guard_id"] for r in by_employee}
-    _ = company
+    by_site = hours_by_site(db, company.id, details, client_id=client_id, site_id=site_id)
     shift_rows = [
         {
             "guard": d.guard_name,
             "guard_id": d.guard_id,
             "site": d.site_name or "",
             "site_id": d.site_id,
+            "client": d.client_name or "",
+            "client_id": d.client_id,
             "date": d.date.isoformat(),
             "shift": f"{d.shift_start or ''}–{d.shift_end or ''}",
             "shift_start": d.shift_start or "",
@@ -147,8 +251,10 @@ def shift_hours_report(
             "break_minutes": d.break_minutes or 0,
             "hours": round(float(d.hours or 0), 2),
             "scheduled_hours": round(float(d.hours or 0), 2),
-            "actual_hours": d.actual_hours if getattr(d, "actual_hours", None) is not None else "",
+            "actual_hours": worked if (worked := worked_hours(d)) is not None else "",
             "status": d.attendance_status,
+            # What the Status column prints: a cancelled shift says what happened.
+            "outcome": cancelled_label(d.attendance_status, d.cancel_reason) or d.attendance_status,
             "late_minutes": d.late_minutes if d.late_minutes is not None else "",
         }
         for d in details
@@ -158,7 +264,10 @@ def shift_hours_report(
         "period_end": end_date,
         "guard_id": guard_id,
         "site_id": site_id,
+        "client_id": client_id,
         "by_employee": by_employee,
+        "by_site": by_site,
+        **hours_totals(details, by_site),
         "shifts": shift_rows,
         "total_shifts": len(shift_rows),
         "workforce_total_hours": round(sum(r["total_hours"] for r in by_employee), 2),
@@ -174,11 +283,15 @@ def attendance_report_rows(db: Session, user_id: int, start_date: date, end_date
             "guard": d.guard_name,
             "site": d.site_name,
             "date": d.date.isoformat(),
-            "shift": f"{d.shift_start}-{d.shift_end}",
+            "shift": f"{d.shift_start or ''}-{d.shift_end or ''}",
+            "shift_start": d.shift_start or "",
+            "shift_end": d.shift_end or "",
             "hours": d.hours,
             "scheduled_hours": d.hours,
-            "actual_hours": getattr(d, "actual_hours", None) if getattr(d, "actual_hours", None) is not None else "",
+            "actual_hours": worked if (worked := worked_hours(d)) is not None else "",
             "status": d.attendance_status,
+            # What the Status column prints: a cancelled shift says what happened.
+            "outcome": cancelled_label(d.attendance_status, d.cancel_reason) or d.attendance_status,
             "late_minutes": d.late_minutes or "",
         }
         for d in details

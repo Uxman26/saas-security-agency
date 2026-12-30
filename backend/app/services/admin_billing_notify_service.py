@@ -114,7 +114,7 @@ DEFAULT_TEMPLATES = [
         "name": "Billing overdue",
         "channel": "email",
         "subject": "Invoice overdue — {{invoice_number}}",
-        "body": "Invoice {{invoice_number}} for {{company_name}} is overdue. Amount due: {{amount}}.",
+        "body": "Hi {{full_name}},\n\nInvoice {{invoice_number}} for {{company_name}} is overdue. Amount due: {{amount}}.\n\nPlease pay it from Billing to keep full access to ControlOps. The invoice is attached.",
     },
     {
         "key": "expiry_renewal",

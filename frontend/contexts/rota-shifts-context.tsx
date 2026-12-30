@@ -14,11 +14,12 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { guardsToEmployees } from '@/lib/rota-guards-pool';
+import { applyRotaPeriod } from '@/lib/rota-period';
 import { applyPlannerPayload, serializePlannerState } from '@/lib/rota-planner-persist';
 import { buildDayRange, attKey, chargeableHoursForRota, countedHoursForAttendance, dateKey, normalizeSiteKey, parseDateKey, payableHoursForAttendance, shiftPayAmount } from '@/lib/rota-shifts-utils';
 import type { AttendanceRec, EmployeeRec, PayType, RotaJsState, RotaViewMode, ShiftRec } from '@/lib/rota-shifts-types';
-import { SHIFT_COLOR_OPTS, classifyShiftType } from '@/lib/rota-shifts-types';
-import type { RotaPlanDetail } from '@/lib/types';
+import { OPEN_EMP_ID, SHIFT_COLOR_OPTS, classifyShiftType, detachFromBooking } from '@/lib/rota-shifts-types';
+import type { RotaPlanDetail, UpcomingBookingImportResult } from '@/lib/types';
 import { addDays } from 'date-fns';
 
 type InitPayload = {
@@ -112,6 +113,8 @@ type Ctx = {
   resetRota: () => void;
   setRotaView: (v: RotaViewMode) => void;
   setRotaName: (name: string) => void;
+  /** Change name, dates and length, saving at once. Rejects, changing nothing, if the save fails. */
+  updateRotaDetails: (d: { name: string; startDate: string; dayCount: number; moveShifts: boolean }) => Promise<void>;
   setBudget: (n: number) => void;
   addDaysDelta: (delta: number) => void;
   setDayCount: (n: number, edge?: 'start' | 'end') => void;
@@ -120,6 +123,8 @@ type Ctx = {
   refreshPool: () => Promise<EmployeeRec[]>;
   /** Add employee records to pool + rota (avoids stale pool after create). */
   addEmployeeRecords: (emps: EmployeeRec[]) => void;
+  /** The row that holds shifts with nobody on them. */
+  addOpenShiftsRow: () => void;
   removeEmployee: (id: string) => void;
   removeEmployees: (ids: string[]) => void;
   reorderEmployees: (ids: string[]) => void;
@@ -139,6 +144,8 @@ type Ctx = {
   copyShiftToTargets: (fromId: string, dk: string, idx: number, empIds: string[], dates: string[]) => void;
   copyAllShiftsBetweenEmployees: (fromId: string, toId: string) => void;
   moveShiftToEmployee: (fromId: string, dk: string, idx: number, toId: string) => void;
+  /** Hand a whole row (shifts and attendance) to someone else and take the old row off. */
+  moveAllShiftsToEmployee: (fromId: string, toId: string) => void;
   moveShiftToDay: (empId: string, fromDk: string, idx: number, toDk: string, toEmpId?: string) => void;
   clearEmployeeShifts: (empId: string) => void;
   setAttendance: (key: string, a: AttendanceRec) => void;
@@ -154,6 +161,7 @@ type Ctx = {
   setSelectedColor: (c: string) => void;
   setInclBreaks: (v: boolean) => void;
   publishRota: (guardId?: number) => Promise<PublishRotaResult>;
+  addBookingsToRota: (bookingIds: number[], onConflict?: 'vacant' | 'skip') => Promise<UpcomingBookingImportResult>;
   unpublishGuard: (guardId: number) => Promise<PublishRotaResult>;
   unpublishRota: () => Promise<PublishRotaResult>;
   publishedGuardIds: Set<string>;
@@ -187,6 +195,29 @@ export type RateExplanation = {
   source: 'shift' | 'staff' | 'site' | 'site_bill' | 'pay_fallback' | 'none';
 };
 
+/** Booking shifts of the staff just published (everyone when no id) stop being held back. */
+function markPublished(shifts: RotaJsState['shifts'], guardId?: string): RotaJsState['shifts'] {
+  let changed = false;
+  const out: RotaJsState['shifts'] = {};
+  for (const [empId, byDay] of Object.entries(shifts)) {
+    if (empId === OPEN_EMP_ID || (guardId && empId !== guardId)) {
+      out[empId] = byDay;
+      continue;
+    }
+    out[empId] = Object.fromEntries(
+      Object.entries(byDay || {}).map(([dk, list]) => [
+        dk,
+        (list || []).map((sh) => {
+          if (!sh.awaitingPublish) return sh;
+          changed = true;
+          return { ...sh, awaitingPublish: undefined };
+        }),
+      ])
+    );
+  }
+  return changed ? out : shifts;
+}
+
 const RotaCtx = createContext<Ctx | null>(null);
 
 export function RotaShiftsProvider({ children }: { children: ReactNode }) {
@@ -214,7 +245,13 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
   const [saveRetryTick, setSaveRetryTick] = useState(0);
   const saveFailedRef = useRef(false);
   const undoStackRef = useRef<
-    { label: string; shifts: RotaJsState['shifts']; attendance: RotaJsState['attendance'] }[]
+    {
+      label: string;
+      shifts: RotaJsState['shifts'];
+      attendance: RotaJsState['attendance'];
+      /** Only set when the action changed the rota's dates, so undo restores those too. */
+      days?: string[];
+    }[]
   >([]);
   const [undoDepth, setUndoDepth] = useState(0);
   const pendingUndoLabelRef = useRef<string | null>(null);
@@ -245,6 +282,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       ...stateRef.current,
       shifts: entry.shifts,
       attendance: entry.attendance,
+      ...(entry.days ? { days: entry.days } : {}),
     };
     stateRef.current = next;
     setState(next);
@@ -679,6 +717,49 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
     setState((s) => ({ ...s, rotaName }));
   }, []);
 
+  const updateRotaDetails = useCallback(
+    async (d: { name: string; startDate: string; dayCount: number; moveShifts: boolean }) => {
+      const s = stateRef.current;
+      if (!rotaPlanId || s.days.length === 0) throw new Error('Rota is not loaded yet');
+      const samePeriod = d.startDate === s.days[0] && d.dayCount === s.days.length;
+      const apply = (cur: RotaJsState): RotaJsState => ({
+        ...(samePeriod ? cur : applyRotaPeriod(cur, d.startDate, d.dayCount, d.moveShifts)),
+        rotaName: d.name,
+      });
+      const next = apply(s);
+      const payload = serializePlannerState(next);
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      saveGenRef.current += 1;
+      try {
+        // The name is not part of the planner payload, so autosave alone would miss a rename.
+        const updated = await api.rotaPlans.update(rotaPlanId, {
+          name: next.rotaName,
+          view_mode: next.rotaView,
+          budget: next.budget,
+          day_count: next.days.length,
+          start_date: next.days[0],
+          planner_data: payload,
+        });
+        if (rotaPlanIdRef.current !== rotaPlanId) return;
+        if (!samePeriod) {
+          pushUndoSnapshot('Change rota dates');
+          undoStackRef.current[undoStackRef.current.length - 1].days = [...s.days];
+        }
+        lastSavedPayloadRef.current = payload;
+        setState(apply);
+        if (updated.published_guard_ids) setPublishedGuardIds(updated.published_guard_ids);
+      } catch (e) {
+        // Any earlier edit whose autosave was cancelled above still has to go out.
+        setSaveRetryTick((t) => t + 1);
+        throw e;
+      }
+    },
+    [rotaPlanId, pushUndoSnapshot, setPublishedGuardIds]
+  );
+
   const setBudget = useCallback((budget: number) => {
     setState((s) => ({ ...s, budget }));
   }, []);
@@ -791,6 +872,18 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       const add = emps.filter((e) => !have.has(e.id));
       return add.length ? { ...s, employees: [...s.employees, ...add] } : s;
     });
+  }, []);
+
+  const addOpenShiftsRow = useCallback(() => {
+    setState((s) =>
+      s.employees.some((e) => e.id === OPEN_EMP_ID)
+        ? s
+        : {
+            ...s,
+            // Matches OPEN_EMP on the server.
+            employees: [...s.employees, { id: OPEN_EMP_ID, name: 'Open shifts', role: 'Unassigned', avatarColor: '#94a3b8' }],
+          }
+    );
   }, []);
 
   const removeEmployee = useCallback((id: string) => {
@@ -954,7 +1047,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
                 ? Number(sh.shiftRate)
                 : null;
           }
-          addAt(id, dk, { ...sh, shiftRate, payType }, i === 0 ? preserved : undefined);
+          addAt(id, dk, { ...(i === 0 ? sh : detachFromBooking(sh)), shiftRate, payType }, i === 0 ? preserved : undefined);
         });
 
         return { ...s, shifts, attendance };
@@ -1008,7 +1101,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       for (const t of targets) {
         if (!s.days.includes(t)) continue;
         // Same person, so the shift keeps the rate it already has.
-        emp[t] = [...(emp[t] || []), { ...src }];
+        emp[t] = [...(emp[t] || []), { ...detachFromBooking(src) }];
       }
       return { ...s, shifts: { ...s.shifts, [empId]: emp } };
     });
@@ -1018,8 +1111,9 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
     (fromId: string, dk: string, idx: number, empIds: string[], dates: string[]) => {
       pushUndoSnapshot('Copy shift');
       setState((s) => {
-        const src = s.shifts[fromId]?.[dk]?.[idx];
-        if (!src) return s;
+        const booked = s.shifts[fromId]?.[dk]?.[idx];
+        if (!booked) return s;
+        const src = detachFromBooking(booked);
         const targetEmps = empIds.length ? empIds : [fromId];
         const targetDays = (dates.length ? dates : [dk]).filter((d) => s.days.includes(d));
         if (!targetDays.length) return s;
@@ -1046,7 +1140,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       const src = s.shifts[fromId]?.[dk]?.[idx];
       if (!src) return s;
       const toEmp = { ...(s.shifts[toId] || {}) } as Record<string, ShiftRec[]>;
-      toEmp[dk] = [...(toEmp[dk] || []), withStaffRate(s, src, toId)];
+      toEmp[dk] = [...(toEmp[dk] || []), withStaffRate(s, detachFromBooking(src), toId)];
       return { ...s, shifts: { ...s.shifts, [toId]: toEmp } };
     });
   }, [withStaffRate, pushUndoSnapshot]);
@@ -1060,7 +1154,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       const toEmp = { ...(s.shifts[toId] || {}) } as Record<string, ShiftRec[]>;
       for (const dk of Object.keys(from)) {
         const blocks = from[dk] || [];
-        toEmp[dk] = [...(toEmp[dk] || []), ...blocks.map((b) => withStaffRate(s, b, toId))];
+        toEmp[dk] = [...(toEmp[dk] || []), ...blocks.map((b) => withStaffRate(s, detachFromBooking(b), toId))];
       }
       return { ...s, shifts: { ...s.shifts, [toId]: toEmp } };
     });
@@ -1111,6 +1205,34 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       };
     });
   }, [withStaffRate, pushUndoSnapshot]);
+
+  const moveAllShiftsToEmployee = useCallback((fromId: string, toId: string) => {
+    if (fromId === toId) return;
+    pushUndoSnapshot('Move all shifts');
+    setState((s) => {
+      const target = s.employees.find((e) => e.id === toId) ?? pool.find((e) => e.id === toId);
+      if (!target) return s;
+      const toEmp = { ...(s.shifts[toId] || {}) } as Record<string, ShiftRec[]>;
+      const attendance = { ...s.attendance };
+      for (const [dk, blocks] of Object.entries(s.shifts[fromId] || {})) {
+        const list = [...(toEmp[dk] || [])];
+        (blocks || []).forEach((b, idx) => {
+          const rec = s.attendance[attKey(fromId, dk, idx)];
+          if (rec) attendance[attKey(toId, dk, list.length)] = { ...rec, empId: toId, si: list.length };
+          list.push(withStaffRate(s, b, toId));
+        });
+        toEmp[dk] = list;
+      }
+      for (const k of Object.keys(attendance)) if (k.startsWith(`${fromId}:`)) delete attendance[k];
+      const shifts = { ...s.shifts, [toId]: toEmp };
+      delete shifts[fromId];
+      const onRota = s.employees.some((e) => e.id === toId);
+      const employees = onRota
+        ? s.employees.filter((e) => e.id !== fromId)
+        : s.employees.map((e) => (e.id === fromId ? target : e));
+      return { ...s, employees, shifts, attendance };
+    });
+  }, [pool, withStaffRate, pushUndoSnapshot]);
 
   const moveShiftToDay = useCallback((empId: string, fromDk: string, idx: number, toDk: string, toEmpId?: string) => {
     const destEmp = toEmpId || empId;
@@ -1227,6 +1349,19 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       if (rotaPlanId) {
         await saveRotaPlan();
         const result = await api.rotaPlans.publish(rotaPlanId, guardId);
+        // The server has published these now. Keeping the mark here would have the next
+        // save ask for them to be held back again.
+        const only = guardId != null ? String(guardId) : undefined;
+        undoStackRef.current = undoStackRef.current.map((u) => ({ ...u, shifts: markPublished(u.shifts, only) }));
+        setState((s) => {
+          const shifts = markPublished(s.shifts, only);
+          if (shifts === s.shifts) return s;
+          const next = { ...s, shifts };
+          if (serializePlannerState(s) === lastSavedPayloadRef.current) {
+            lastSavedPayloadRef.current = serializePlannerState(next);
+          }
+          return next;
+        });
         if (result.published_guard_ids) {
           setPublishedGuardIds(result.published_guard_ids);
         } else if (guardId != null) {
@@ -1289,6 +1424,30 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       return { created, skipped, errors };
     },
     [rotaPlanId, saveRotaPlan, state.shifts, setPublishedGuardIds, resolveShiftPayType]
+  );
+
+  /** Save, put the chosen bookings on this rota, then show it with their shifts. */
+  const addBookingsToRota = useCallback(
+    async (bookingIds: number[], onConflict?: 'vacant' | 'skip'): Promise<UpcomingBookingImportResult> => {
+      if (!rotaPlanId) throw new Error('Save the rota before adding bookings.');
+      if (saveTimer.current) {
+        clearTimeout(saveTimer.current);
+        saveTimer.current = null;
+      }
+      await saveRotaPlan();
+      const result = await api.upcomingBookings.addToRota({
+        rota_plan_id: rotaPlanId,
+        booking_ids: bookingIds,
+        ...(onConflict ? { on_conflict: onConflict } : {}),
+      });
+      if (result.added > 0) {
+        const plan = await api.rotaPlans.get(rotaPlanId);
+        pushUndoSnapshot('Add bookings');
+        loadRotaPlan(plan);
+      }
+      return result;
+    },
+    [rotaPlanId, saveRotaPlan, loadRotaPlan, pushUndoSnapshot]
   );
 
   const unpublishGuard = useCallback(
@@ -1463,12 +1622,14 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       resetRota,
       setRotaView,
       setRotaName,
+      updateRotaDetails,
       setBudget,
       addDaysDelta,
       setDayCount,
       addEmployeesById,
       refreshPool,
       addEmployeeRecords,
+      addOpenShiftsRow,
       removeEmployee,
       removeEmployees,
       reorderEmployees,
@@ -1482,6 +1643,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       copyShiftToTargets,
       copyAllShiftsBetweenEmployees,
       moveShiftToEmployee,
+      moveAllShiftsToEmployee,
       moveShiftToDay,
       clearEmployeeShifts,
       setAttendance,
@@ -1497,6 +1659,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       setSelectedColor,
       setInclBreaks,
       publishRota,
+      addBookingsToRota,
       unpublishGuard,
       unpublishRota,
       publishedGuardIds,
@@ -1530,12 +1693,14 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       resetRota,
       setRotaView,
       setRotaName,
+      updateRotaDetails,
       setBudget,
       addDaysDelta,
       setDayCount,
       addEmployeesById,
       refreshPool,
       addEmployeeRecords,
+      addOpenShiftsRow,
       removeEmployee,
       removeEmployees,
       reorderEmployees,
@@ -1549,6 +1714,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       copyShiftToTargets,
       copyAllShiftsBetweenEmployees,
       moveShiftToEmployee,
+      moveAllShiftsToEmployee,
       moveShiftToDay,
       clearEmployeeShifts,
       setAttendance,
@@ -1564,6 +1730,7 @@ export function RotaShiftsProvider({ children }: { children: ReactNode }) {
       setSelectedColor,
       setInclBreaks,
       publishRota,
+      addBookingsToRota,
       unpublishGuard,
       unpublishRota,
       publishedGuardIds,

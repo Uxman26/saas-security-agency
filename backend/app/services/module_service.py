@@ -42,13 +42,18 @@ MODULE_SEED: tuple[tuple[str, str, str, str, int, str], ...] = (
     # /sub-contractors endpoints and the sub-contractor rows inside the directory.
     ("sub_contractors", "Sub-contractors", "UserCog", "", 12, "sectionHr"),
     ("attendance", "Attendance", "Clock", "/attendance", 13, "sectionHr"),
-    # Absence lives beside Attendance: attendance is who turned up, absence is who did
-    # not and why. Booked from the employee profile, listed on its own screen.
-    ("absence", "Absence", "CalendarOff", "/absence", 14, "sectionHr"),
+    # Permission-only (empty sidebar_path) since 2026-12-09: Attendance already shows who
+    # was absent / no-show, so a separate Absence nav entry was redundant. Absence records
+    # are still booked and listed on the employee profile's Absence tab (and /absence by
+    # URL); the row stays so its view/create/edit/delete rights keep gating /absence API.
+    ("absence", "Absence", "CalendarOff", "", 14, "sectionHr"),
+    # Holidays is the company-wide leave planner: allowances, embargoes, accrual, TOIL.
+    ("holidays", "Holidays", "Plane", "/holidays", 15, "sectionHr"),
     ("staff_requests", "Staff requests", "ClipboardList", "/requests", 16, "sectionHr"),
     ("documents", "Documents & Forms", "FolderOpen", "/documents", 17, "sectionHr"),
     # Scheduling — planning who works when.
     ("rota", "Rotas & Shifts", "Calendar", "/rota", 20, "sectionScheduling"),
+    ("upcoming_bookings", "Upcoming Bookings", "CalendarPlus", "/upcoming-bookings", 21, "sectionScheduling"),
     ("rota_payable", "Rota — Payable amounts", "PoundSterling", "", 21, "sectionScheduling"),
     ("assignments", "Assignments", "ClipboardList", "/assignments", 22, "sectionScheduling"),
     ("special_days", "Special days", "Calendar", "/settings/special-days", 23, "sectionScheduling"),
@@ -64,20 +69,25 @@ MODULE_SEED: tuple[tuple[str, str, str, str, int, str], ...] = (
     ("occurrence_sheets", "Occurrence sheets", "NotebookPen", "/occurrence-sheets", 42, "sectionSafety"),
     ("roles", "Roles & permissions", "Shield", "/settings/roles", 79, "sectionSettings"),
     # Clients & sales.
-    ("clients", "Clients", "Building2", "/clients", 50, "sectionSales"),
-    ("client_portal", "Client portal", "Building2", "/client-portal", 51, "sectionSales"),
+    ("clients", "Clients / Customers", "Building2", "/clients", 50, "sectionSales"),
+    ("client_portal", "Portal", "Building2", "/client-portal", 51, "sectionSales"),
     ("leads", "Leads", "Target", "/leads", 52, "sectionSales"),
-    ("payroll", "Payroll", "PoundSterling", "/payroll", 60, "sectionFinance"),
-    ("invoices", "Invoices", "FileText", "/invoices", 61, "sectionFinance"),
-    ("statements", "Statements", "ScrollText", "/statements", 62, "sectionFinance"),
-    ("custom_invoices", "Custom Invoices", "FilePlus", "/custom-invoices", 63, "sectionFinance"),
-    ("payments", "Transactions", "CreditCard", "/payments", 64, "sectionFinance"),
-    ("expenses", "Expenses", "Receipt", "/expenses", 65, "sectionFinance"),
-    ("allowances", "Allowances", "Gift", "/allowances", 66, "sectionFinance"),
-    ("vendors", "Vendors", "Store", "/vendors", 67, "sectionFinance"),
-    ("fixed_expenses", "Fixed Expenses", "CalendarClock", "/fixed-expenses", 68, "sectionFinance"),
-    ("recurring_invoices", "Recurring Invoices", "Repeat", "/recurring-invoices", 69, "sectionFinance"),
-    ("chart_of_accounts", "Chart of Accounts", "BookOpen", "/accounts", 70, "sectionFinance"),
+    # Finance is three menu sections: paying people and costs, billing customers, the books.
+    ("payroll", "Payroll", "PoundSterling", "/payroll", 60, "sectionPayroll"),
+    ("allowances", "Allowances", "Gift", "/allowances", 61, "sectionPayroll"),
+    ("expenses", "Expenses", "Receipt", "/expenses", 62, "sectionPayroll"),
+    # Fixed expenses are a kind of expense, so they follow Expenses directly.
+    ("fixed_expenses", "Fixed Expenses", "CalendarClock", "/fixed-expenses", 63, "sectionPayroll"),
+    ("invoices", "Invoices", "FileText", "/invoices", 64, "sectionInvoicing"),
+    # Recurring sits under Invoices: it is the schedule that raises them.
+    ("recurring_invoices", "Recurring Invoices", "Repeat", "/recurring-invoices", 65, "sectionInvoicing"),
+    ("custom_invoices", "Custom Invoice", "FilePlus", "/custom-invoices", 66, "sectionInvoicing"),
+    ("receipts", "Receipts", "ReceiptText", "/receipts", 67, "sectionInvoicing"),
+    ("custom_receipts", "Custom Receipts", "FilePlus", "/custom-receipts", 68, "sectionInvoicing"),
+    ("payments", "Transactions", "CreditCard", "/payments", 69, "sectionAccounts"),
+    ("statements", "Statements", "ScrollText", "/statements", 70, "sectionAccounts"),
+    ("vendors", "Vendors", "Store", "/vendors", 71, "sectionAccounts"),
+    ("chart_of_accounts", "Chart of Accounts", "BookOpen", "/accounts", 72, "sectionAccounts"),
     ("reports", "Reports", "ClipboardList", "/reports", 80, "sectionReports"),
     ("company", "Company", "Building2", "/settings/company", 80, "sectionSettings"),
     ("billing", "Billing", "CreditCard", "/settings/billing", 81, "sectionSettings"),
@@ -502,7 +512,16 @@ def module_access_for_role(db: Session, role_id: int | None, bypass: bool) -> li
                 "edit": bool(rmp and rmp.can_edit),
                 "delete": bool(rmp and rmp.can_delete),
             }
-        out.append(entry(m, expand_cell_to_actions(m.key, stored)))
+        item = entry(m, expand_cell_to_actions(m.key, stored))
+        # users_* rights live on this module but do not set roles.view. The sidebar
+        # keys off can_view, so without this the Users screen stays hidden after an
+        # admin grants Add users. The stored view action itself is left unchanged.
+        if m.key == "roles" and not item["can_view"]:
+            item["can_view"] = any(item["actions"].get(action) for action in (
+                "users_view", "users_create", "users_edit", "users_delete",
+                "users_reset_password", "users_assign_role",
+            ))
+        out.append(item)
     return out
 
 
@@ -541,6 +560,8 @@ def expand_coarse_matrix_to_app_modules(coarse: dict[str, Any], modules: list[Ap
                 "expenses",
                 "statements",
                 "custom_invoices",
+                "receipts",
+                "custom_receipts",
                 "vendors",
                 "fixed_expenses",
                 "recurring_invoices",
@@ -686,7 +707,13 @@ def backfill_role_module_permissions(db: Session) -> None:
         else:
             coarse = matrix_from_permissions_json(role.permissions_json)
             full = expand_coarse_matrix_to_app_modules(coarse, modules)
-            full.update(stored_cells_for_keys(db, role.id, preserve_keys))
+            preserved = stored_cells_for_keys(db, role.id, preserve_keys)
+            full.update(preserved)
+            # Holidays shipped after Absence and shows the same leave: a role gets
+            # Absence's access the first time, then keeps whatever is saved for it.
+            if "holidays" in preserve_keys and "holidays" not in preserved and "absence" in full:
+                absence_cell = full["absence"]
+                full["holidays"] = {a: bool(absence_cell.get(a)) for a in ("view", "create", "edit", "delete")}
             saved = stored_action_cells(db, role.id)
             for key, cell in saved.items():
                 if key in full:
@@ -694,5 +721,10 @@ def backfill_role_module_permissions(db: Session) -> None:
                     merged = dict(full[key])
                     merged.update(cell)
                     full[key] = merged
+            # Upcoming Bookings shipped after Rotas and feeds them: a role starts with its
+            # rota access, then keeps whatever is saved for it.
+            if "upcoming_bookings" in full and "upcoming_bookings" not in preserved:
+                rota_cell = full.get("rota") or {}
+                full["upcoming_bookings"] = {a: bool(rota_cell.get(a)) for a in ("view", "create", "edit", "delete")}
         sync_role_permissions_from_matrix(db, role, full)
     db.commit()

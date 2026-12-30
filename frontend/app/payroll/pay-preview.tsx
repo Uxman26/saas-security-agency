@@ -6,35 +6,30 @@ import { AlertTriangle, Clock } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { formatMoney } from '@/lib/rota-shifts-utils';
+import { rotaFixHref } from '@/lib/rota-links';
+import { isCancelledStatus } from '@/lib/rota-shifts-types';
+import { attStatusLabel, formatMoney } from '@/lib/rota-shifts-utils';
 import type { PayrollPreview, PayrollPreviewShift } from '@/lib/types';
 
-export const ATT_LABELS: Record<string, string> = {
+const ATT_LABELS: Record<string, string> = {
   on_time: 'On time',
   late: 'Late',
   absent: 'Absent',
   no_show: 'No show',
-  cancelled: 'Cancelled - Not Paid',
-  cancelled_paid: 'Cancelled - Paid',
+  last_min_cover: 'Last-Minute Booking',
   pending: 'Due today',
   scheduled: 'Upcoming',
 };
 
+/** The outcome of a shift; a cancelled one says what happened. */
+export const attendanceLabel = (s: PayrollPreviewShift) =>
+  isCancelledStatus(s.attendance_status)
+    ? attStatusLabel(s.attendance_status, s.cancel_reason)
+    : ATT_LABELS[s.attendance_status] ?? s.attendance_status;
+
 /** Not due yet: a future shift, or one today nobody has marked. Never "missed". */
 const UPCOMING = new Set(['scheduled', 'pending']);
 export const isUpcoming = (s: PayrollPreviewShift) => !s.payable && UPCOMING.has(s.attendance_status);
-
-function rotaFixHref(sh: PayrollPreviewShift, fix: 'rate' | 'attendance') {
-  if (!sh.rota_plan_id) return '/rota';
-  const q = new URLSearchParams({
-    id: String(sh.rota_plan_id),
-    emp: String(sh.guard_id),
-    date: sh.date,
-    start: sh.shift_start ?? '',
-    fix,
-  });
-  return `/rota/calendar?${q}`;
-}
 
 function ProblemShifts({
   shifts,
@@ -64,12 +59,14 @@ function ProblemShifts({
                 </TableCell>
                 <TableCell className="text-right tabular-nums py-1.5">
                   {sh.hours.toFixed(2)}h
-                  {sh.attendance_status === 'cancelled_paid' ? (
-                    <span className="ml-1 text-xs font-normal text-muted-foreground">agreed</span>
+                  {sh.attendance_status === 'cancelled_paid' || sh.attendance_status === 'last_min_cover' ? (
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">
+                      agreed
+                    </span>
                   ) : null}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground py-1.5">
-                  {sh.attendance_marked ? ATT_LABELS[sh.attendance_status] ?? sh.attendance_status : 'Not marked'}
+                  {sh.attendance_marked ? attendanceLabel(sh) : 'Not marked'}
                 </TableCell>
                 <TableCell className="text-right py-1.5">
                   <Link
@@ -191,7 +188,7 @@ export function PayPreviewDetail({
           <span>
             {preview.upcoming_hours.toFixed(2)} hours across {preview.upcoming_shifts} upcoming shift
             {preview.upcoming_shifts === 1 ? '' : 's'} (today or later) are not in the total yet. They are added as soon
-            as attendance is marked On time, Late or Cancelled - Paid, including shifts marked ahead of their date.
+            as attendance is marked On time, Late or Others - Paid, including shifts marked ahead of their date.
           </span>
         </p>
       )}
@@ -278,8 +275,10 @@ export function PayPreviewDetail({
                       className="text-right tabular-nums"
                       title={
                         sh.attendance_status === 'cancelled_paid'
-                          ? `Agreed on cancellation · ${sh.scheduled_hours.toFixed(2)} rota'd`
-                          : undefined
+                          ? `Agreed hours · ${sh.scheduled_hours.toFixed(2)} rota'd`
+                          : sh.attendance_status === 'last_min_cover'
+                            ? `Last-minute booking · ${sh.scheduled_hours.toFixed(2)} rota'd`
+                            : undefined
                       }
                     >
                       {sh.hours.toFixed(2)}
@@ -295,7 +294,7 @@ export function PayPreviewDetail({
                                 : 'text-muted-foreground'
                           }
                         >
-                          {ATT_LABELS[sh.attendance_status] ?? sh.attendance_status}
+                          {attendanceLabel(sh)}
                         </span>
                       ) : (
                         <span
@@ -306,7 +305,20 @@ export function PayPreviewDetail({
                           Not marked
                         </span>
                       )}
-                      {sh.late_minutes ? <span className="text-muted-foreground"> +{sh.late_minutes}m</span> : null}
+                      {sh.late_minutes ? (
+                        <span className="text-muted-foreground">
+                          {' '}
+                          +{(() => {
+                            const m = Math.max(0, Math.round(Number(sh.late_minutes) || 0));
+                            if (m <= 0) return '';
+                            const h = Math.floor(m / 60);
+                            const rem = m % 60;
+                            if (h === 0) return `${rem}m`;
+                            if (rem === 0) return `${h}h`;
+                            return `${h}h ${rem}m`;
+                          })()}
+                        </span>
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {sh.shift_rate ? `${formatMoney(sh.shift_rate)}${sh.pay_type === 'per_job' ? '/job' : '/hr'}` : '—'}

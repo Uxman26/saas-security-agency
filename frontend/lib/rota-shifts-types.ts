@@ -11,6 +11,10 @@ export type ShiftAdjustment = {
   payableHours?: string;
   /** Early finish only: hours the client invoice bills, as entered. */
   chargeableHours?: string;
+  /** Overtime approved from a staff request: the request it came from. */
+  requestId?: number;
+  /** Approved overtime: where the client invoice stops billing (the end before it when not billed). */
+  billEnd?: string;
 };
 
 export type ShiftType = 'morning' | 'afternoon' | 'evening' | 'night';
@@ -55,7 +59,23 @@ export type ShiftRec = {
   scheduledEnd?: string;
   scheduledStart?: string;
   adjustments?: ShiftAdjustment[];
+  /** Which officer of which upcoming booking this shift came from, as "bookingId:n". */
+  bookingSlot?: string;
+  /** Added from a booking since the last publish, so saving the rota leaves it unpublished. */
+  awaitingPublish?: boolean;
 };
+
+/** A second copy of a shift is a shift of its own, not the booked officer again. */
+export function detachFromBooking(sh: ShiftRec): ShiftRec {
+  if (!sh.bookingSlot && !sh.awaitingPublish) return sh;
+  const copy = { ...sh };
+  delete copy.bookingSlot;
+  delete copy.awaitingPublish;
+  return copy;
+}
+
+/** Planner row that holds shifts nobody is on yet. */
+export const OPEN_EMP_ID = '__open__';
 
 export type EmployeeRec = {
   id: string;
@@ -79,12 +99,51 @@ export type EmployeeRec = {
  * every tally, colour and payable check that already branches on the status string keeps
  * telling paid and unpaid cancellations apart without consulting a second field.
  */
-export type AttStatus = 'on_time' | 'late' | 'absent' | 'no_show' | 'cancelled' | 'cancelled_paid';
+export type AttStatus =
+  | 'on_time'
+  | 'late'
+  | 'absent'
+  | 'no_show'
+  | 'cancelled'
+  | 'cancelled_paid'
+  | 'last_min_cover';
 
 export const CANCELLED_STATUSES: readonly AttStatus[] = ['cancelled', 'cancelled_paid'];
 
+/**
+ * "Others" on the rota: what happened on a shift stored as cancelled / cancelled_paid. The
+ * status alone still decides pay and billing. To offer another reason, add it here and to
+ * CANCEL_REASONS in backend/app/services/cancel_reasons.py.
+ */
+export const CANCEL_REASON_OPTS = [
+  { value: 'cancelled', label: 'Cancelled' },
+  { value: 'fell_asleep', label: 'Fell asleep' },
+  { value: 'late_arrival', label: 'Late arrival' },
+] as const;
+
+export type CancelReason = (typeof CANCEL_REASON_OPTS)[number]['value'];
+
+/** Cancellations recorded before reasons existed read as plain "Cancelled". */
+export function normalizeCancelReason(value: unknown): CancelReason {
+  return CANCEL_REASON_OPTS.find((o) => o.value === value)?.value ?? 'cancelled';
+}
+
+export function cancelReasonLabel(value: unknown): string {
+  const reason = normalizeCancelReason(value);
+  return CANCEL_REASON_OPTS.find((o) => o.value === reason)!.label;
+}
+
 export function isCancelledStatus(s: AttStatus | string | null | undefined): boolean {
   return s === 'cancelled' || s === 'cancelled_paid';
+}
+
+/**
+ * Statuses paid and billed on agreed figures instead of the shift's span: a paid
+ * cancellation, and Last-Minute Booking (client charged the full shift, staff paid only
+ * from the time they arrived).
+ */
+export function hasAgreedHours(s: AttStatus | string | null | undefined): boolean {
+  return s === 'cancelled_paid' || s === 'last_min_cover';
 }
 
 export type AttendanceRec = {
@@ -92,10 +151,16 @@ export type AttendanceRec = {
   hours: string;
   note: string;
   lateMinutes?: number;
-  /** Hours agreed for payment on a paid cancellation. Unset on every other status. */
+  /** Hours agreed for payment on a paid cancellation / Last-Minute Booking. Unset otherwise. */
   paidHours?: string;
-  /** Hours agreed with the client for billing on a paid cancellation. */
+  /** Hours billed to the client on a paid cancellation / Last-Minute Booking. */
   clientHours?: string;
+  /** "Others" (cancelled) only: what happened. */
+  cancelReason?: CancelReason;
+  /** Last-Minute Booking only: when the cover arrived (HH:MM); paid hours are worked out from it. */
+  arrivedAt?: string;
+  /** HH:MM they clocked out (booked off). Unset until a clock out is recorded. */
+  clockOut?: string;
   synced?: boolean;
   empId: string;
   dk: string;

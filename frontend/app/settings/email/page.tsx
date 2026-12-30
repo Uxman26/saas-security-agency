@@ -9,9 +9,10 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { PasswordInput } from '@/components/ui/password-input';
 import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { api } from '@/lib/api';
-import type { EmailConfig, EmailLog } from '@/lib/types';
+import type { EmailConfig, EmailLog, EmailTriggerInfo } from '@/lib/types';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/auth-context';
@@ -23,6 +24,10 @@ const TEMPLATE_LABELS: Record<string, string> = {
   shift_reminder: 'Shift reminder',
   invoice_sent: 'Invoice sent',
   payment_reminder: 'Payment reminder',
+  payment_receipt: 'Payment receipt (invoice)',
+  custom_receipt: 'Custom receipt',
+  custom_receipt_reminder: 'Custom receipt reminder',
+  statement: 'Statement of account',
   appointment: 'Appointment reminder',
   alert: 'System alert',
 };
@@ -31,13 +36,27 @@ const TEMPLATE_VARS: Record<string, string> = {
   shift_reminder: '{date}, {site}, {shift}',
   invoice_sent: '{invoice_number}, {amount}, {due_date}, {client_name}, {company_name}',
   payment_reminder: '{invoice_number}, {amount}, {due_date}, {client_name}, {company_name}',
+  payment_receipt: '{invoice_number}, {amount}',
+  custom_receipt: '{receipt_number}, {amount}',
+  custom_receipt_reminder: '{receipt_number}, {amount}, {due_date}, {due_text}, {client_name}, {company_name}',
+  statement: '{period}, {amount}, {client_name}, {company_name}',
   appointment: '{date}, {time}',
   alert: '{message}',
 };
 
+const AUDIENCE_GROUPS: { id: EmailTriggerInfo['audience']; title: string; hint: string }[] = [
+  { id: 'staff', title: 'Emails to staff', hint: 'Sent to guards and team members.' },
+  { id: 'client', title: 'Emails to clients', hint: 'Invoices, reminders and receipts.' },
+  { id: 'supplier', title: 'Emails to suppliers', hint: 'Payments you make.' },
+  { id: 'internal', title: 'Internal alerts', hint: 'Sent to your admin and escalation contacts.' },
+];
+
 export default function EmailSettingsPage() {
   const { user } = useAuth();
   const canClearLogs = canModule(user, 'email_settings', 'logs_clear');
+  const canEdit = canModule(user, 'email_settings', 'edit');
+  const [triggers, setTriggers] = useState<Record<string, boolean>>({});
+  const [savingTrigger, setSavingTrigger] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('config');
   const [config, setConfig] = useState<EmailConfig | null>(null);
   const [logs, setLogs] = useState<EmailLog[]>([]);
@@ -52,6 +71,11 @@ export default function EmailSettingsPage() {
   const [smtpPassword, setSmtpPassword] = useState('');
   const [smtpFrom, setSmtpFrom] = useState('');
   const [smtpFromName, setSmtpFromName] = useState('');
+  const [smtpCcEmail, setSmtpCcEmail] = useState('');
+  const [saveToSent, setSaveToSent] = useState(true);
+  const [imapServer, setImapServer] = useState('');
+  const [imapPort, setImapPort] = useState('');
+  const [imapFolder, setImapFolder] = useState('');
   const [savingSmtp, setSavingSmtp] = useState(false);
   const [clearingLogs, setClearingLogs] = useState(false);
 
@@ -59,11 +83,17 @@ export default function EmailSettingsPage() {
     api.email.config().then((c) => {
       setConfig(c);
       setTemplates(c.templates || {});
+      setTriggers(c.triggers || {});
       setSmtpServer(c.mail_server || '');
       setSmtpPort(c.mail_port != null ? String(c.mail_port) : '');
       setSmtpUsername(c.mail_username || '');
       setSmtpFrom(c.mail_from || '');
       setSmtpFromName(c.mail_from_name || '');
+      setSmtpCcEmail(c.mail_cc_email || '');
+      setSaveToSent(c.save_to_sent !== false);
+      setImapServer(c.imap_server || '');
+      setImapPort(c.imap_port != null ? String(c.imap_port) : '');
+      setImapFolder(c.imap_sent_folder || '');
       setSmtpPassword('');
     }).catch(() => {});
     api.email.logs().then(setLogs).catch(() => {});
@@ -85,6 +115,16 @@ export default function EmailSettingsPage() {
       toast.warning('Enter a valid port number');
       return;
     }
+    const ccEmail = smtpCcEmail.trim();
+    if (ccEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ccEmail)) {
+      toast.warning('Enter a valid CC email address');
+      return;
+    }
+    const imapPortNum = imapPort.trim() ? parseInt(imapPort.trim(), 10) : 0;
+    if (imapPort.trim() && (Number.isNaN(imapPortNum) || imapPortNum <= 0 || imapPortNum > 65535)) {
+      toast.warning('Enter a valid IMAP port number');
+      return;
+    }
     setSavingSmtp(true);
     try {
       const updated = await api.email.updateConfig({
@@ -93,6 +133,11 @@ export default function EmailSettingsPage() {
         mail_username: smtpUsername.trim(),
         mail_from: smtpFrom.trim() || undefined,
         mail_from_name: smtpFromName.trim() || undefined,
+        mail_cc_email: ccEmail,
+        save_to_sent: saveToSent,
+        imap_server: imapServer.trim(),
+        imap_port: imapPortNum,
+        imap_sent_folder: imapFolder.trim(),
         ...(smtpPassword.trim() ? { mail_password: smtpPassword } : {}),
       });
       setConfig(updated);
@@ -101,6 +146,11 @@ export default function EmailSettingsPage() {
       setSmtpUsername(updated.mail_username || '');
       setSmtpFrom(updated.mail_from || '');
       setSmtpFromName(updated.mail_from_name || '');
+      setSmtpCcEmail(updated.mail_cc_email || '');
+      setSaveToSent(updated.save_to_sent !== false);
+      setImapServer(updated.imap_server || '');
+      setImapPort(updated.imap_port != null ? String(updated.imap_port) : '');
+      setImapFolder(updated.imap_sent_folder || '');
       setSmtpPassword('');
       toast.success('SMTP settings saved');
     } catch (e) {
@@ -121,6 +171,29 @@ export default function EmailSettingsPage() {
       toast.error('Save failed');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const toggleTrigger = async (keys: string[], on: boolean) => {
+    const prev = triggers;
+    const patch = Object.fromEntries(keys.map((k) => [k, on]));
+    setTriggers((t) => ({ ...t, ...patch }));
+    setSavingTrigger(keys.length === 1 ? keys[0] : '*');
+    try {
+      const updated = await api.email.updateConfig({ triggers: patch });
+      setConfig(updated);
+      setTriggers(updated.triggers || {});
+      if (keys.length === 1) {
+        const label = config?.trigger_catalog?.find((t) => t.key === keys[0])?.label ?? 'Email';
+        toast.success(`${label} ${on ? 'turned on' : 'turned off'}`);
+      } else {
+        toast.success(on ? 'All emails turned on' : 'All emails turned off');
+      }
+    } catch (e) {
+      setTriggers(prev);
+      toast.error(e instanceof Error ? e.message : 'Could not save');
+    } finally {
+      setSavingTrigger(null);
     }
   };
 
@@ -180,7 +253,7 @@ export default function EmailSettingsPage() {
             tabs={[
               { id: 'config', label: 'Configuration' },
               { id: 'templates', label: 'Templates' },
-              { id: 'triggers', label: 'Triggers' },
+              { id: 'triggers', label: 'Triggers (on/off)' },
               { id: 'test', label: 'Test send' },
               { id: 'logs', label: 'Logs' },
             ]}
@@ -192,7 +265,7 @@ export default function EmailSettingsPage() {
             <div className="grid gap-4">
               <Card>
                 <CardHeader><CardTitle>SMTP status</CardTitle></CardHeader>
-                <CardContent className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <CardContent className="grid grid-cols-2 gap-4 max-sm:gap-3 lg:grid-cols-4 [&>*]:min-w-0">
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-muted-foreground">Status</p>
                     <p className={cn('font-medium mt-1', config?.smtp_configured ? 'text-green-600 dark:text-green-400' : 'text-amber-600 dark:text-amber-400')}>
@@ -201,11 +274,15 @@ export default function EmailSettingsPage() {
                   </div>
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-muted-foreground">From address</p>
-                    <p className="font-medium mt-1 text-sm">{config?.mail_from || '—'}</p>
+                    <p className="font-medium mt-1 text-sm break-all">{config?.mail_from || '—'}</p>
                   </div>
                   <div className="rounded-lg border p-4">
                     <p className="text-xs text-muted-foreground">From name</p>
                     <p className="font-medium mt-1 text-sm">{config?.mail_from_name || '—'}</p>
+                  </div>
+                  <div className="rounded-lg border p-4">
+                    <p className="text-xs text-muted-foreground">CC on invoice emails</p>
+                    <p className="font-medium mt-1 text-sm break-all">{config?.mail_cc_email || '—'}</p>
                   </div>
                 </CardContent>
               </Card>
@@ -277,6 +354,73 @@ export default function EmailSettingsPage() {
                       placeholder="Your Company Ltd"
                     />
                   </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="smtp_cc_email">CC email (invoices)</Label>
+                    <Input
+                      id="smtp_cc_email"
+                      type="email"
+                      value={smtpCcEmail}
+                      onChange={(e) => setSmtpCcEmail(e.target.value)}
+                      placeholder="you@yourcompany.com"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Copied automatically on every invoice and payment reminder email. Leave blank to turn off.
+                    </p>
+                  </div>
+                  <div className="space-y-3 rounded-lg border p-4">
+                    <label className="flex items-start gap-3 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1 rounded border"
+                        checked={saveToSent}
+                        onChange={(e) => setSaveToSent(e.target.checked)}
+                      />
+                      <span>
+                        <span className="font-medium">Keep a copy in my Sent folder</span>
+                        <span className="block text-xs text-muted-foreground">
+                          SMTP only delivers a message; it does not save it to your mailbox. With this on, ControlOps also
+                          files each sent email in your Sent folder (over IMAP, using the same username and password) so it
+                          shows in Apple Mail, Spark, Outlook and webmail. Gmail and Microsoft 365 already do this themselves.
+                        </span>
+                      </span>
+                    </label>
+                    {saveToSent ? (
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="space-y-1.5 sm:col-span-2">
+                          <Label htmlFor="imap_server">IMAP server</Label>
+                          <Input
+                            id="imap_server"
+                            value={imapServer}
+                            onChange={(e) => setImapServer(e.target.value)}
+                            placeholder={smtpServer ? smtpServer.replace(/^smtp[.-]/i, 'imap.') : 'imap.example.com'}
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="imap_port">IMAP port</Label>
+                          <Input
+                            id="imap_port"
+                            inputMode="numeric"
+                            value={imapPort}
+                            onChange={(e) => setImapPort(e.target.value)}
+                            placeholder="993"
+                          />
+                        </div>
+                        <div className="space-y-1.5 sm:col-span-3">
+                          <Label htmlFor="imap_folder">Sent folder name</Label>
+                          <Input
+                            id="imap_folder"
+                            value={imapFolder}
+                            onChange={(e) => setImapFolder(e.target.value)}
+                            placeholder="Detected automatically (for example Sent or Sent Items)"
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Leave all three blank to work them out from your SMTP server. Filing is best effort: if your mail
+                            server refuses it, the email is still delivered.
+                          </p>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                   <Button
                     className="bg-primary hover:bg-primary-hover text-primary-foreground"
                     onClick={() => void saveSmtp()}
@@ -315,23 +459,100 @@ export default function EmailSettingsPage() {
           )}
 
           {tab === 'triggers' && (
-            <Card>
-              <CardHeader><CardTitle>Automatic triggers</CardTitle></CardHeader>
-              <CardContent className="grid gap-4 sm:grid-cols-3">
-                <div className="rounded-lg border p-4">
-                  <p className="font-medium text-sm">Shift reminder</p>
-                  <p className="text-sm text-muted-foreground mt-1">Email to staff when a shift is created for today or tomorrow.</p>
-                </div>
-                <div className="rounded-lg border p-4">
-                  <p className="font-medium text-sm">Invoice sent</p>
-                  <p className="text-sm text-muted-foreground mt-1">Email to client when an invoice is marked Sent.</p>
-                </div>
-                <div className="rounded-lg border p-4">
-                  <p className="font-medium text-sm">Payment reminder</p>
-                  <p className="text-sm text-muted-foreground mt-1">Every morning, invoices past their due date turn Overdue and the client is emailed one reminder with the invoice attached.</p>
-                </div>
-              </CardContent>
-            </Card>
+            <div className="grid gap-4">
+              <Card>
+                <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between space-y-0">
+                  <div className="space-y-1">
+                    <CardTitle>Email on / off</CardTitle>
+                    <p className="text-sm text-muted-foreground max-w-2xl">
+                      Choose which emails ControlOps sends. <strong>Automatic</strong> emails are skipped quietly when turned off.
+                      <strong> Manual</strong> emails are the ones someone sends with a button; when turned off, that button shows a message instead of sending.
+                      Test emails from the Test send tab always go out.
+                    </p>
+                  </div>
+                  {canEdit && (config?.trigger_catalog?.length ?? 0) > 0 ? (
+                    <div className="flex shrink-0 gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={savingTrigger !== null}
+                        onClick={() => void toggleTrigger((config?.trigger_catalog ?? []).map((t) => t.key), true)}
+                      >
+                        All on
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={savingTrigger !== null}
+                        onClick={() =>
+                          toast.confirm('Turn off all emails?', () => void toggleTrigger((config?.trigger_catalog ?? []).map((t) => t.key), false), {
+                            label: 'Turn all off',
+                            description: 'Staff, clients and suppliers will not receive any emails from ControlOps until you turn them back on.',
+                          })
+                        }
+                      >
+                        All off
+                      </Button>
+                    </div>
+                  ) : null}
+                </CardHeader>
+                {!config?.enabled || !config?.smtp_configured ? (
+                  <CardContent>
+                    <p className="text-sm text-amber-600 dark:text-amber-400">
+                      {!config?.enabled
+                        ? 'The Email module is disabled for your account, so no emails are sent whatever these switches say.'
+                        : 'SMTP is not configured yet, so no emails are sent. Set it up on the Configuration tab.'}
+                    </p>
+                  </CardContent>
+                ) : null}
+              </Card>
+
+              {AUDIENCE_GROUPS.map((group) => {
+                const items = (config?.trigger_catalog ?? []).filter((t) => t.audience === group.id);
+                if (items.length === 0) return null;
+                return (
+                  <Card key={group.id}>
+                    <CardHeader>
+                      <CardTitle>{group.title}</CardTitle>
+                      <p className="text-sm text-muted-foreground">{group.hint}</p>
+                    </CardHeader>
+                    <CardContent className="divide-y rounded-lg border p-0">
+                      {items.map((t) => {
+                        const on = triggers[t.key] !== false;
+                        const id = `email-trigger-${t.key}`;
+                        return (
+                          <div key={t.key} className="flex items-start justify-between gap-4 p-4">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Label htmlFor={id} className="font-medium text-sm">{t.label}</Label>
+                                <span
+                                  className={cn(
+                                    'rounded-full px-2 py-0.5 text-[11px] font-medium',
+                                    t.mode === 'automatic'
+                                      ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+                                      : 'bg-muted text-muted-foreground'
+                                  )}
+                                >
+                                  {t.mode === 'automatic' ? 'Automatic' : 'Manual'}
+                                </span>
+                              </div>
+                              <p className="text-sm text-muted-foreground">{t.description}</p>
+                            </div>
+                            <Switch
+                              id={id}
+                              checked={on}
+                              disabled={!canEdit || savingTrigger !== null}
+                              onCheckedChange={(v) => void toggleTrigger([t.key], v)}
+                              aria-label={`${t.label}: ${on ? 'on' : 'off'}`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
           )}
 
           {tab === 'test' && (

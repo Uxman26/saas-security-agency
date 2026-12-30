@@ -10,6 +10,7 @@ import {
   Building2,
   Calendar,
   CalendarClock,
+  CalendarPlus,
   ChevronDown,
   ClipboardList,
   Clock,
@@ -17,9 +18,12 @@ import {
   FilePlus,
   FileText,
   FolderOpen,
+  CalendarOff,
   Gift,
+  Landmark,
   LayoutDashboard,
   type LucideIcon,
+  Plane,
   Mail,
   MapPin,
   MapPinned,
@@ -28,6 +32,7 @@ import {
   Receipt,
   Repeat,
   ScrollText,
+  ReceiptText,
   Settings,
   Shield,
   ShieldAlert,
@@ -36,6 +41,7 @@ import {
   UserCircle,
   UserCog,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useModuleLabel } from '@/lib/module-i18n';
@@ -46,6 +52,8 @@ import { isAdminNavActive } from '@/lib/admin-nav';
 import { storageGet, storageSet } from '@/lib/safe-storage';
 
 const ICON_MAP: Record<string, LucideIcon> = {
+  CalendarOff,
+  Plane,
   LayoutDashboard,
   Users,
   FolderOpen,
@@ -57,6 +65,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   ClipboardList,
   Calendar,
   CalendarClock,
+  CalendarPlus,
   MapPinned,
   AlertTriangle,
   ShieldAlert,
@@ -66,6 +75,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   FileText,
   FilePlus,
   ScrollText,
+  ReceiptText,
   CreditCard,
   Receipt,
   Gift,
@@ -74,6 +84,13 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Store,
   Repeat,
   BookOpen,
+};
+
+/** Sections whose heading carries an icon. */
+const SECTION_ICONS: Record<string, LucideIcon> = {
+  sectionPayroll: Wallet,
+  sectionInvoicing: FileText,
+  sectionAccounts: Landmark,
 };
 
 const COLLAPSE_KEY = 'controlops-sidebar-collapsed-sections';
@@ -164,11 +181,11 @@ function SectionHeading({
       onClick={onToggle}
       aria-expanded={open}
       className={cn(
-        'group/sh flex w-full items-center gap-2 rounded-md px-2.5 pt-2 pb-1.5 text-start transition-colors',
-        'text-[11px] font-semibold uppercase tracking-[0.08em]',
-        'text-sidebar-foreground/55 hover:text-sidebar-foreground',
+        'group/sh mt-2 flex w-full items-center gap-2 rounded-md border px-2.5 py-1.5 text-start transition-colors',
+        'text-[11px] font-bold uppercase tracking-[0.08em]',
+        'border-sidebar-border bg-sidebar-accent/70 text-sidebar-foreground hover:bg-sidebar-accent',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring',
-        hasActive && 'text-sidebar-foreground/80'
+        hasActive && 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15'
       )}
     >
       {leading}
@@ -274,6 +291,7 @@ export function TenantSidebarNav({
       {sections.map((section) => {
         const open = isOpen(section.titleKey);
         const hasActive = section.titleKey === activeSectionKey;
+        const SectionIcon = SECTION_ICONS[section.titleKey];
         return (
           <div key={section.titleKey} className="min-w-0">
             <SectionHeading
@@ -284,6 +302,8 @@ export function TenantSidebarNav({
               leading={
                 section.titleKey === 'sectionSettings' ? (
                   <Settings className="size-3.5 shrink-0 opacity-80" aria-hidden />
+                ) : SectionIcon ? (
+                  <SectionIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
                 ) : undefined
               }
             />

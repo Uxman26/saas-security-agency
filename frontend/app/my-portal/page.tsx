@@ -23,6 +23,7 @@ import {
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
+import { incidentLocationName } from '@/lib/incident-location';
 import { useAuth } from '@/contexts/auth-context';
 import { can, canModule } from '@/lib/permissions';
 import { localDateKey, localDateOffset } from '@/lib/date-format';
@@ -35,10 +36,12 @@ import type {
   Site,
 } from '@/lib/types';
 import { AlertTriangle, CalendarDays, Clock, MapPin, MapPinned, UserCircle } from 'lucide-react';
-import { toast } from '@/lib/toast';
+import { toast, toastMutationError } from '@/lib/toast';
+import { OvertimeStatusPill, RequestOvertimeDialog, otMins } from '@/components/overtime/overtime-parts';
+import type { OvertimeRequest } from '@/lib/types';
 import { PortalSiteSwitcher, usePortalSiteScope } from '@/components/portal-site-switcher';
 
-type Tab = 'sites' | 'current' | 'upcoming' | 'previous' | 'hours' | 'patrol' | 'incidents';
+type Tab = 'sites' | 'current' | 'upcoming' | 'previous' | 'hours' | 'patrol' | 'incidents' | 'overtime';
 
 export default function MyPortalPage() {
   const { user } = useAuth();
@@ -83,6 +86,7 @@ export default function MyPortalPage() {
           ? [{ id: 'patrol' as const, label: canPatrolToday ? 'Today patrol' : 'Patrol compliance' }]
           : []),
         ...(canIncidentRead || canIncidentWrite ? [{ id: 'incidents' as const, label: 'Incidents' }] : []),
+        ...(isStaff && canRotaCurrent ? [{ id: 'overtime' as const, label: 'My overtime' }] : []),
       ],
     [
       canRotaCurrent,
@@ -93,6 +97,7 @@ export default function MyPortalPage() {
       canPatrolToday,
       canIncidentRead,
       canIncidentWrite,
+      isStaff,
     ]
   );
 
@@ -107,8 +112,36 @@ export default function MyPortalPage() {
   const [patrolToday, setPatrolToday] = useState<PatrolToday | null>(null);
   const [compliance, setCompliance] = useState<PatrolComplianceRow[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [incidentLocations, setIncidentLocations] = useState<Record<number, string>>({});
   const [raiseOpen, setRaiseOpen] = useState(false);
   const [incForm, setIncForm] = useState({ notes: '', site_id: '', latitude: '', longitude: '' });
+  const [otRequests, setOtRequests] = useState<OvertimeRequest[]>([]);
+  const [otShift, setOtShift] = useState<RotaDetail | null>(null);
+  const loadOvertime = useCallback(async () => {
+    if (!isStaff) return;
+    try {
+      setOtRequests(await api.overtimeRequests.list());
+    } catch {
+      setOtRequests([]);
+    }
+  }, [isStaff]);
+  /** The live request for each shift: pending or decided, newest first. */
+  const otByShift = useMemo(() => {
+    const m = new Map<number, OvertimeRequest>();
+    for (const r of otRequests) {
+      if (r.assignment_id && r.status !== 'cancelled' && !m.has(r.assignment_id)) m.set(r.assignment_id, r);
+    }
+    return m;
+  }, [otRequests]);
+  const cancelOvertime = async (r: OvertimeRequest) => {
+    try {
+      await api.overtimeRequests.cancel(r.id);
+      toast.success('Overtime request cancelled');
+      void loadOvertime();
+    } catch (e) {
+      toastMutationError(e);
+    }
+  };
 
   const today = localDateKey();
   const weekAgo = localDateOffset(-7);
@@ -123,6 +156,22 @@ export default function MyPortalPage() {
     () => (siteId == null ? incidents : incidents.filter((i) => i.site_id === siteId)),
     [incidents, siteId]
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const next: Record<number, string> = {};
+      for (const inc of incidents) {
+        const name = await incidentLocationName(inc.latitude, inc.longitude);
+        next[inc.id] = name || '';
+        if (cancelled) return;
+      }
+      if (!cancelled) setIncidentLocations(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [incidents]);
 
   useEffect(() => {
     if (!tabs.some((t) => t.id === tab)) setTab((tabs[0]?.id as Tab) ?? 'sites');
@@ -142,12 +191,16 @@ export default function MyPortalPage() {
     try {
       if (tab === 'sites') {
         // Header switcher loads sites once on mount; no second round-trip here.
+      } else if (tab === 'overtime') {
+        await loadOvertime();
       } else if (tab === 'current') {
         setRota(await api.portal.rotaCurrent(siteId ?? undefined));
+        void loadOvertime();
       } else if (tab === 'upcoming') {
         setRota(await api.portal.rotaUpcoming(siteId ?? undefined));
       } else if (tab === 'previous') {
         setRota(await api.portal.rotaPrevious(siteId ?? undefined));
+        void loadOvertime();
       } else if (tab === 'hours') {
         if (period === 'custom' && (!customStart || !customEnd)) {
           setHours(null);
@@ -190,6 +243,7 @@ export default function MyPortalPage() {
     weekAgo,
     today,
     siteId,
+    loadOvertime,
   ]);
 
   useEffect(() => {
@@ -331,6 +385,7 @@ export default function MyPortalPage() {
                           <TableHead>Site</TableHead>
                           <TableHead>Shift</TableHead>
                           <TableHead className="text-right">Hours</TableHead>
+                          {isStaff && tab !== 'upcoming' ? <TableHead>Overtime</TableHead> : null}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -343,6 +398,34 @@ export default function MyPortalPage() {
                               {r.shift_start || '—'} – {r.shift_end || '—'}
                             </TableCell>
                             <TableCell className="text-right tabular-nums">{r.hours.toFixed(2)}</TableCell>
+                            {isStaff && tab !== 'upcoming' ? (
+                              <TableCell>
+                                {(() => {
+                                  const req = otByShift.get(r.id);
+                                  if (req && req.status !== 'rejected') {
+                                    return (
+                                      <span className="inline-flex items-center gap-1.5">
+                                        <OvertimeStatusPill r={{ ...req, payroll_review: false }} />
+                                        <span className="text-xs tabular-nums text-muted-foreground">
+                                          +{otMins(req.status === 'approved' ? req.approved_minutes : req.requested_minutes)}
+                                        </span>
+                                      </span>
+                                    );
+                                  }
+                                  // Shown once the shift day has started. A clocked-in guard may ask to finish later today.
+                                  if (r.date > today || !r.shift_start || !r.shift_end) return null;
+                                  return (
+                                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                                      {req ? <OvertimeStatusPill r={{ ...req, payroll_review: false }} /> : null}
+                                      <Button size="sm" variant="outline" onClick={() => setOtShift(r)}>
+                                        <Clock className="size-3.5" />
+                                        Request overtime
+                                      </Button>
+                                    </span>
+                                  );
+                                })()}
+                              </TableCell>
+                            ) : null}
                           </TableRow>
                         ))}
                       </TableBody>
@@ -523,6 +606,69 @@ export default function MyPortalPage() {
             </Card>
           )}
 
+          {tab === 'overtime' && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Clock className="size-5 text-primary" />
+                  My overtime requests
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <p className="text-sm text-muted-foreground">
+                  To ask for overtime, open Current rota or Previous rota and choose Request overtime on the shift.
+                </p>
+                {otRequests.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">You have not requested any overtime.</p>
+                ) : (
+                  <div className="overflow-x-auto rounded-md border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Date</TableHead>
+                          <TableHead>Site</TableHead>
+                          <TableHead>Shift</TableHead>
+                          <TableHead>Finished</TableHead>
+                          <TableHead>Overtime</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {otRequests.map((r) => (
+                          <TableRow key={r.id}>
+                            <TableCell>{r.shift_date}</TableCell>
+                            <TableCell>{r.site_name}</TableCell>
+                            <TableCell className="tabular-nums">
+                              {r.shift_start} – {r.scheduled_end}
+                            </TableCell>
+                            <TableCell className="tabular-nums">{r.approved_end || r.requested_end}</TableCell>
+                            <TableCell className="tabular-nums font-medium">
+                              +{otMins(r.status === 'approved' ? r.approved_minutes : r.requested_minutes)}
+                            </TableCell>
+                            <TableCell>
+                              <OvertimeStatusPill r={{ ...r, payroll_review: false }} />
+                              {r.review_note ? (
+                                <p className="mt-1 max-w-[260px] text-xs text-muted-foreground">{r.review_note}</p>
+                              ) : null}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {r.status === 'pending' ? (
+                                <Button size="sm" variant="ghost" onClick={() => void cancelOvertime(r)}>
+                                  Cancel
+                                </Button>
+                              ) : null}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           {tab === 'incidents' && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between gap-2">
@@ -542,6 +688,7 @@ export default function MyPortalPage() {
                     <TableRow>
                       <TableHead>When</TableHead>
                       <TableHead>Site</TableHead>
+                      <TableHead>Location</TableHead>
                       <TableHead>Notes</TableHead>
                       <TableHead>Status</TableHead>
                     </TableRow>
@@ -551,13 +698,23 @@ export default function MyPortalPage() {
                       <TableRow key={inc.id}>
                         <TableCell className="text-xs whitespace-nowrap">{new Date(inc.occurred_at).toLocaleString()}</TableCell>
                         <TableCell>{inc.site_name || '—'}</TableCell>
+                        <TableCell
+                          className="max-w-[14rem] truncate text-xs"
+                          title={incidentLocations[inc.id] || undefined}
+                        >
+                          {inc.latitude != null && inc.longitude != null
+                            ? (incidentLocations[inc.id] === undefined
+                              ? 'Looking up address…'
+                              : incidentLocations[inc.id] || 'Address unavailable')
+                            : '—'}
+                        </TableCell>
                         <TableCell className="max-w-xs truncate">{inc.notes}</TableCell>
                         <TableCell className="capitalize text-xs">{inc.status}</TableCell>
                       </TableRow>
                     ))}
                     {visibleIncidents.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={4} className="text-center text-muted-foreground py-8">
+                        <TableCell colSpan={5} className="text-center text-muted-foreground py-8">
                           No incidents yet.
                         </TableCell>
                       </TableRow>
@@ -615,6 +772,25 @@ export default function MyPortalPage() {
             </DialogContent>
           </Dialog>
         </ModulePage>
+        <RequestOvertimeDialog
+          shift={
+            otShift
+              ? {
+                  assignment_id: otShift.id,
+                  site_name: otShift.site_name,
+                  date: String(otShift.date),
+                  shift_start: otShift.shift_start || '',
+                  shift_end: otShift.shift_end || '',
+                }
+              : null
+          }
+          open={!!otShift}
+          onOpenChange={(v) => !v && setOtShift(null)}
+          onDone={() => {
+            setOtShift(null);
+            void loadOvertime();
+          }}
+        />
       </AppShell>
     </ProtectedRoute>
   );

@@ -13,12 +13,19 @@ export function SignaturePad({
   label = 'Digital signature',
   className,
   height = 180,
+  liveUpdate = false,
 }: {
   value?: string | null;
   onChange: (dataUrl: string | null) => void;
   label?: string;
   className?: string;
   height?: number;
+  /**
+   * Report the signature as soon as each stroke ends, not only after Confirm. A signature
+   * that was drawn but never confirmed otherwise reaches the form as nothing at all, and
+   * the report is rejected (or saved) as unsigned.
+   */
+  liveUpdate?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [strokes, setStrokes] = useState<Point[][]>([]);
@@ -26,6 +33,8 @@ export function SignaturePad({
   const [drawing, setDrawing] = useState(false);
   const [confirmed, setConfirmed] = useState<string | null>(value?.startsWith('data:image') ? value : null);
   const active = useRef<Point[]>([]);
+  /** What live mode last reported, so the echoed value is not mistaken for a loaded signature. */
+  const lastEmitted = useRef<string | null>(null);
 
   const redraw = useCallback((all: Point[][]) => {
     const canvas = canvasRef.current;
@@ -62,13 +71,28 @@ export function SignaturePad({
   }, [strokes, confirmed, redraw]);
 
   useEffect(() => {
+    // In live mode the parent hands our own drawing straight back; adopting it would flip
+    // the pad to its "confirmed" image after the first stroke.
+    if (liveUpdate && value === lastEmitted.current) return;
     if (value?.startsWith('data:image')) setConfirmed(value);
-  }, [value]);
+  }, [value, liveUpdate]);
 
   const pos = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
     const rect = e.currentTarget.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
+
+  /** Push what is on the canvas to the form (live mode only). */
+  const emitLive = useCallback(
+    (strokeCount: number) => {
+      if (!liveUpdate) return;
+      const canvas = canvasRef.current;
+      const next = strokeCount > 0 && canvas ? canvas.toDataURL('image/png') : null;
+      lastEmitted.current = next;
+      onChange(next);
+    },
+    [liveUpdate, onChange],
+  );
 
   const clear = () => {
     setStrokes([]);
@@ -92,7 +116,10 @@ export function SignaturePad({
       const next = prev.slice(0, -1);
       const last = prev[prev.length - 1];
       setUndone((u) => [...u, last]);
-      requestAnimationFrame(() => redraw(next));
+      requestAnimationFrame(() => {
+        redraw(next);
+        emitLive(next.length);
+      });
       return next;
     });
   };
@@ -104,7 +131,10 @@ export function SignaturePad({
       const rest = u.slice(0, -1);
       setStrokes((s) => {
         const next = [...s, last];
-        requestAnimationFrame(() => redraw(next));
+        requestAnimationFrame(() => {
+          redraw(next);
+          emitLive(next.length);
+        });
         return next;
       });
       return rest;
@@ -146,6 +176,8 @@ export function SignaturePad({
               if (active.current.length) {
                 setStrokes((s) => [...s, active.current]);
                 setUndone([]);
+                // The canvas already shows the finished stroke (drawn on every move).
+                emitLive(1);
               }
               active.current = [];
             }}

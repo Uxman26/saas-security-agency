@@ -1,5 +1,5 @@
 'use client';
-import { invoiceStatusColors } from '@/lib/invoice-status-colors';
+import { invoiceDisplayStatus, invoiceStatusColors } from '@/lib/invoice-status-colors';
 import { InlineKpiTableSkeleton } from '@/components/skeletons';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -15,10 +15,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
-import type { Invoice, Client, Site, Guard } from '@/lib/types';
+import type { Invoice, Client, DirectoryContractorList, Site, Guard } from '@/lib/types';
 import { SortableHead, TablePaginationBar } from '@/components/table-controls';
 import { DEFAULT_TABLE_PAGE_SIZE, NEW_ROW_HIGHLIGHT_CLASS, useScrollToNewRow, useTableList, useTableSort } from '@/lib/use-table-list';
-import { Building2, CalendarDays, Clock, Coffee, Filter, PoundSterling, Users, FileText, Landmark, Zap, Trash2, Eye, Pencil, Download, Copy, CreditCard, AlertTriangle, BadgePoundSterling, CheckCircle2, FilePlus2, Hash, ReceiptText, Wallet, FileMinus2, Send, Undo2 } from 'lucide-react';
+import { CalendarDays, Clock, Coffee, Filter, PoundSterling, FileText, Landmark, Zap, Trash2, Eye, Pencil, Download, Copy, CreditCard, AlertTriangle, BadgePoundSterling, CheckCircle2, FilePlus2, Hash, ReceiptText, Wallet, FileMinus2, Send, Undo2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/contexts/auth-context';
 import { can, canModule } from '@/lib/permissions';
@@ -26,6 +26,7 @@ import { canSendInvoiceReminder, formatDueCountdown, invoiceFilename, invoiceLab
 import { downloadBlob } from '@/lib/download-blob';
 import { SendDocumentDialog, type SendDocumentRequest } from '@/components/finance/send-document-dialog';
 import { ReminderPreviewDialog } from '@/components/invoices/reminder-preview-dialog';
+import { ClientInvoicesImageButton } from '@/components/invoices/client-invoices-image-button';
 import { useInvoiceHoverPreview } from '@/components/invoices/invoice-hover-preview';
 import { invoiceSendRequest, receiptSendRequest } from '@/lib/invoice-send';
 import { formatDateUK, localDateKey, localDateOffset } from '@/lib/date-format';
@@ -47,8 +48,10 @@ import {
 import { StatusPieChart } from '@/components/charts/status-chart';
 import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { saveRecordNavOrder } from '@/components/record-nav';
 import { DueDateField } from '@/components/invoices/due-date-field';
 import {
+  BILL_TO_ICONS,
   BillToTabs,
   CurrencySelect,
   INVOICE_DIALOG_BODY_CLASS,
@@ -60,13 +63,15 @@ import {
   InvoiceBankSelect,
   LineItemsEditor,
   bankPayload,
-  rememberBankChoice,
+  billToPayload,
+  contractorBillOptions,
   invoiceNumberHint,
   useNextInvoiceNumber,
   addLinePayload,
   isBlankLine,
   linePayload,
   lineSiteOptions,
+  type BillTo,
   type FormLine,
 } from '@/components/invoices/invoice-form-dialog';
 import {
@@ -147,18 +152,22 @@ export default function InvoicesPage() {
   const [loading, setLoading] = useState(true);
   const [genOpen, setGenOpen] = useState(false);
   // Site is the usual way to raise a rota invoice, so the dialog starts there.
-  const [genMode, setGenMode] = useState<'client' | 'site'>('site');
+  const [genMode, setGenMode] = useState<BillTo>('site');
   const [genClientId, setGenClientId] = useState('');
   const [genSiteId, setGenSiteId] = useState('');
+  const [genContractorId, setGenContractorId] = useState('');
+  const genTargetId = genMode === 'contractor' ? genContractorId : genMode === 'site' ? genSiteId : genClientId;
+  const [contractors, setContractors] = useState<DirectoryContractorList[]>([]);
   const [genStart, setGenStart] = useState('');
   const [genEnd, setGenEnd] = useState('');
   const [genDueDate, setGenDueDate] = useState(() => localDateOffset(30));
   const [genInvoiceNumber, setGenInvoiceNumber] = useState('');
   // Each client / site carries its own number sequence; the next one is filled in.
-  const { last: genLastNumber, resetSuggestion: resetGenNumber } = useNextInvoiceNumber({
+  const { last: genLastNumber, lastBank: genCustomerLastBank, resetSuggestion: resetGenNumber } = useNextInvoiceNumber({
     enabled: genOpen,
     clientId: genMode === 'client' ? genClientId : undefined,
     siteId: genMode === 'site' ? genSiteId : undefined,
+    contractorId: genMode === 'contractor' ? genContractorId : undefined,
     value: genInvoiceNumber,
     onChange: setGenInvoiceNumber,
   });
@@ -261,8 +270,10 @@ export default function InvoicesPage() {
   );
 
   useEffect(() => {
+    if (genOpen) api.directoryContractors.getContractors({ is_active: true }).then(setContractors).catch(() => {});
     if (genOpen && guards.length === 0) api.guards.list().then(setGuards).catch(() => {});
   }, [genOpen, guards.length]);
+  const contractorOptions = useMemo(() => contractorBillOptions(contractors), [contractors]);
   const genGuardOptions = useMemo(() => guards.map((g) => ({ value: String(g.id), label: g.full_name })), [guards]);
   const genLineSiteOptions = useMemo(() => lineSiteOptions(sites, clients, genClientId), [sites, clients, genClientId]);
 
@@ -299,7 +310,7 @@ export default function InvoicesPage() {
     setGenLoading(true);
     try {
       const inv = await api.invoices.create({
-        ...(genMode === 'site' ? { site_id: parseInt(genSiteId, 10) } : { client_id: parseInt(genClientId, 10) }),
+        ...billToPayload(genMode, { clientId: genClientId, siteId: genSiteId, contractorId: genContractorId }),
         // Optional: left blank, the server takes the period from the line dates.
         period_start: genStart || genEnd || undefined,
         period_end: genEnd || genStart || undefined,
@@ -309,7 +320,6 @@ export default function InvoicesPage() {
         ...(genBankId ? bankPayload(genBankId) : {}),
         lines: manual.map((l) => linePayload(l, forcedSite)),
       });
-      rememberBankChoice(genBankId);
       setGenOpen(false);
       setGenLines([]);
       loadInvoices();
@@ -326,8 +336,7 @@ export default function InvoicesPage() {
   };
 
   const handleGenerate = async (force = false) => {
-    if (genMode === 'client' && !genClientId) return;
-    if (genMode === 'site' && !genSiteId) return;
+    if (!genTargetId) return;
     if (genStart && genEnd && genStart > genEnd) {
       toast.error('Period start cannot be after period end');
       return;
@@ -359,18 +368,19 @@ export default function InvoicesPage() {
         ...toWorkFilterParams(genNarrow),
         ...(genMode === 'client' ? { client_id: parseInt(genClientId, 10) } : {}),
         ...(genMode === 'site' ? { site_id: parseInt(genSiteId, 10) } : {}),
+        ...(genMode === 'contractor' ? { bill_contractor_id: genContractorId } : {}),
       });
       for (const l of manual) await api.invoices.addLine(inv.id, addLinePayload(l, forcedSite));
       // The bank account chosen in the dialog (generation itself uses the default one).
       if (genBankId) {
         await api.invoices.patch(inv.id, bankPayload(genBankId));
-        rememberBankChoice(genBankId);
       }
       if (manual.length || genBankId) inv = await api.invoices.get(inv.id);
       setGenOpen(false);
       setGenLines([]);
       setGenClientId('');
       setGenSiteId('');
+      setGenContractorId('');
       setGenNarrow(EMPTY_WORK_FILTERS);
       setGenMode('site');
       setGenBreakMode('shift');
@@ -379,6 +389,8 @@ export default function InvoicesPage() {
       setGenDueDate(localDateOffset(30));
       setGenInvoiceNumber('');
       resetGenNumber();
+      // Fresh invoice: the bank account is picked again for the next customer.
+      setGenBankId('');
       loadInvoices();
       const shifts = (inv.lines ?? []).filter((l) => l.shift_date).length;
       toast.success(
@@ -522,6 +534,10 @@ export default function InvoicesPage() {
 
   const canBulkDelete = can(user, 'invoices.delete');
   const filteredIds = useMemo(() => filteredRows.map((i) => i.id), [filteredRows]);
+  // The invoice page's Previous / Next walk this list, in the order shown here.
+  useEffect(() => {
+    if (!loading) saveRecordNavOrder('invoices', filteredIds);
+  }, [filteredIds, loading]);
   const pageIds = useMemo(() => pageRows.map((i) => i.id), [pageRows]);
   const selection = useBulkSelection(filteredIds);
 
@@ -668,7 +684,7 @@ export default function InvoicesPage() {
    * a draft has nothing due yet, a cancelled one is £0.00, an open one says when it is due.
    */
   const amountDue = (inv: Invoice, balance: number) => {
-    const sc = invoiceStatusColors(inv.status);
+    const sc = invoiceStatusColors(invoiceDisplayStatus(inv));
     const sentence = (t: string) => (t ? t.charAt(0) + t.slice(1).toLowerCase() : t);
     let main = formatGbp(balance, inv.currency);
     let note: string | null = null;
@@ -687,11 +703,11 @@ export default function InvoicesPage() {
   };
 
   const renderStatus = (inv: Invoice) => {
-    const sc = invoiceStatusColors(inv.status);
+    const sc = invoiceStatusColors(invoiceDisplayStatus(inv));
     const pill = (
       <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium', sc.badge)}>
         <span className={cn('size-1.5 rounded-full', sc.dot)} aria-hidden />
-        {statusLabel(inv.status)}
+        {invoiceDisplayStatus(inv) === 'receipt_sent' ? 'Receipt sent' : statusLabel(inv.status)}
       </span>
     );
     if (!canModule(user, 'invoices', 'status_change')) return pill;
@@ -756,7 +772,7 @@ export default function InvoicesPage() {
   const canRecordPayment = canModule(user, 'payments', 'create');
 
   const openSendReceipt = (inv: Invoice) =>
-    setSendRequest(receiptSendRequest(inv, inv.id));
+    setSendRequest(receiptSendRequest(inv, inv.id, loadInvoices));
 
   const downloadReceipt = async (inv: Invoice) => {
     try {
@@ -794,13 +810,18 @@ export default function InvoicesPage() {
     }
     if ((next === 'record_payment' || next === 'send_reminder') && canRecordPayment) {
       return (
-        <Button variant="outline" size="sm" className={button} onClick={() => openRecordPayment(inv)}>
+        <Button
+          variant="outline"
+          size="sm"
+          className={cn(button, 'border-blue-200 text-blue-700 hover:bg-blue-50 hover:text-blue-800 dark:border-blue-900 dark:text-blue-400')}
+          onClick={() => openRecordPayment(inv)}
+        >
           <CreditCard className="size-3.5" />
           Record payment
         </Button>
       );
     }
-    // Payment recorded in full: the next step is sending the customer their receipt.
+    // Payment recorded in full: the next step is sending the customer their receipt (or again, once sent).
     if (next === 'paid' && (inv.amount_paid ?? 0) > 0 && canSendReminder) {
       return (
         <Button
@@ -810,7 +831,7 @@ export default function InvoicesPage() {
           onClick={() => openSendReceipt(inv)}
         >
           <ReceiptText className="size-3.5" />
-          Send receipt
+          {inv.receipt_sent_at ? 'Resend receipt' : 'Send receipt'}
         </Button>
       );
     }
@@ -883,7 +904,7 @@ export default function InvoicesPage() {
       disabled: !((inv.amount_paid ?? 0) > 0) || !canModule(user, 'invoices', 'pdf_download'),
     },
     {
-      label: 'Send receipt',
+      label: inv.receipt_sent_at ? 'Resend receipt' : 'Send receipt',
       icon: Send,
       onSelect: () => openSendReceipt(inv),
       disabled: !((inv.amount_paid ?? 0) > 0) || !canSendReminder,
@@ -974,7 +995,7 @@ export default function InvoicesPage() {
             hint="Invoices are generated from published rota shifts. Generating by client covers every site assigned to that client."
             description="Raise, track and chase invoices for your clients. Generate from the rota, record payments and export."
             actions={
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button variant="outline" onClick={loadInvoices} disabled={loading}>
                   {loading ? 'Loading...' : 'Refresh'}
                 </Button>
@@ -1024,7 +1045,7 @@ export default function InvoicesPage() {
                   onClick={() => {
                     // Start on the client or site the list is filtered to, so raising
                     // several invoices for one customer needs no re-picking.
-                    if (!genClientId && !genSiteId) {
+                    if (!genClientId && !genSiteId && !genContractorId) {
                       if (workFilters.site) {
                         setGenMode('site');
                         setGenSiteId(workFilters.site);
@@ -1050,7 +1071,7 @@ export default function InvoicesPage() {
                     {/* Who it's for */}
                     <InvoiceFormCard className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <InvoiceFieldLabel icon={genMode === 'client' ? Users : Building2} required>
+                        <InvoiceFieldLabel icon={BILL_TO_ICONS[genMode]} required>
                           Invoice for
                         </InvoiceFieldLabel>
                         <BillToTabs
@@ -1059,6 +1080,7 @@ export default function InvoicesPage() {
                             setGenMode(v);
                             setGenClientId('');
                             setGenSiteId('');
+                            setGenContractorId('');
                           }}
                         />
                       </div>
@@ -1070,6 +1092,21 @@ export default function InvoicesPage() {
                           searchPlaceholder="Search clients…"
                           onChange={setGenClientId}
                         />
+                      ) : genMode === 'contractor' ? (
+                        <>
+                          <SearchableSelect
+                            value={genContractorId}
+                            options={contractorOptions}
+                            placeholder={contractorOptions.length ? 'Select contractor' : 'No contractors yet'}
+                            searchPlaceholder="Search contractors…"
+                            emptyText="No matching contractors"
+                            onChange={setGenContractorId}
+                            disabled={contractorOptions.length === 0}
+                          />
+                          <p className="text-xs text-muted-foreground">
+                            Bills the shifts on every site assigned to this contractor.
+                          </p>
+                        </>
                       ) : (
                         <>
                           <SearchableSelect
@@ -1104,9 +1141,9 @@ export default function InvoicesPage() {
                           value={genInvoiceNumber}
                           onChange={(e) => setGenInvoiceNumber(e.target.value)}
                         />
-                        {invoiceNumberHint(genLastNumber, genMode === 'client' ? !!genClientId : !!genSiteId) ? (
+                        {invoiceNumberHint(genLastNumber, !!genTargetId) ? (
                           <p className="text-xs text-muted-foreground">
-                            {invoiceNumberHint(genLastNumber, genMode === 'client' ? !!genClientId : !!genSiteId)}
+                            {invoiceNumberHint(genLastNumber, !!genTargetId)}
                           </p>
                         ) : null}
                       </div>
@@ -1162,11 +1199,14 @@ export default function InvoicesPage() {
                           clientId={
                             genMode === 'client'
                               ? genClientId || undefined
-                              : (() => {
+                              : genMode === 'contractor'
+                                ? undefined
+                                : (() => {
                                   const s = sites.find((x) => String(x.id) === genSiteId);
                                   return s?.client_id != null ? String(s.client_id) : undefined;
                                 })()
                           }
+                          customerLast={genCustomerLastBank}
                           value={genBankId}
                           onChange={setGenBankId}
                         />
@@ -1177,8 +1217,8 @@ export default function InvoicesPage() {
                     {/* Narrow by */}
                     <InvoiceFormCard title="Narrow by (optional)" icon={Filter} bodyClassName="p-3 space-y-2">
                       <p className="text-xs text-muted-foreground">
-                        Leave blank to bill every shift in the period. Generating by client already covers all of that
-                        client&rsquo;s sites.
+                        Leave blank to bill every shift in the period. Generating by client or contractor already
+                        covers all of their sites.
                       </p>
                       <WorkFilterBar
                         value={genNarrow}
@@ -1195,7 +1235,7 @@ export default function InvoicesPage() {
                       lines={genLines}
                       onChange={setGenLines}
                       allowEmpty
-                      showSite={genMode === 'client'}
+                      showSite={genMode !== 'site'}
                       siteOptions={genLineSiteOptions}
                       guardOptions={genGuardOptions}
                       money={(n) => formatGbp(n, genCurrency)}
@@ -1208,8 +1248,7 @@ export default function InvoicesPage() {
                       disabled={
                         genLoading ||
                         (!!genStart && !!genEnd && genStart > genEnd) ||
-                        (genMode === 'client' && !genClientId) ||
-                        (genMode === 'site' && !genSiteId)
+                        !genTargetId
                       }
                     >
                       <Zap className="size-4 mr-2" />
@@ -1249,7 +1288,7 @@ export default function InvoicesPage() {
 
           <StatCards cards={statCards} />
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-2 gap-4 max-sm:gap-3 max-sm:[&>*:last-child]:col-span-2 sm:grid-cols-3">
             <div className="dash-card px-5 py-4">
               <p className="text-xs text-muted-foreground">Overdue</p>
               <p className="mt-1 text-lg font-semibold tracking-tight tabular-nums">{statMoney(overdueAmount)}</p>
@@ -1279,7 +1318,7 @@ export default function InvoicesPage() {
 
           {pageTab === 'invoices' && (
           <>
-          <div className="flex flex-wrap gap-2 border-b pb-3">
+          <div className="dash-scroll-x flex gap-2 overflow-x-auto border-b pb-3 [&>*]:shrink-0">
             {([
               ['unpaid', `Unpaid (${unpaidCount})`],
               ['draft', `Draft (${draftCount})`],
@@ -1314,7 +1353,21 @@ export default function InvoicesPage() {
               <Input
                 placeholder="Invoice number, customer or status…"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                // Clicking back into the box selects the old text, so typing starts a new search.
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  // A new search (box was empty) looks across every client and invoice:
+                  // drop the tab, status, date and client/site/... filters first.
+                  if (!search.trim() && next.trim()) {
+                    setListTab('all');
+                    setStatusFilter('');
+                    setDueFrom('');
+                    setDueTo('');
+                    setWorkFilters(EMPTY_WORK_FILTERS);
+                  }
+                  setSearch(next);
+                }}
               />
             </FilterField>
             <FilterField label="Status">
@@ -1344,6 +1397,7 @@ export default function InvoicesPage() {
             count={total}
             view={resultsView}
             onViewChange={setResultsView}
+            toolbar={<ClientInvoicesImageButton rows={filteredRows} customerLabel={customerLabel} />}
             pageSize={pageSize}
             onPageSizeChange={(n) => {
               setPageSize(n);
@@ -1375,7 +1429,7 @@ export default function InvoicesPage() {
                     <div
                       key={inv.id}
                       data-row-id={inv.id}
-                      className={cn('rounded-lg border p-4', invoiceStatusColors(inv.status).row, selection.isSelected(inv.id) && 'bg-primary/5 border-primary/40', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
+                      className={cn('rounded-lg border p-4', invoiceStatusColors(invoiceDisplayStatus(inv)).row, selection.isSelected(inv.id) && 'bg-primary/5 border-primary/40', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
                     >
                       <div className="flex items-start justify-between gap-2">
                         {canBulkDelete ? (
@@ -1394,7 +1448,7 @@ export default function InvoicesPage() {
                       <p className="mt-3 text-xl font-bold tabular-nums">{formatGbp(inv.total, inv.currency)}</p>
                       <p className="text-xs text-muted-foreground">
                         {isInvoiceOpen(inv) ? formatDueCountdown(inv) : `Due ${formatDueCountdown(inv)}`}
-                        {inv.unpaid_rank && inv.unpaid_count && inv.unpaid_count > 1
+                        {inv.unpaid_rank && inv.unpaid_count
                           ? ` · Unpaid ${inv.unpaid_rank} of ${inv.unpaid_count}`
                           : ''}
                       </p>
@@ -1450,7 +1504,7 @@ export default function InvoicesPage() {
                           href={`/invoices/${inv.id}/view`}
                           data-row-id={inv.id}
                           {...hoverRowProps(inv)}
-                          className={cn(invoiceStatusColors(inv.status).row, selection.isSelected(inv.id) && 'bg-primary/5', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
+                          className={cn(invoiceStatusColors(invoiceDisplayStatus(inv)).row, selection.isSelected(inv.id) && 'bg-primary/5', isHighlighted(inv.id) && NEW_ROW_HIGHLIGHT_CLASS)}
                         >
                           {canBulkDelete ? (
                             <TableCell className="w-8">
@@ -1466,8 +1520,8 @@ export default function InvoicesPage() {
                             <div className="truncate">{customer}</div>
                           </TableCell>
                           <TableCell className="whitespace-nowrap text-sm tabular-nums">
-                            {/* Only when the customer owes on more than one invoice. */}
-                            {inv.unpaid_rank && inv.unpaid_count && inv.unpaid_count > 1
+                            {/* Every unpaid invoice, including a customer's only one (1 of 1). */}
+                            {inv.unpaid_rank && inv.unpaid_count
                               ? `${inv.unpaid_rank} of ${inv.unpaid_count}`
                               : ''}
                           </TableCell>

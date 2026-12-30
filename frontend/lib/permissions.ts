@@ -127,6 +127,22 @@ export function canModule(
   return resolve(action) === true;
 }
 
+const USER_ADMIN_ACTIONS = [
+  'users_view',
+  'users_create',
+  'users_edit',
+  'users_delete',
+  'users_reset_password',
+  'users_assign_role',
+] as const;
+
+/** User administration lives on Roles & Permissions but does not require roles.view. */
+export function canAdministerUsers(user: User | null | undefined): boolean {
+  if (!user) return false;
+  if (isAdminBypass(user)) return true;
+  return USER_ADMIN_ACTIONS.some((action) => canModule(user, 'roles', action));
+}
+
 export function isTenantAdmin(user: User | null | undefined): boolean {
   if (!user) return false;
   const r = (user.role || '').toLowerCase().trim();

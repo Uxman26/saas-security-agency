@@ -45,7 +45,7 @@ import {
 } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { useAuth } from '@/contexts/auth-context';
-import { canModule, isAdminBypass } from '@/lib/permissions';
+import { canAdministerUsers, canModule, isAdminBypass } from '@/lib/permissions';
 import type {
   Role,
   CompanyUser,
@@ -391,6 +391,8 @@ function MatrixTable({
   );
 }
 
+const revealEditor = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'start' });
+
 export default function RolesSettingsPage() {
   const router = useRouter();
   const { user } = useAuth();
@@ -466,12 +468,17 @@ export default function RolesSettingsPage() {
     setAddUserOpen(true);
   };
 
+  const canViewRoles = Boolean(user && canModule(user, 'roles', 'view'));
+  const canManageUsers = canAdministerUsers(user);
+
   const load = useCallback(async () => {
+    // A user-administration role may lack roles.view and roles.modules_view. Loading
+    // those in one Promise.all used to fail the whole page, including the Users tab.
     const [r, u, mods, allMods] = await Promise.all([
-      api.roles.list(),
-      api.users.list(),
-      api.modules.list(),
-      api.modules.list({ all_modules: true }),
+      api.roles.list().catch(() => [] as Role[]),
+      canManageUsers ? api.users.list().catch(() => [] as CompanyUser[]) : Promise.resolve([] as CompanyUser[]),
+      canViewRoles ? api.modules.list().catch(() => [] as AppModule[]) : Promise.resolve([] as AppModule[]),
+      canViewRoles ? api.modules.list({ all_modules: true }).catch(() => [] as AppModule[]) : Promise.resolve([] as AppModule[]),
     ]);
     setRoles(r);
     setUsers(u);
@@ -483,18 +490,19 @@ export default function RolesSettingsPage() {
     api.clients.list().then(setClients).catch(() => {});
     api.sites.list().then(setSites).catch(() => {});
     api.guards.list().then(setGuards).catch(() => {});
-  }, []);
+  }, [canManageUsers, canViewRoles]);
 
   useEffect(() => {
     if (!user) return;
-    if (!canModule(user, 'roles', 'view')) {
+    if (!canViewRoles && !canManageUsers) {
       router.replace('/dashboard');
       return;
     }
+    if (!canViewRoles && canManageUsers) setTab('users');
     load()
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [user, router, load]);
+  }, [user, router, load, canViewRoles, canManageUsers]);
 
   const toggleCell = (
     matrix: PermissionMatrix,
@@ -893,9 +901,9 @@ export default function RolesSettingsPage() {
             <>
               <ModuleTabs
                 tabs={[
-                  { id: 'roles', label: 'Roles' },
-                  { id: 'users', label: 'Users' },
-                  { id: 'modules', label: 'Modules' },
+                  ...(canViewRoles ? [{ id: 'roles' as const, label: 'Roles' }] : []),
+                  ...(canManageUsers ? [{ id: 'users' as const, label: 'Users' }] : []),
+                  ...(canViewRoles ? [{ id: 'modules' as const, label: 'Modules' }] : []),
                 ]}
                 value={tab}
                 onChange={setTab}
@@ -903,7 +911,7 @@ export default function RolesSettingsPage() {
 
               {tab === 'roles' && (
               <Card className="border-border/60">
-                <CardHeader className="flex flex-row items-center justify-between gap-4">
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
                   <div>
                     <CardTitle>Roles</CardTitle>
                     <CardDescription>Admin is fixed. Create custom roles and assign permissions.</CardDescription>
@@ -996,7 +1004,12 @@ export default function RolesSettingsPage() {
                   )}
 
                   {editing && (
-                    <div className="space-y-3">
+                    <div
+                      key={editing.id}
+                      // The editor opens under the list, which on a phone is a screen or more away.
+                      ref={revealEditor}
+                      className="space-y-3"
+                    >
                       <div className="flex items-center justify-between gap-4 flex-wrap">
                         <div className="space-y-2">
                           <p className="font-medium">Editing: {editing.name}</p>
@@ -1060,7 +1073,7 @@ export default function RolesSettingsPage() {
 
               {tab === 'modules' && (
               <Card className="border-border/60">
-                <CardHeader className="flex flex-row items-center justify-between gap-4">
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-4">
                   <div>
                     <CardTitle>App modules</CardTitle>
                     <CardDescription>Sidebar modules and permission keys. New modules appear in the role matrix after refresh.</CardDescription>

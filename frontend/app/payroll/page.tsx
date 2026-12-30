@@ -19,7 +19,7 @@ import { api } from '@/lib/api';
 import { storageGet, storageRemove, storageSet } from '@/lib/safe-storage';
 import type { Payroll, Guard, PayrollPreview, PayrollStatus } from '@/lib/types';
 import { localDateKey } from '@/lib/date-format';
-import { ATT_LABELS, HoursCell, PayPreviewDetail } from './pay-preview';
+import { attendanceLabel, HoursCell, PayPreviewDetail } from './pay-preview';
 import { formatMoney } from '@/lib/rota-shifts-utils';
 import { SortableHead, TablePaginationBar } from '@/components/table-controls';
 import { BulkConfirmDialog, runBulk } from '@/components/bulk-select';
@@ -286,7 +286,7 @@ export default function PayrollPage() {
     const head = ['Employee', 'Date', 'Site', 'Start', 'End', 'Break mins', 'Hours', 'Attendance', 'Job type', 'Rate', 'Paid'];
     const body = p.shifts.map((s) => [
       s.guard_name, s.date, s.site_name, s.shift_start ?? '', s.shift_end ?? '', s.break_minutes,
-      s.hours, ATT_LABELS[s.attendance_status] ?? s.attendance_status,
+      s.hours, attendanceLabel(s),
       s.pay_type === 'per_job' ? 'Per job' : 'Hourly', s.shift_rate ?? '', s.amount,
     ]);
     const csv = [head, ...body, [], ['Total hours', p.rota_hours], ['Attended hours', p.attended_hours],
@@ -439,7 +439,7 @@ export default function PayrollPage() {
         });
       }
       if (!imported.length) {
-        toast.error('No payroll records found — check the published rota has On Time, Late, or Cancelled - Paid shifts in this period');
+        toast.error('No payroll records found — check the published rota has On Time, Late, or Others - Paid shifts in this period');
       } else {
         for (const rec of imported) {
           const split = applyModeSplit(
@@ -768,7 +768,7 @@ export default function PayrollPage() {
         <ModulePage>
           <DashboardHeader
             title="Payroll"
-            hint="Records are imported from published rota hours. Payable shifts are On Time, Late, and Cancelled - Paid (agreed hours). Rota'd and attended totals are shown side by side."
+            hint="Records are imported from published rota hours. Payable shifts are On Time, Late, and Others - Paid (agreed hours). Rota'd and attended totals are shown side by side."
             description={
               hasSearched
                 ? `${payrolls.length} payroll record${payrolls.length !== 1 ? 's' : ''} for this search`
@@ -951,7 +951,7 @@ export default function PayrollPage() {
               </CardTitle>
               <p className="text-sm text-muted-foreground">
                 Pick a date range to see what everyone is owed, or narrow it to one person. Pay follows
-                attendance &mdash; On Time, Late, and Cancelled - Paid (agreed hours) are paid, and the
+                attendance &mdash; On Time, Late, and Others - Paid (agreed hours) are paid, and the
                 rota&rsquo;d total is shown beside it so you can see anything that was missed. Nothing is saved.
               </p>
             </CardHeader>

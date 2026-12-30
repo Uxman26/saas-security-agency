@@ -69,6 +69,9 @@ def fingerprint_from_planner_shifts(
             for sh in day_shifts or []:
                 if not isinstance(sh, dict):
                     continue
+                # Added from a booking since the last publish: not part of what is published.
+                if sh.get("awaitingPublish"):
+                    continue
                 break_m = int(sh.get("breakM") or 0) + int(sh.get("breakH") or 0) * 60
                 out.add(
                     (
@@ -110,16 +113,16 @@ def diff_shift_fingerprints(before: Set[ShiftKey], after: Set[ShiftKey]) -> List
             gid, dk = key
             if old[2] != new[2] or old[3] != new[3]:
                 kind = "time_changed"
-                detail = f"{dk}: {old[2]}–{old[3]} → {new[2]}–{new[3]}"
+                detail = f"{_display_date(dk)}: {old[2]}–{old[3]} → {new[2]}–{new[3]}"
                 if old[4] != new[4]:
                     detail += f" · site {old[4] or '—'} → {new[4] or '—'}"
                     kind = "changed"
             elif old[4] != new[4]:
                 kind = "site_changed"
-                detail = f"{dk} {new[2]}–{new[3]}: site {old[4] or '—'} → {new[4] or '—'}"
+                detail = f"{_display_date(dk)} {new[2]}–{new[3]}: site {old[4] or '—'} → {new[4] or '—'}"
             else:
                 kind = "changed"
-                detail = f"{dk}: {new[2]}–{new[3]} at {new[4] or 'site'}"
+                detail = f"{_display_date(dk)}: {new[2]}–{new[3]} at {new[4] or 'site'}"
             changes.append(ShiftChange(guard_id=gid, kind=kind, date=dk, detail=detail))
 
     for k in removed - paired_rem:
@@ -128,7 +131,7 @@ def diff_shift_fingerprints(before: Set[ShiftKey], after: Set[ShiftKey]) -> List
                 guard_id=k[0],
                 kind="removed",
                 date=k[1],
-                detail=f"{k[1]}: {k[2]}–{k[3]} at {k[4] or 'site'} cancelled",
+                detail=f"{_display_date(k[1])}: {k[2]}–{k[3]} at {k[4] or 'site'} cancelled",
             )
         )
     for k in added - paired_add:
@@ -137,10 +140,19 @@ def diff_shift_fingerprints(before: Set[ShiftKey], after: Set[ShiftKey]) -> List
                 guard_id=k[0],
                 kind="added",
                 date=k[1],
-                detail=f"{k[1]}: {k[2]}–{k[3]} at {k[4] or 'site'}",
+                detail=f"{_display_date(k[1])}: {k[2]}–{k[3]} at {k[4] or 'site'}",
             )
         )
     return changes
+
+
+
+def _display_date(iso_day: str) -> str:
+    """``2026-12-09`` → ``09-12-2026`` for human-readable notification bodies."""
+    s = (iso_day or "").strip()
+    if len(s) >= 10 and s[4] == "-" and s[7] == "-":
+        return f"{s[8:10]}-{s[5:7]}-{s[0:4]}"
+    return s
 
 
 _KIND_TITLES = {
@@ -395,6 +407,57 @@ def notify_shift_changes(
             db.rollback()
     except Exception:
         pass
+
+
+def notify_guard_shift_removed(
+    db: Session,
+    actor_user_id: int,
+    *,
+    guard_id: int,
+    assignment_id: int,
+    date_str: str,
+    start: str,
+    end: str,
+    site_name: str,
+) -> None:
+    """Tell one staff member that their own shift was taken off them. No other names."""
+    company = get_company_by_user_id(db, actor_user_id)
+    guard = db.query(Guard).filter(Guard.id == guard_id, Guard.company_id == company.id).first()
+    if not guard:
+        return
+    uid = _guard_user_id(db, company.id, guard.id)
+    if not uid:
+        return
+    title = "Shift removed"
+    body = f"{date_str}: {start}–{end} at {site_name or 'site'}"
+    row = AppNotification(
+        company_id=company.id,
+        user_id=uid,
+        kind="rota_change",
+        title=title,
+        body=body[:500],
+        entity_type="assignment",
+        entity_id=assignment_id,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    try:
+        from app.services import fcm_push_service
+
+        fcm_push_service.notify_after_app_notification(
+            db,
+            user_id=uid,
+            notification_id=row.id,
+            kind="rota_change",
+            title=title,
+            body=body[:500],
+            entity_type="assignment",
+            entity_id=assignment_id,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
 
 
 def notify_assignment_event(

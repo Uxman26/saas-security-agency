@@ -111,7 +111,7 @@ export default function AdminJobsPage() {
     <ProtectedRoute>
       <AppShell>
         <div className="mx-auto w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
-          <div className="flex justify-between items-center mb-6">
+          <div className="flex flex-wrap justify-between items-center gap-3 mb-6">
             <h1 className="text-3xl font-bold">Background jobs</h1>
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={load}>Refresh</Button>

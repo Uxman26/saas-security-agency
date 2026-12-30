@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ContactNumberInput } from '@/components/ui/contact-number-input';
+import { sanitizeContactNumber } from '@/lib/phone';
 import { Label } from '@/components/ui/label';
 import {
   useClients,
@@ -53,6 +55,8 @@ import { EntityDocumentsPanel } from '@/components/documents/entity-documents-pa
 import { toast } from '@/lib/toast';
 import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } from '@/lib/email-availability';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
+import { DEFAULT_SITE_COLOR, SiteColorPicker } from '@/components/site-color-picker';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { CLIENT_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
@@ -88,6 +92,18 @@ function statusClass(tone: 'none' | 'ok' | 'soon' | 'expired') {
   return 'text-muted-foreground';
 }
 
+/** The client's own status, set on its form. Contract dates are shown apart from it. */
+const clientStatus = (c: Client): 'active' | 'inactive' => (c.status === 'inactive' ? 'inactive' : 'active');
+
+function ClientStatusPill({ client }: { client: Client }) {
+  const active = clientStatus(client) === 'active';
+  return (
+    <Pill dot tone={active ? 'positive' : 'muted'}>
+      {active ? 'Active' : 'Inactive'}
+    </Pill>
+  );
+}
+
 function ClientForm({
   form,
   onSubmit,
@@ -102,15 +118,30 @@ function ClientForm({
   /** Only the Add dialog provisions logins; editing a client must not silently make one. */
   allowLogin?: boolean;
 }) {
-  const { register, handleSubmit, watch, formState: { errors } } = form;
+  const { register, handleSubmit, watch, setValue, formState: { errors } } = form;
   const createLogin = watch('create_login');
+  const individual = watch('customer_type') === 'individual';
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1 sm:col-span-2">
-          <Label>Company / Client Name <span className="text-destructive">*</span></Label>
-          <Input {...register('name')} placeholder="Acme Security Ltd" />
+          <Label>{individual ? 'Full name' : 'Company / customer name'} <span className="text-destructive">*</span></Label>
+          <Input {...register('name')} placeholder={individual ? 'Jane Smith' : 'Acme Ltd'} />
           {errors.name && <p className="text-xs text-destructive">{errors.name.message}</p>}
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="client-type">Customer type</Label>
+          <select id="client-type" className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" {...register('customer_type')}>
+            <option value="business">Business</option>
+            <option value="individual">Individual</option>
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor="client-status">Status</Label>
+          <select id="client-status" className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" {...register('status')}>
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
         </div>
         <div className="space-y-1">
           <Label>Email <span className="text-destructive">*</span></Label>
@@ -119,12 +150,34 @@ function ClientForm({
         </div>
         <div className="space-y-1">
           <Label>Phone</Label>
-          <Input {...register('phone')} placeholder="+44 20 0000 0000" />
+          <ContactNumberInput {...register('phone')} placeholder="+442000000000" />
           {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
         </div>
         <div className="space-y-1">
           <Label>Contact Person</Label>
           <Input {...register('contact_person')} placeholder="Jane Doe" />
+        </div>
+        <div className="space-y-1">
+          <Label>Mobile</Label>
+          <ContactNumberInput {...register('mobile')} placeholder="+447000000000" />
+          {errors.mobile && <p className="text-xs text-destructive">{errors.mobile.message}</p>}
+        </div>
+        <div className="space-y-1">
+          <Label>Website</Label>
+          <Input {...register('website')} placeholder="www.example.com" />
+          {errors.website && <p className="text-xs text-destructive">{errors.website.message}</p>}
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <Label>Reference <span className="text-muted-foreground font-normal">(optional)</span></Label>
+          <Input {...register('reference')} placeholder="Who referred this customer?" />
+          {errors.reference && <p className="text-xs text-destructive">{errors.reference.message}</p>}
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <Label>Client colour</Label>
+          <SiteColorPicker
+            value={watch('color') || DEFAULT_SITE_COLOR}
+            onChange={(c) => setValue('color', c, { shouldDirty: true })}
+          />
         </div>
         <div className="space-y-1 sm:col-span-2">
           <Label>CC emails for invoices</Label>
@@ -151,9 +204,28 @@ function ClientForm({
           <Input {...register('billing_name')} placeholder="e.g. ABC Holdings Limited" />
           {errors.billing_name && <p className="text-xs text-destructive">{errors.billing_name.message}</p>}
         </div>
+        <div className="space-y-1">
+          <Label>VAT number</Label>
+          <Input {...register('vat_number')} placeholder="GB123456789" />
+          {errors.vat_number && <p className="text-xs text-destructive">{errors.vat_number.message}</p>}
+        </div>
+        <div className="space-y-1">
+          <Label>Company registration no.</Label>
+          <Input {...register('company_number')} placeholder="12345678" />
+          {errors.company_number && <p className="text-xs text-destructive">{errors.company_number.message}</p>}
+        </div>
         <div className="sm:col-span-2 space-y-2">
           <Label className="text-sm font-medium">Registered / billing address</Label>
           <FormAddressFields form={form} keys={CLIENT_BILLING_KEYS} idPrefix="client-billing" />
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <Label>Payment terms (days)</Label>
+          <Input type="number" min={0} max={365} step={1} className="sm:max-w-[200px]" {...register('payment_terms_days')} placeholder="e.g. 30" />
+          {errors.payment_terms_days ? (
+            <p className="text-xs text-destructive">{errors.payment_terms_days.message}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">How many days this customer has to pay. Leave blank if there are no agreed terms.</p>
+          )}
         </div>
         <div className="space-y-1">
           <Label>Contract start</Label>
@@ -168,6 +240,11 @@ function ClientForm({
           <Label htmlFor="drsd" className="font-normal cursor-pointer">
             Double billing rate on bank holidays & special days (when defined in Settings)
           </Label>
+        </div>
+        <div className="space-y-1 sm:col-span-2">
+          <Label>Notes</Label>
+          <Textarea rows={3} {...register('notes')} placeholder="Anything worth knowing about this customer" />
+          {errors.notes && <p className="text-xs text-destructive">{errors.notes.message}</p>}
         </div>
       </div>
 
@@ -247,9 +324,17 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
   const { label, tone } = contractTone(client.contract_end_date);
   const rows: Array<[string, string]> = [
     ['Name', client.name],
+    ['Status', clientStatus(client) === 'active' ? 'Active' : 'Inactive'],
+    ['Customer type', client.customer_type === 'individual' ? 'Individual' : 'Business'],
     ['Contact person', client.contact_person || '—'],
     ['Email', client.email || '—'],
     ['Phone', client.phone || '—'],
+    ['Mobile', client.mobile || '—'],
+    ['Website', client.website || '—'],
+    ['VAT number', client.vat_number || '—'],
+    ['Company registration no.', client.company_number || '—'],
+    ['Payment terms', client.payment_terms_days != null ? `${client.payment_terms_days} days` : '—'],
+    ['Reference', client.reference || '—'],
     ['Address', formatAddress(readAddress(client, STD_ADDRESS_KEYS)) || '—'],
     ['Registered company name', client.billing_name || '—'],
     [
@@ -259,6 +344,7 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
     ['Contract start', client.contract_start_date || '—'],
     ['Contract end', client.contract_end_date || '—'],
     ['Double rate on special days', client.double_rate_special_days ? 'Yes' : 'No'],
+    ['Notes', client.notes || '—'],
     ['Added', new Date(client.created_at).toLocaleString()],
   ];
   return (
@@ -273,7 +359,7 @@ function ClientDetailsDialog({ client, canEdit = false }: { client: Client; canE
             <dd className="break-words whitespace-pre-line font-medium">{v}</dd>
           </div>
         ))}
-        <dt className="text-muted-foreground">Contract status</dt>
+        <dt className="text-muted-foreground">Contract</dt>
         <dd className={statusClass(tone)}>{label}</dd>
       </dl>
       <ClientBankAccountsPanel clientId={client.id} canEdit={canEdit} />
@@ -300,6 +386,7 @@ export default function ClientsPage() {
   const [renewClient, setRenewClient] = useState<Client | null>(null);
   const [historyClient, setHistoryClient] = useState<Client | null>(null);
   const [search, setSearch] = useState('');
+  const [activeFilter, setActiveFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'valid' | 'soon' | 'expired' | 'none'>('all');
   const { sortKey, sortDir, toggleSort } = useTableSort();
   const [page, setPage] = useState(1);
@@ -337,6 +424,16 @@ export default function ClientsPage() {
     billing_county: '',
     billing_postcode: '',
     contact_person: '',
+    status: 'active',
+    customer_type: 'business',
+    mobile: '',
+    website: '',
+    vat_number: '',
+    company_number: '',
+    payment_terms_days: null,
+    notes: '',
+    reference: '',
+    color: '',
     double_rate_special_days: false,
     contract_start_date: '',
     contract_end_date: '',
@@ -389,7 +486,8 @@ export default function ClientsPage() {
       name: client.name,
       email: client.email ?? '',
       invoice_cc_emails: client.invoice_cc_emails ?? '',
-      phone: client.phone ?? '',
+      // Older records may hold spaces or dashes; the field is numbers only now.
+      phone: sanitizeContactNumber(client.phone ?? ''),
       address: client.address ?? '',
       town_city: client.town_city ?? '',
       county: client.county ?? '',
@@ -404,6 +502,16 @@ export default function ClientsPage() {
       billing_county: client.billing_county ?? '',
       billing_postcode: client.billing_postcode ?? '',
       contact_person: client.contact_person ?? '',
+      status: clientStatus(client),
+      customer_type: client.customer_type ?? 'business',
+      mobile: sanitizeContactNumber(client.mobile ?? ''),
+      website: client.website ?? '',
+      vat_number: client.vat_number ?? '',
+      company_number: client.company_number ?? '',
+      payment_terms_days: client.payment_terms_days ?? null,
+      notes: client.notes ?? '',
+      reference: client.reference ?? '',
+      color: client.color ?? '',
       double_rate_special_days: client.double_rate_special_days ?? false,
       contract_start_date: client.contract_start_date ?? '',
       contract_end_date: client.contract_end_date ?? '',
@@ -465,8 +573,9 @@ export default function ClientsPage() {
   };
 
   const byStatus = useMemo(() => {
-    if (statusFilter === 'all') return clients;
+    if (statusFilter === 'all' && activeFilter === 'all') return clients;
     return clients.filter((c) => {
+      if (activeFilter !== 'all' && clientStatus(c) !== activeFilter) return false;
       const t = contractTone(c.contract_end_date).tone;
       if (statusFilter === 'none') return t === 'none';
       if (statusFilter === 'valid') return t === 'ok';
@@ -474,7 +583,7 @@ export default function ClientsPage() {
       if (statusFilter === 'expired') return t === 'expired';
       return true;
     });
-  }, [clients, statusFilter]);
+  }, [clients, statusFilter, activeFilter]);
 
   const getSearchText = useCallback(
     (c: Client) =>
@@ -491,7 +600,7 @@ export default function ClientsPage() {
       case 'contract_end':
         return c.contract_end_date || '';
       case 'status':
-        return contractTone(c.contract_end_date).label;
+        return clientStatus(c);
       case 'email':
         return c.email || '';
       case 'phone':
@@ -529,7 +638,7 @@ export default function ClientsPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, listView]);
+  }, [search, statusFilter, activeFilter, listView]);
 
   useEffect(() => {
     setPage((p) => Math.min(p, pageCount));
@@ -586,7 +695,8 @@ export default function ClientsPage() {
       value: clients.length,
       icon: Building2,
       tone: 'neutral',
-      caption: listView === 'archived' ? 'archived' : 'active',
+      caption:
+        listView === 'archived' ? 'archived' : `${clients.filter((c) => clientStatus(c) === 'active').length} active`,
     },
     {
       key: 'valid',
@@ -630,7 +740,7 @@ export default function ClientsPage() {
       <div>
         <div className="mx-auto w-full space-y-6 px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
           <DashboardHeader
-            title="Clients"
+            title="Clients / Customers"
             hint="A client can own many sites. Anything filtered by client — invoices, payroll, rota — covers every site assigned to it."
             description="Client records, contracts and portal access. Track renewals and the sites each client is billed for."
             actions={
@@ -659,7 +769,7 @@ export default function ClientsPage() {
                 ) : null}
                 <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
                   <DialogHeader>
-                    <DialogTitle>Add New Client</DialogTitle>
+                    <DialogTitle>Add client / customer</DialogTitle>
                   </DialogHeader>
                   <ClientForm form={addForm} onSubmit={handleCreate} isPending={createClient.isPending} submitLabel="Create Client" allowLogin />
                 </DialogContent>
@@ -670,9 +780,9 @@ export default function ClientsPage() {
 
           <StatCards cards={statCards} />
 
-          <div className="mb-4 flex flex-wrap gap-2 border-b pb-3">
+          <div className="dash-scroll-x mb-4 flex gap-2 overflow-x-auto border-b pb-3 [&>*]:shrink-0">
             {([
-              ['active', 'Active clients'],
+              ['active', 'Clients'],
               ['archived', `Archived (${archivedClients.length})`],
             ] as const).map(([id, label]) => (
               <button
@@ -696,6 +806,7 @@ export default function ClientsPage() {
               onClear={() => {
                 setSearch('');
                 setStatusFilter('all');
+                setActiveFilter('all');
               }}
             >
               <FilterField label="Search" className="min-w-[240px] flex-1">
@@ -705,13 +816,25 @@ export default function ClientsPage() {
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </FilterField>
-              <FilterField label="Contract status">
-                <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+              <FilterField label="Status">
+                <Select value={activeFilter} onValueChange={(v) => setActiveFilter(v as typeof activeFilter)}>
                   <SelectTrigger>
-                    <SelectValue placeholder="Contract status" />
+                    <SelectValue placeholder="Status" />
                   </SelectTrigger>
                   <SelectContent position="popper" className="w-[var(--radix-select-trigger-width)]">
-                    <SelectItem value="all">All statuses</SelectItem>
+                    <SelectItem value="all">All</SelectItem>
+                    <SelectItem value="active">Active</SelectItem>
+                    <SelectItem value="inactive">Inactive</SelectItem>
+                  </SelectContent>
+                </Select>
+              </FilterField>
+              <FilterField label="Contract">
+                <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Contract" />
+                  </SelectTrigger>
+                  <SelectContent position="popper" className="w-[var(--radix-select-trigger-width)]">
+                    <SelectItem value="all">All contracts</SelectItem>
                     <SelectItem value="valid">Valid (&gt;30d)</SelectItem>
                     <SelectItem value="soon">Expiring (≤30d)</SelectItem>
                     <SelectItem value="expired">Expired</SelectItem>
@@ -744,7 +867,7 @@ export default function ClientsPage() {
                 <InlineTableSkeleton />
               ) : total === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
-                  {search || statusFilter !== 'all'
+                  {search || statusFilter !== 'all' || activeFilter !== 'all'
                     ? 'No clients match your filters.'
                     : 'No clients yet. Click "Add Client" to get started.'}
                 </div>
@@ -765,14 +888,12 @@ export default function ClientsPage() {
                           <RowActionsMenu actions={clientActions(client)} label={`${client.name} actions`} />
                         </div>
                         <div className="mt-3 flex flex-wrap items-center gap-2">
-                          <Pill
-                            dot
-                            tone={
-                              tone === 'expired' ? 'danger' : tone === 'soon' ? 'warning' : tone === 'ok' ? 'positive' : 'muted'
-                            }
-                          >
-                            {label}
-                          </Pill>
+                          <ClientStatusPill client={client} />
+                          {tone === 'expired' || tone === 'soon' ? (
+                            <Pill dot tone={tone === 'expired' ? 'danger' : 'warning'}>
+                              {tone === 'expired' ? 'Contract expired' : `Contract: ${label}`}
+                            </Pill>
+                          ) : null}
                           {client.deleted_at ? <Pill tone="muted">Archived</Pill> : null}
                         </div>
                         <p className="mt-2 truncate text-xs text-muted-foreground">
@@ -845,11 +966,23 @@ export default function ClientsPage() {
                                 <RowCheckbox selection={selection} id={client.id} label={`Select ${client.name}`} />
                               </TableCell>
                             ) : null}
-                            <TableCell className="font-medium whitespace-nowrap">{client.name}</TableCell>
+                            <TableCell className="font-medium whitespace-nowrap">
+                              <span className="inline-flex items-center gap-2">
+                                {client.color ? (
+                                  <span className="inline-block size-3 rounded-full border border-border" style={{ backgroundColor: client.color }} />
+                                ) : null}
+                                {client.name}
+                              </span>
+                            </TableCell>
                             <TableCell className="whitespace-nowrap text-sm">
                               {client.contract_end_date || '—'}
+                              {tone === 'expired' || tone === 'soon' ? (
+                                <span className={`ml-2 text-xs ${statusClass(tone)}`}>{label}</span>
+                              ) : null}
                             </TableCell>
-                            <TableCell className={`whitespace-nowrap text-sm ${statusClass(tone)}`}>{label}</TableCell>
+                            <TableCell className="whitespace-nowrap">
+                              <ClientStatusPill client={client} />
+                            </TableCell>
                             <TableCell>{client.email || '-'}</TableCell>
                             <TableCell className="whitespace-nowrap">{client.phone || '-'}</TableCell>
                             <TableCell>{client.contact_person || '-'}</TableCell>

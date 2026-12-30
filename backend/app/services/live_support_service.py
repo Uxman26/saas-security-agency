@@ -40,7 +40,7 @@ def _default_days() -> dict[str, dict[str, Any]]:
 
 DEFAULT_AVAILABILITY = {
     "enabled": True,
-    "timezone": "Europe/London",
+    "timezone": "UTC",
     "days": _default_days(),
     "working_days": [0, 1, 2, 3, 4],
     "start_time": "09:00",
@@ -65,9 +65,9 @@ def _parse_hhmm(value: str, fallback: str = "09:00") -> time:
 
 def _zone(name: str | None) -> ZoneInfo:
     try:
-        return ZoneInfo((name or "Europe/London").strip() or "Europe/London")
+        return ZoneInfo((name or "UTC").strip() or "UTC")
     except Exception:
-        return ZoneInfo("Europe/London")
+        return ZoneInfo("UTC")
 
 
 def _day_row(raw: Any, fallback_start: str, fallback_end: str, enabled: bool) -> dict[str, Any]:
@@ -101,11 +101,11 @@ def normalize_availability(cfg: dict[str, Any] | None) -> dict[str, Any]:
         days[key] = _day_row(raw_days.get(key), fallback_start, fallback_end, enabled_default)
     enabled_days = [i for i in range(7) if days[str(i)]["enabled"]]
     first_open = next((days[str(i)] for i in enabled_days), {"start": "09:00", "end": "17:30"})
-    tz_name = str(src.get("timezone") or "Europe/London")
+    tz_name = str(src.get("timezone") or "UTC")
     try:
         ZoneInfo(tz_name)
     except Exception:
-        tz_name = "Europe/London"
+        tz_name = "UTC"
     contact = str(src.get("contact_email") or "").strip()
     return {
         "enabled": bool(src.get("enabled", True)),

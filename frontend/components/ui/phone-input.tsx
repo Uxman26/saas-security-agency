@@ -7,6 +7,7 @@ import {
   PHONE_COUNTRIES,
   composePhone,
   parseStoredPhone,
+  splitPhoneEntry,
   type CountryDial,
 } from '@/lib/phone';
 import { cn } from '@/lib/utils';
@@ -54,10 +55,10 @@ export function PhoneInput({ value = '', onChange, disabled, className, id, plac
   };
 
   const onNationalChange = (raw: string) => {
-    const max = country.nationalLength + (country.dropLeadingZero ? 1 : 0);
-    const digits = raw.replace(/\D/g, '').slice(0, max);
-    setNational(digits);
-    emit(country, digits);
+    const next = splitPhoneEntry(raw, country);
+    setCountry(next.country);
+    setNational(next.national);
+    emit(next.country, next.national);
   };
 
   const exampleHint = country.dropLeadingZero
@@ -79,13 +80,13 @@ export function PhoneInput({ value = '', onChange, disabled, className, id, plac
         id={id}
         type="tel"
         inputMode="numeric"
-        autoComplete="tel-national"
+        autoComplete="tel"
         disabled={disabled}
         value={national}
         onChange={(e) => onNationalChange(e.target.value)}
         placeholder={placeholder || `e.g. ${exampleHint}`}
         className="flex-1"
-        maxLength={country.nationalLength + (country.dropLeadingZero ? 1 : 0)}
+        maxLength={32}
       />
     </div>
   );

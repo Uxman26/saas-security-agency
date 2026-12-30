@@ -5,8 +5,8 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.models import Contractor, ContractorAssignment, ContractorKind, Guard, Site, User
-from app.contractor_schemas import AssignmentCreate, AssignmentRead, ContractorCreate, ContractorListRead, ContractorRead, ContractorUpdate
+from app.models import Contractor, ContractorAssignment, ContractorKind, Expense, Guard, Invoice, Site, User
+from app.contractor_schemas import CONTRACTOR_EXTRA_FIELDS, AssignmentCreate, AssignmentRead, ContractorCreate, ContractorListRead, ContractorRead, ContractorUpdate
 from app.services import audit_service
 from app.services.contractor_scope import assert_unified_main_sub_same_company
 from app.services.plan_enforcement import check_contractors_feature, check_sub_contractors_feature
@@ -41,6 +41,7 @@ def create_contractor(db: Session, company_id: int, data: ContractorCreate, curr
         postcode=data.postcode,
         country=data.country,
         is_active=True,
+        **{k: getattr(data, k) for k in CONTRACTOR_EXTRA_FIELDS},
     )
     db.add(row)
     db.flush()
@@ -144,12 +145,18 @@ def delete_contractor(db: Session, company_id: int, contractor_id: UUID, current
 
     guards = db.query(Guard).filter(Guard.contractor_id == contractor_id).count()
     sites = db.query(Site).filter(Site.contractor_id == contractor_id).count()
-    if guards or sites:
+    invoices = db.query(Invoice).filter(Invoice.billed_contractor_id == contractor_id).count()
+    expenses = db.query(Expense).filter(Expense.contractor_id == contractor_id).count()
+    if guards or sites or invoices or expenses:
         parts = []
         if guards:
             parts.append(f"{guards} staff member{'s' if guards != 1 else ''}")
         if sites:
             parts.append(f"{sites} site{'s' if sites != 1 else ''}")
+        if invoices:
+            parts.append(f"{invoices} invoice{'s' if invoices != 1 else ''}")
+        if expenses:
+            parts.append(f"{expenses} expense{'s' if expenses != 1 else ''}")
         raise HTTPException(
             status_code=409,
             detail=f"This contractor is still linked to {' and '.join(parts)}. Reassign them or deactivate the contractor instead.",

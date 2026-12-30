@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { ContactNumberInput } from '@/components/ui/contact-number-input';
+import { sanitizeContactNumber } from '@/lib/phone';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import Link from 'next/link';
@@ -50,9 +52,10 @@ import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } 
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DEFAULT_SITE_COLOR, SiteColorPicker } from '@/components/site-color-picker';
 import { useAuth } from '@/contexts/auth-context';
-import { canModule, isPortalRole } from '@/lib/permissions';
+import { canModule } from '@/lib/permissions';
 import { BulkExportButton, BulkImportButton } from '@/components/bulk-io-dialog';
 import { FormAddressFields } from '@/components/address-fields';
+import { SiteLocationEditor } from '@/components/sites/site-location-editor';
 import { SITE_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
 import { DEFAULT_COUNTRY } from '@/lib/countries';
 
@@ -184,7 +187,7 @@ function SiteForm({
         </div>
         <div className="space-y-1">
           <Label>Site Rate <span className="text-muted-foreground font-normal">(per hour)</span></Label>
-          <Input type="number" step="0.01" min="0" {...register('default_hourly_rate', { valueAsNumber: true })} placeholder="e.g. 15.00" />
+          <Input type="number" step="0.01" min="0" {...register('default_hourly_rate', { setValueAs: (v) => (v === '' || v == null || Number.isNaN(v) ? undefined : Number(v)) })} placeholder="e.g. 15.00" />
           {errors.default_hourly_rate && <p className="text-xs text-destructive">{errors.default_hourly_rate.message}</p>}
         </div>
         <div className="space-y-1">
@@ -228,40 +231,30 @@ function SiteForm({
           <Label className="text-sm font-medium">Registered / billing address</Label>
           <FormAddressFields form={form} keys={SITE_BILLING_KEYS} idPrefix="site-billing" />
         </div>
-        <div className="space-y-1">
-          <Label>Latitude</Label>
-          <Input
-            type="number"
-            step="any"
-            {...register('latitude', { setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)) })}
-            placeholder="e.g. 51.5074"
+        <div className="space-y-2 rounded-md border p-3 sm:col-span-2">
+          <p className="text-sm font-medium">Clock-in location</p>
+          <p className="text-xs text-muted-foreground">
+            Once a pin is set, your clock-in rules (Attendance → Clock-in rules) apply to staff at this site.
+          </p>
+          <SiteLocationEditor
+            value={{
+              latitude: watch('latitude'),
+              longitude: watch('longitude'),
+              geofence_radius_m: watch('geofence_radius_m'),
+            }}
+            onChange={(v) => {
+              for (const key of ['latitude', 'longitude', 'geofence_radius_m'] as const) {
+                setValue(key, v[key] ?? null, { shouldDirty: true, shouldValidate: true });
+              }
+            }}
+            siteAddress={{
+              postcode: watch('postcode'),
+              full: formatAddress(readAddress(watch(), STD_ADDRESS_KEYS)).replace(/\n/g, ', '),
+            }}
           />
-          {errors.latitude && <p className="text-xs text-destructive">{errors.latitude.message}</p>}
-        </div>
-        <div className="space-y-1">
-          <Label>Longitude</Label>
-          <Input
-            type="number"
-            step="any"
-            {...register('longitude', { setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)) })}
-            placeholder="e.g. -0.1278"
-          />
-          {errors.longitude && <p className="text-xs text-destructive">{errors.longitude.message}</p>}
-        </div>
-        <div className="space-y-1 sm:col-span-2">
-          <Label>Geofence radius (metres)</Label>
-          <Input
-            type="number"
-            step="1"
-            min={20}
-            max={5000}
-            {...register('geofence_radius_m', { setValueAs: (v) => (v === '' || v == null ? undefined : Number(v)) })}
-            placeholder="150"
-          />
-          {errors.geofence_radius_m && (
-            <p className="text-xs text-destructive">{errors.geofence_radius_m.message}</p>
+          {(errors.latitude || errors.longitude) && (
+            <p className="text-xs text-destructive">{(errors.latitude ?? errors.longitude)?.message}</p>
           )}
-          <p className="text-xs text-muted-foreground">Used for mobile Clock In range checks. Leave blank to use the default 150 m.</p>
         </div>
         <div className="space-y-1">
           <Label>Contact Person</Label>
@@ -285,7 +278,7 @@ function SiteForm({
         </div>
         <div className="space-y-1 sm:col-span-2">
           <Label>Contact Phone</Label>
-          <Input {...register('contact_phone')} placeholder="+44 20 0000 0000" />
+          <ContactNumberInput {...register('contact_phone')} placeholder="+442000000000" />
           {errors.contact_phone && <p className="text-xs text-destructive">{errors.contact_phone.message}</p>}
         </div>
       </div>
@@ -398,9 +391,6 @@ export default function SitesPage() {
   const canArchiveSites = canModule(user, 'sites', 'archive');
   const canRestoreSites = canModule(user, 'sites', 'restore');
   const canPurgeSites = canModule(user, 'sites', 'delete_permanent');
-  // Staff pay rate is the company's own cost base and is redacted for portal logins,
-  // so the column would only ever render "-" for them.
-  const showStaffRate = !isPortalRole(user);
 
   useEffect(() => { api.clients.list().then(setClients).catch(() => {}); }, []);
 
@@ -476,11 +466,10 @@ export default function SitesPage() {
     };
     const rate = data.default_hourly_rate;
     if (rate != null && !Number.isNaN(Number(rate))) o.default_hourly_rate = rate;
-    if (data.latitude != null && !Number.isNaN(Number(data.latitude))) o.latitude = data.latitude;
-    if (data.longitude != null && !Number.isNaN(Number(data.longitude))) o.longitude = data.longitude;
-    if (data.geofence_radius_m != null && !Number.isNaN(Number(data.geofence_radius_m))) {
-      o.geofence_radius_m = data.geofence_radius_m;
-    }
+    // Sent even when blank: null is what removes a pin.
+    o.latitude = data.latitude ?? null;
+    o.longitude = data.longitude ?? null;
+    o.geofence_radius_m = data.geofence_radius_m ?? null;
     if (data.contractor_id) {
       o.contractor_id = data.contractor_id;
       o.main_contractor_id = null;
@@ -550,7 +539,8 @@ export default function SitesPage() {
       contact_person: site.contact_person ?? '',
       contact_email: site.contact_email ?? '',
       invoice_cc_emails: site.invoice_cc_emails ?? '',
-      contact_phone: site.contact_phone ?? '',
+      // Older records may hold spaces or dashes; the field is numbers only now.
+      contact_phone: sanitizeContactNumber(site.contact_phone ?? ''),
       contract_start_date: site.contract_start_date ?? '',
       contract_end_date: site.contract_end_date ?? '',
       site_type: site.site_type === 2 ? 2 : 1,
@@ -797,7 +787,7 @@ export default function SitesPage() {
             <StatCards cards={statCards} />
           </div>
 
-          <div className="mb-4 flex flex-wrap gap-2 border-b pb-3">
+          <div className="dash-scroll-x mb-4 flex gap-2 overflow-x-auto border-b pb-3 [&>*]:shrink-0">
             {([
               ['active', 'Active sites'],
               ['archived', `Archived (${archivedSites.length})`],
@@ -932,9 +922,6 @@ export default function SitesPage() {
                         <TableHead>Colour</TableHead>
                         <SortableHead label="Contractor" colKey="contractor" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Client" colKey="client" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-                        {showStaffRate ? (
-                          <SortableHead label="Staff Rate" colKey="staff_rate" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
-                        ) : null}
                         <SortableHead label="Site Rate" colKey="rate" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Address" colKey="address" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Postcode" colKey="postcode" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
@@ -973,11 +960,6 @@ export default function SitesPage() {
                               </span>
                             ) : '-'}
                           </TableCell>
-                          {showStaffRate ? (
-                            <TableCell className="whitespace-nowrap font-medium">
-                              {site.staff_hourly_rate != null ? `£${Number(site.staff_hourly_rate).toFixed(2)}/hr` : '-'}
-                            </TableCell>
-                          ) : null}
                           <TableCell className="whitespace-nowrap font-medium">
                             {site.default_hourly_rate != null ? `£${Number(site.default_hourly_rate).toFixed(2)}/hr` : '-'}
                           </TableCell>

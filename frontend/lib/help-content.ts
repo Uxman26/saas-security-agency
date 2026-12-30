@@ -187,7 +187,11 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { type: 'heading', text: 'Attendance' },
       {
         type: 'paragraph',
-        text: 'Book staff on and off shifts from Attendance, and review late or missing book-ons. Rota planners can also mark attendance against individual shifts.',
+        text: 'Book staff on and off shifts from Attendance, and review late or missing book-ons. Rota planners can also mark attendance against individual shifts: press Mark (or Edit) beside a shift on the Attendance page to open it on the rota in a new tab.',
+      },
+      {
+        type: 'paragraph',
+        text: 'Attendance also shows Who’s in: who is clocked in, not in yet and clocked out now. Under Clock-in locations, put each site’s pin on the map, set its radius, and print the QR code to put up by the door: staff scan it with their phone to clock in or out when GPS does not register. Under Clock-in rules, choose whether staff must be on site to clock in and out, only to clock in, or not at all. The rules apply only to sites that have a pin.',
       },
       {
         type: 'links',
@@ -243,7 +247,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         items: [
           'Open Rotas & Shifts and create a new rota (name, date range, employees).',
           'Use Table or Timeline to place shifts with times, site, break, and rate.',
-          'Mark attendance on shifts when needed (for example On time, Late, Absent, No show, Cancelled — where available). A cancelled shift records whether it was paid; a paid cancellation also records agreed payment hours (payroll) and agreed client hours (invoicing).',
+          'Mark attendance on shifts when needed (for example On time, Late, Absent, No show, Others — where available). Others covers shifts that did not go ahead as planned: pick the reason (Cancelled, Fell asleep, Late arrival) and whether it was paid; a paid one also records agreed payment hours (payroll) and agreed client hours (invoicing).',
           'Publish the rota so shifts sync into Assignments.',
         ],
       },
@@ -332,13 +336,13 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     slug: 'reports',
     title: 'Reports',
-    description: 'Attendance, shifts, overtime, invoices, usage, and custom reports.',
+    description: 'Attendance, shifts, overtime, invoices, and custom reports.',
     category: 'features',
     order: 6,
     body: [
       {
         type: 'paragraph',
-        text: 'Reports opens a library of operational and finance reports — for example attendance, shift lateness, overtime, early finish, invoices, and usage. Pick a report, set the date range, and export or review on screen.',
+        text: 'Reports opens a library of operational and finance reports — for example attendance, shift lateness, overtime, early finish, and invoices. Shift hours and Shift history can be filtered by client, which adds up the hours across every site linked to that client and lists each site. Pick a report, set the date range, and export or review on screen.',
       },
       {
         type: 'tip',

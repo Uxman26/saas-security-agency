@@ -9,6 +9,7 @@ from datetime import datetime, date, timezone, timedelta, time
 from zoneinfo import ZoneInfo
 from app.models import Attendance, Assignment, Guard, Site, User, ShiftOvertimeLog, ShiftEarlyFinishLog, ShiftLateLog
 from app.schemas import AttendanceCreate, BookingOnOff, AttendanceUpdate, AttendanceByShiftRequest, AttendanceClearByShiftRequest, AttendanceResponse
+from app.services.cancel_reasons import planner_cancel_reason, validated_cancel_reason
 from app.services.company_service import get_company_by_user_id
 from app.services.shift_adjustment_service import find_assignment
 
@@ -22,6 +23,13 @@ logger = logging.getLogger(__name__)
 CANCELLED_UNPAID = "cancelled"
 CANCELLED_PAID = "cancelled_paid"
 CANCELLED_STATUSES = frozenset({CANCELLED_UNPAID, CANCELLED_PAID})
+# Last-minute booking (stored as "last_min_cover"): someone was booked at short notice and
+# is already on site, so it counts as present. The client is charged client_hours, the
+# guard is paid paid_hours, and booked_at holds the time they actually got there.
+LAST_MIN_COVER = "last_min_cover"
+# Statuses whose pay and billing come from the agreed paid_hours / client_hours figures
+# instead of the shift's span.
+AGREED_HOURS_STATUSES = frozenset({CANCELLED_PAID, LAST_MIN_COVER})
 
 ALLOWED_STATUS = {
     "on_time",
@@ -32,26 +40,28 @@ ALLOWED_STATUS = {
     "present",
     CANCELLED_UNPAID,
     CANCELLED_PAID,
+    LAST_MIN_COVER,
 }
 STATUS_ALIASES = {"present": "on_time", "cancelled_unpaid": CANCELLED_UNPAID}
 
-NOTE_REQUIRED_DETAIL = "Note is required for Late, Absent, No show, and Cancelled"
+NOTE_REQUIRED_DETAIL = "Note is required for Late, Absent, No show, and Others"
 # Keep in sync with mobile `BookOnRules.earlyWindow` (5 minutes).
 EARLY_BOOK_ON_MINUTES = 5
 # Late only after the scheduled start minute has fully passed (11:15 → late from 11:16).
 LATE_GRACE = timedelta(minutes=1)
-DEFAULT_COMPANY_TZ = "Europe/London"
+# Booking off a few minutes after the end is normal; the early-finish check allows the same.
+LATE_BOOK_OFF_GRACE = timedelta(minutes=5)
 GPS_VERIFIED_ACCURACY_M = 25.0
 GPS_MAX_ACCEPTED_ACCURACY_M = 75.0
 _GPS_ACCURACY_RE = re.compile(r"±\s*([0-9]+(?:\.[0-9]+)?)\s*m", re.IGNORECASE)
 
 
 def _company_zone(company) -> ZoneInfo:
-    name = (getattr(company, "timezone", None) or DEFAULT_COMPANY_TZ).strip() or DEFAULT_COMPANY_TZ
-    try:
-        return ZoneInfo(name)
-    except Exception:
-        return ZoneInfo(DEFAULT_COMPANY_TZ)
+    """The zone to read shift wall-clock times in: the requesting device's, else the
+    account / company setting. Never an implicit region — see timezone_service."""
+    from app.services import timezone_service
+
+    return timezone_service.zone_for_company(company)
 
 
 def _naive_company_now(company=None) -> datetime:
@@ -113,6 +123,34 @@ def _site_location_label(site) -> str:
     return ", ".join(p for p in parts if p)
 
 
+def overtime_end_for(db: Session, assignment: Assignment) -> Optional[str]:
+    """Approved or recorded overtime finish for this shift, if any."""
+    if assignment is None:
+        return None
+    log = (
+        db.query(ShiftOvertimeLog)
+        .filter(ShiftOvertimeLog.assignment_id == assignment.id)
+        .order_by(ShiftOvertimeLog.id.desc())
+        .first()
+    )
+    att = (
+        db.query(Attendance)
+        .filter(Attendance.assignment_id == assignment.id, Attendance.guard_id == assignment.guard_id)
+        .first()
+    )
+    ot = recorded_overtime(log, att)
+    return (ot.new_end or "").strip() or None if ot else None
+
+
+def effective_shift_end_dt(db: Session, assignment: Assignment):
+    """Wall-clock end used for clock-out and missed book-off: overtime finish if recorded."""
+    end = _assignment_shift_end_dt(assignment)
+    overtime_end = overtime_end_for(db, assignment)
+    if overtime_end:
+        return _combine_hhmm(assignment.date, overtime_end, after=_assignment_shift_start_dt(assignment)) or end
+    return end
+
+
 def scheduled_shift_hours(assignment) -> Optional[float]:
     start = _assignment_shift_start_dt(assignment)
     end = _assignment_shift_end_dt(assignment)
@@ -150,32 +188,87 @@ def compute_worked_hours(
     early_finish_end=None,
     cap_early_start: bool = False,
 ):
-    """Actual (or payable) hours from clock-in to clock-out / scheduled end.
+    """Actual (or payable) hours from clock-in to the end of the shift.
 
-    Scheduled assignment times are never rewritten. Late arrival shortens the
-    span from the real clock-in; overtime / early finish change only the end.
+    Scheduled assignment times are never rewritten. Late arrival shortens the span from
+    the real clock-in. Staying on past the scheduled end adds nothing by itself: only
+    overtime somebody recorded (``overtime_end``) moves the end later. A missed clock-out
+    counts to the scheduled end.
     """
     if booked_at is None:
         return None
-    start = booked_at.replace(tzinfo=None) if getattr(booked_at, "tzinfo", None) else booked_at
+    start = booked_at.replace(tzinfo=None)
     sched_start = _combine_hhmm(shift_date, shift_start)
+    sched_end = _combine_hhmm(shift_date, shift_end, after=sched_start or start)
     if cap_early_start and sched_start is not None and start < sched_start:
         start = sched_start
-    if booked_off_at is not None:
-        end = booked_off_at.replace(tzinfo=None) if getattr(booked_off_at, "tzinfo", None) else booked_off_at
+    if overtime_end:
+        end = _combine_hhmm(shift_date, overtime_end, after=sched_start or start)
+    elif booked_off_at is not None:
+        end = booked_off_at.replace(tzinfo=None)
+        if sched_end is not None and end > sched_end:
+            end = sched_end
+    elif early_finish_end:
+        end = _combine_hhmm(shift_date, early_finish_end, after=sched_start or start)
     else:
-        extra = overtime_end or early_finish_end
-        if extra:
-            end = _combine_hhmm(shift_date, extra, after=start)
-        else:
-            end = _combine_hhmm(shift_date, shift_end, after=start)
+        end = sched_end
     if end is None:
         return None
-    if end <= start:
-        end = end + timedelta(days=1)
+    if start >= end and sched_start is not None and sched_start < end:
+        # Booked on after the shift had finished: it was marked afterwards, so the clock
+        # time is when that was typed in, not an arrival. Use the shift's own start.
+        start = sched_start
     brk = max(0, int(break_minutes or 0))
     mins = (end - start).total_seconds() / 60.0 - brk
     return round(max(0.0, mins / 60.0), 2)
+
+
+def _wall_clock(dt: datetime, zone: ZoneInfo) -> datetime:
+    """A stored UTC clock time as naive local time, comparable with shift HH:MM strings."""
+    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return aware.astimezone(zone).replace(tzinfo=None)
+
+
+def recorded_overtime(log: Optional[ShiftOvertimeLog], att: Optional[Attendance]) -> Optional[ShiftOvertimeLog]:
+    """The overtime entry if somebody recorded it, None if a late clock-out made it.
+
+    Until 2026-12-16 clocking out after the end wrote an overtime entry by itself. Those
+    rows are still there; they are the ones saved in the same moment as the clock-out, or
+    with no reason (recording overtime by hand always requires one).
+    """
+    if log is None:
+        return None
+    if not (log.reason or "").strip():
+        return None
+    if att is not None and att.booked_off_at is not None and log.created_at is not None:
+        gap = abs((_as_utc_naive(log.created_at) - _as_utc_naive(att.booked_off_at)).total_seconds())
+        if gap < 60:
+            return None
+    return log
+
+
+def late_book_off(assignment, att, *, overtime_end=None, now: datetime, zone: ZoneInfo) -> tuple[bool, Optional[int]]:
+    """Whether a shift was booked off late, and by how many minutes.
+
+    Never booking off counts as late once the shift is over; there are no minutes to give
+    for that, so they come back as None. ``now`` is wall-clock time in ``zone``.
+    """
+    if assignment is None or att is None or not att.booked_at:
+        return False, None
+    status = (att.status or "").strip().lower()
+    if status in CANCELLED_STATUSES or status in ("absent", "no_show"):
+        return False, None
+    end = _assignment_shift_end_dt(assignment)
+    if overtime_end:
+        end = _combine_hhmm(assignment.date, overtime_end, after=_assignment_shift_start_dt(assignment)) or end
+    if end is None:
+        return False, None
+    if att.booked_off_at is None:
+        return now > end + LATE_BOOK_OFF_GRACE, None
+    over = _wall_clock(att.booked_off_at, zone) - end
+    if over <= LATE_BOOK_OFF_GRACE:
+        return False, None
+    return True, int(over.total_seconds() // 60)
 
 
 def _append_note(existing: Optional[str], addition: str) -> Optional[str]:
@@ -191,12 +284,11 @@ def _append_note(existing: Optional[str], addition: str) -> Optional[str]:
 
 
 def _validated_cancel_hours(status: str, raw, *, label: str) -> Optional[float]:
-    if status != CANCELLED_PAID:
+    if status not in AGREED_HOURS_STATUSES:
         return None
     if raw is None or (isinstance(raw, str) and not raw.strip()):
-        raise HTTPException(
-            status_code=400, detail=f"{label} are required for a paid cancellation"
-        )
+        what = "a last-minute booking" if status == LAST_MIN_COVER else "a paid cancellation"
+        raise HTTPException(status_code=400, detail=f"{label} are required for {what}")
     try:
         hours = float(raw)
     except (TypeError, ValueError):
@@ -212,6 +304,50 @@ def validated_paid_hours(status: str, raw) -> Optional[float]:
 
 def validated_client_hours(status: str, raw) -> Optional[float]:
     return _validated_cancel_hours(status, raw, label="Agreed client hours")
+
+
+def _hm_minutes(raw) -> Optional[int]:
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(raw or ""))
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59:
+        return None
+    return h * 60 + mi
+
+
+def arrival_booked_at(shift_date: date, shift_start, arrived_at, zone: Optional[ZoneInfo] = None) -> Optional[datetime]:
+    """Book-on time (naive UTC) for a last-minute booking from its HH:MM arrival time.
+
+    The arrival is taken on the shift date in the company's zone. An arrival far earlier
+    in the clock than the shift start (more than 12 hours) is the small hours of an
+    overnight shift, so it falls on the next day.
+    """
+    arrived = _hm_minutes(arrived_at)
+    if arrived is None or not isinstance(shift_date, date):
+        return None
+    day = shift_date
+    start = _hm_minutes(shift_start)
+    if start is not None and start - arrived > 12 * 60:
+        day = day + timedelta(days=1)
+    tz = zone or _company_zone(None)
+    local = datetime.combine(day, time(arrived // 60, arrived % 60), tzinfo=tz)
+    return local.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def clock_out_at(assignment, clock_out, zone: Optional[ZoneInfo] = None) -> Optional[datetime]:
+    """Book-off time (naive UTC) from an HH:MM, on whichever day puts it nearest the shift end."""
+    mins = _hm_minutes(clock_out)
+    end = _assignment_shift_end_dt(assignment)
+    if mins is None or end is None:
+        return None
+    local = datetime.combine(end.date(), time(mins // 60, mins % 60))
+    if local - end > timedelta(hours=12):
+        local -= timedelta(days=1)
+    elif end - local > timedelta(hours=12):
+        local += timedelta(days=1)
+    tz = zone or _company_zone(None)
+    return local.replace(tzinfo=tz).astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def _utc_now() -> datetime:
@@ -296,9 +432,11 @@ def _att_out(att: Attendance, site=None, accuracy=None) -> Attendance:
     return att
 
 
-def _enrich_attendance_rows(db: Session, rows: List[Attendance]) -> List[AttendanceResponse]:
+def _enrich_attendance_rows(db: Session, rows: List[Attendance], company=None) -> List[AttendanceResponse]:
     if not rows:
         return []
+    zone = _company_zone(company)
+    now = _naive_company_now(company)
     assignment_ids = {a.assignment_id for a in rows if a.assignment_id}
     assignments = {
         a.id: a
@@ -341,9 +479,10 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance]) -> List[Attenda
     for att in rows:
         _att_out(att)
         a = assignments.get(att.assignment_id)
-        ot = ot_by_a.get(att.assignment_id)
+        ot = recorded_overtime(ot_by_a.get(att.assignment_id), att)
         ef = ef_by_a.get(att.assignment_id)
         late = late_by_a.get(att.assignment_id)
+        late_off, late_off_minutes = late_book_off(a, att, overtime_end=ot.new_end if ot else None, now=now, zone=zone)
         out.append(
             AttendanceResponse(
                 id=att.id,
@@ -355,6 +494,7 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance]) -> List[Attenda
                 note=att.note,
                 paid_hours=att.paid_hours,
                 client_hours=att.client_hours,
+                cancel_reason=att.cancel_reason,
                 created_at=att.created_at,
                 updated_at=att.updated_at,
                 updated_by_user_id=att.updated_by_user_id,
@@ -364,12 +504,15 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance]) -> List[Attenda
                 site_name=(a.site.name if a and a.site else None),
                 shift_date=a.date if a else None,
                 shift_start=a.shift_start if a else None,
-                shift_end=a.shift_end if a else None,
+                shift_end=(ot.new_end if ot and ot.new_end else (a.shift_end if a else None)),
+                scheduled_end=a.shift_end if a else None,
                 has_overtime=bool(ot),
                 has_early_finish=bool(ef),
                 overtime_end=ot.new_end if ot else None,
                 early_finish_end=ef.actual_end if ef else None,
                 late_minutes=late.late_minutes if late else None,
+                late_book_off=late_off,
+                late_off_minutes=late_off_minutes,
                 scheduled_hours=scheduled_shift_hours(a) if a else None,
                 actual_hours=compute_worked_hours(
                     shift_date=a.date if a else None,
@@ -388,6 +531,10 @@ def _enrich_attendance_rows(db: Session, rows: List[Attendance]) -> List[Attenda
                 longitude=getattr(att, "longitude", None),
                 accuracy_m=getattr(att, "accuracy_m", None),
                 gps_verified=getattr(att, "gps_verified", None),
+                clock_in_method=att.clock_in_method,
+                clock_out_method=att.clock_out_method,
+                clock_in_distance_m=att.clock_in_distance_m,
+                clock_out_distance_m=att.clock_out_distance_m,
             )
         )
     return out
@@ -450,7 +597,7 @@ def get_all_attendance(
         lim = max(1, min(int(limit), 1000))
         q = q.limit(lim)
     rows = q.all()
-    return _enrich_attendance_rows(db, rows)
+    return _enrich_attendance_rows(db, rows, company)
 
 
 def create_attendance(db: Session, data: AttendanceCreate, user_id: int) -> Attendance:
@@ -477,6 +624,7 @@ def create_attendance(db: Session, data: AttendanceCreate, user_id: int) -> Atte
     status = payload.get("status") or ""
     payload["paid_hours"] = validated_paid_hours(status, payload.get("paid_hours"))
     payload["client_hours"] = validated_client_hours(status, payload.get("client_hours"))
+    payload["cancel_reason"] = validated_cancel_reason(status, payload.get("cancel_reason"))
     note = (payload.get("note") or "").strip()
     if payload.get("status") and payload["status"] != "on_time" and not note:
         # require note for non-default statuses when creating with status
@@ -543,6 +691,12 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
     now_utc = datetime.now(timezone.utc)
     now = _naive_company_now(company)
     shift_dt = _assignment_shift_start_dt(a)
+    if data.at_shift_time and not staff_portal:
+        # Marked from the office: on time, at the rota'd start or end.
+        at = effective_shift_end_dt(db, a) if data.book_off else shift_dt
+        if at is not None:
+            now = at.replace(tzinfo=None)
+            now_utc = now.replace(tzinfo=_company_zone(company)).astimezone(timezone.utc)
 
     if not data.book_off and staff_portal and shift_dt is not None:
         earliest = shift_dt - timedelta(minutes=EARLY_BOOK_ON_MINUTES)
@@ -566,7 +720,14 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
     site_has_coords = bool(
         site and site.latitude is not None and site.longitude is not None
     )
-    if staff_portal and site_has_coords and (lat is None or lng is None):
+    from app.services import clock_location_service
+
+    # The door QR code proves presence by itself, so it stands in for every GPS check.
+    qr_ok = clock_location_service.check_site_qr(site, data.site_qr_token)
+    must_be_on_site = not staff_portal or clock_location_service.location_required(
+        company, book_off=data.book_off
+    )
+    if staff_portal and site_has_coords and must_be_on_site and not qr_ok and (lat is None or lng is None):
         raise HTTPException(
             status_code=400,
             detail={
@@ -574,37 +735,48 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                 "message": "GPS location is required to Clock In/Out at this site.",
             },
         )
-    if staff_portal and accuracy is not None:
+    acc_val = None
+    if accuracy is not None:
         try:
             acc_val = float(accuracy)
         except (TypeError, ValueError):
             acc_val = None
-        if acc_val is not None and acc_val > GPS_MAX_ACCEPTED_ACCURACY_M:
-            raise HTTPException(
-                status_code=400,
-                detail={
-                    "code": "gps_inaccurate",
-                    "message": (
-                        f"GPS accuracy is ±{acc_val:.1f}m, which is too uncertain "
-                        "for attendance verification. Move outdoors and retry."
-                    ),
-                    "accuracy_m": acc_val,
-                },
-            )
+    too_inaccurate = acc_val is not None and acc_val > GPS_MAX_ACCEPTED_ACCURACY_M
+    if staff_portal and too_inaccurate and not qr_ok and (must_be_on_site or not site_has_coords):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "gps_inaccurate",
+                "message": (
+                    f"GPS accuracy is ±{acc_val:.1f}m, which is too uncertain "
+                    "for attendance verification. Move outdoors and retry."
+                ),
+                "accuracy_m": acc_val,
+            },
+        )
+    inside, distance_m = True, None
     if lat is not None and lng is not None:
-        ok, dist = site_geofence_ok(site, float(lat), float(lng), default_radius_m=150.0)
-        if not ok:
+        inside, distance_m = site_geofence_ok(site, float(lat), float(lng), default_radius_m=150.0)
+        if not inside and must_be_on_site and not qr_ok:
             raise HTTPException(
                 status_code=400,
                 detail={
                     "code": "outside_geofence",
-                    "message": f"You are outside the site boundary ({dist}m away).",
-                    "distance_m": dist,
+                    "message": f"You are outside the site boundary ({distance_m}m away).",
+                    "distance_m": distance_m,
                 },
             )
+    if not staff_portal:
+        clock_method = "office"
+    elif qr_ok:
+        clock_method = "qr"
+    elif distance_m is not None and inside and not too_inaccurate:
+        clock_method = "gps"
+    else:
+        clock_method = "unverified"
 
     reason = (getattr(data, "note", None) or "").strip()
-    shift_end_dt = _assignment_shift_end_dt(a)
+    shift_end_dt = effective_shift_end_dt(db, a)
     is_late_arrival = (
         not data.book_off
         and shift_dt is not None
@@ -641,7 +813,7 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                     if is_late_arrival
                     else "A reason is required for finishing early."
                     if is_early_finish
-                    else "A reason is required for overtime / late finish."
+                    else "A reason is required for booking off late."
                 ),
             },
         )
@@ -697,6 +869,8 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                 },
             )
         att.booked_off_at = now_utc
+        att.clock_out_method = clock_method
+        att.clock_out_distance_m = distance_m
         clock_event = "out"
         if is_early_finish:
             att.status = "early_leave"
@@ -725,32 +899,8 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                         recorded_by=user_id,
                     )
                 )
-        elif is_late_finish:
-            existing_ot = (
-                db.query(ShiftOvertimeLog)
-                .filter(ShiftOvertimeLog.assignment_id == a.id)
-                .first()
-            )
-            new_end = _hhmm(now)
-            if existing_ot:
-                existing_ot.new_end = new_end
-                existing_ot.reason = reason
-                existing_ot.recorded_by = user_id
-            else:
-                db.add(
-                    ShiftOvertimeLog(
-                        company_id=company.id,
-                        assignment_id=a.id,
-                        guard_id=a.guard_id,
-                        site_id=a.site_id,
-                        shift_date=a.date,
-                        shift_start=a.shift_start,
-                        scheduled_end=a.shift_end,
-                        new_end=new_end,
-                        reason=reason,
-                        recorded_by=user_id,
-                    )
-                )
+        # A late finish adds no overtime: the hours stop at the shift's end unless
+        # overtime is recorded by hand. The record shows as booked off late instead.
     else:
         recorded = (att.status or "").strip().lower()
         if recorded in CANCELLED_STATUSES:
@@ -786,6 +936,8 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                 },
             )
         att.booked_at = now_utc
+        att.clock_in_method = clock_method
+        att.clock_in_distance_m = distance_m
         clock_event = "in"
         if is_late_arrival:
             att.status = "late"
@@ -832,8 +984,8 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
         captured = data.captured_at.isoformat() if data.captured_at else now_utc.isoformat()
         acc_part = f" ±{float(accuracy):.1f}m" if accuracy is not None else ""
         loc_name = (getattr(data, "location_name", None) or "").strip()
-        if not loc_name:
-            loc_name = _site_location_label(site)
+        # Keep the GPS place name only when the phone resolved this fix. Substituting
+        # the site address would label a distant coordinate as if it were on site.
         if not data.book_off:
             att.latitude = float(lat)
             att.longitude = float(lng)
@@ -870,7 +1022,7 @@ def book_on_off(db: Session, data: BookingOnOff, user_id: int) -> Attendance:
                 actor_user_id=user_id,
                 late=bool(is_late_arrival and clock_event == "in"),
                 early_finish=bool(is_early_finish and clock_event == "out"),
-                overtime=bool(is_late_finish and clock_event == "out"),
+                late_off=bool(is_late_finish and clock_event == "out"),
             )
         except Exception:
             # Attendance must succeed even if oversight push fails.
@@ -937,6 +1089,10 @@ def update_attendance(db: Session, attendance_id: int, data: AttendanceUpdate, u
         payload["client_hours"] = validated_client_hours(
             status, payload.get("client_hours", att.client_hours)
         )
+    if "status" in payload or "cancel_reason" in payload:
+        payload["cancel_reason"] = validated_cancel_reason(
+            payload.get("status", att.status), payload.get("cancel_reason", att.cancel_reason)
+        )
     now = _utc_now()
     if "booked_at" in payload and payload["booked_at"] is not None:
         if _as_utc_naive(payload["booked_at"]) > now:
@@ -944,6 +1100,14 @@ def update_attendance(db: Session, attendance_id: int, data: AttendanceUpdate, u
     if "booked_off_at" in payload and payload["booked_off_at"] is not None:
         if _as_utc_naive(payload["booked_off_at"]) > now:
             raise HTTPException(status_code=400, detail="Booked off cannot be in the future")
+    # A time typed in by the office is no longer the one GPS or the QR code vouched for.
+    for field, event in (("booked_at", "clock_in"), ("booked_off_at", "clock_out")):
+        if field not in payload:
+            continue
+        old, new = getattr(att, field), payload[field]
+        if (old and _as_utc_naive(old)) != (new and _as_utc_naive(new)):
+            setattr(att, f"{event}_method", "office" if new else None)
+            setattr(att, f"{event}_distance_m", None)
     for k, v in payload.items():
         setattr(att, k, v)
     att.updated_by_user_id = user_id
@@ -971,6 +1135,7 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
         raise HTTPException(status_code=400, detail=NOTE_REQUIRED_DETAIL)
     paid_hours = validated_paid_hours(status, data.paid_hours)
     client_hours = validated_client_hours(status, data.client_hours)
+    cancel_reason = validated_cancel_reason(status, data.cancel_reason)
     a = find_assignment(db, company.id, data.guard_id, data.date, data.shift_start, data.site_name or "")
     if not a:
         a = _ensure_assignment_from_published_rota(
@@ -993,13 +1158,46 @@ def upsert_attendance_by_shift(db: Session, user_id: int, data: AttendanceByShif
     att.note = note or None
     att.paid_hours = paid_hours
     att.client_hours = client_hours
+    # A caller that does not send a reason leaves the recorded one alone.
+    att.cancel_reason = cancel_reason if data.cancel_reason else validated_cancel_reason(status, att.cancel_reason)
     att.updated_by_user_id = user_id
+    if status != "late":
+        # No longer late (e.g. Late corrected to On time): drop the lateness and put the
+        # rota'd start back, so the status and the hours are the full shift again.
+        scheduled = None
+        for log in db.query(ShiftLateLog).filter(ShiftLateLog.assignment_id == a.id).all():
+            if not scheduled and (log.scheduled_start or "").strip():
+                scheduled = log.scheduled_start.strip()
+            db.delete(log)
+        if scheduled and (a.shift_start or "").strip() != scheduled:
+            a.shift_start = scheduled
+    arrived = (
+        arrival_booked_at(a.date, a.shift_start, data.arrived_at, _company_zone(company))
+        if status == LAST_MIN_COVER
+        else None
+    )
     if status in ("absent", "no_show") or status in CANCELLED_STATUSES:
         pass
-    elif status == "late" and not att.booked_at:
+    elif arrived is not None:
+        # A last-minute booking states when they got there: that is the book-on.
+        att.booked_at = arrived
+        att.clock_in_method = "office"
+        att.clock_in_distance_m = None
+    elif status in ("late", LAST_MIN_COVER) and not att.booked_at:
         att.booked_at = datetime.utcnow()
     elif status == "on_time" and not att.booked_at:
         att.booked_at = datetime.utcnow()
+    if status in ("absent", "no_show") or status in CANCELLED_STATUSES or data.clear_clock_out:
+        att.booked_off_at = None
+        att.clock_out_method = None
+        att.clock_out_distance_m = None
+    elif (data.clock_out or "").strip():
+        off = clock_out_at(a, data.clock_out, _company_zone(company))
+        if off is None:
+            raise HTTPException(status_code=400, detail="Enter the clock out time as HH:MM")
+        att.booked_off_at = off
+        att.clock_out_method = "office"
+        att.clock_out_distance_m = None
     db.commit()
     db.refresh(att)
     att = (
@@ -1136,6 +1334,9 @@ def sync_published_plan_attendance(db: Session, user_id: int, plan) -> None:
             existing[(assignment.id, guard_id)] = attendance
         attendance.status = status
         attendance.note = note or None
+        attendance.cancel_reason = planner_cancel_reason(
+            status, record.get("cancelReason") or attendance.cancel_reason
+        )
         attendance.updated_by_user_id = user_id
         if status in {"on_time", "late"} and not attendance.booked_at:
             attendance.booked_at = datetime.utcnow()

@@ -11,18 +11,20 @@ from sqlalchemy.orm import Session, joinedload
 from app.models import Assignment, Attendance, Client, Guard, RotaPlan, ShiftEarlyFinishLog, ShiftLateLog, ShiftOvertimeLog, Site, User
 from app.schemas import RotaDetailResponse, RotaSummaryRow
 from app.services.attendance_service import (
+    AGREED_HOURS_STATUSES,
     CANCELLED_PAID,
+    LAST_MIN_COVER,
     CANCELLED_STATUSES,
-    DEFAULT_COMPANY_TZ,
     _company_zone,
     compute_worked_hours,
+    recorded_overtime,
     gps_verified_for,
     parse_gps_accuracy_m,
 )
 from app.services.company_service import get_company_by_user_id
 from app.services.early_finish_hours import agreed_hours_apply
 from app.services.rate_service import normalize_pay_type
-from app.services.shift_clock import attendance_if_unmarked, london_now, shift_has_started
+from app.services.shift_clock import attendance_if_unmarked, local_now, shift_has_started
 from app.services.work_filters import EMPTY_SCOPE, WorkScope, resolve_work_scope
 
 _CANONICAL_SHIFT_TYPES = frozenset({"morning", "afternoon", "evening", "night"})
@@ -174,7 +176,9 @@ def _attendance_status(
     # the calendar, a book-on that was recorded before it was called off, and any lateness
     # logged against the original start.
     recorded = (att.status or "").strip() if att else ""
-    if recorded in CANCELLED_STATUSES:
+    # Last minute cover is settled by its agreed hours (paid from arrival, client billed
+    # in full), so it is reported as such rather than as a plain book-on.
+    if recorded in CANCELLED_STATUSES or recorded == LAST_MIN_COVER:
         return recorded
     if att and att.booked_off_at:
         raw = recorded.lower()
@@ -187,7 +191,7 @@ def _attendance_status(
     # while an overnight shift is still running, is still worked time.
     if att and att.booked_at:
         return "late" if att.status == "late" else "on_time"
-    clock = now or london_now()
+    clock = now or local_now()
     return attendance_if_unmarked(a.date, a.shift_start, clock)
 
 
@@ -205,7 +209,7 @@ def _late_minutes(
     try:
         parts = str(a.shift_start).split(":")
         sh, sm = int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
-        tz = zone or ZoneInfo(DEFAULT_COMPANY_TZ)
+        tz = zone or _company_zone(None)
         due = datetime.combine(a.date, time(sh, sm), tzinfo=tz)
         booked = att.booked_at
         if booked.tzinfo is None:
@@ -240,7 +244,7 @@ def list_rota_details(
     to its site ids before anything queries.
 
     ``unmarked_only`` keeps started shifts with no attendance mark, using the same
-    Europe/London clock as rota-plan unmarked counts so "Show only these" matches the banner.
+    same clock (the requesting user's timezone) as rota-plan unmarked counts so "Show only these" matches the banner.
     """
     company = get_company_by_user_id(db, user_id)
     scope = resolve_work_scope(
@@ -259,12 +263,12 @@ def list_rota_details(
     if rota_plan_ids:
         q = q.filter(Assignment.rota_plan_id.in_(rota_plan_ids))
     rows = q.order_by(Assignment.date, Guard.full_name).all()
-    # Unmarked attendance is defined on the London clock (same as rota plan badges).
-    # Detail status otherwise follows the company zone for display.
+    # One clock for everything below — the user's own timezone — so the "unmarked" filter,
+    # the rota plan badges and the displayed status can never disagree about "now".
     zone = _company_zone(company)
     now = datetime.now(zone)
     today = now.date()
-    mark_clock = london_now() if unmarked_only else now
+    mark_clock = now
     att_map = {}
     late_map = {}
     ot_map = {}
@@ -305,7 +309,7 @@ def list_rota_details(
     for a in rows:
         att = att_map.get(a.id)
         late_log = late_map.get(a.id)
-        ot_log = ot_map.get(a.id)
+        ot_log = recorded_overtime(ot_map.get(a.id), att)
         ef_log = ef_map.get(a.id)
         # Same rules as rota_plan_service._unmarked_counts.
         marked = bool(late_log) or bool(att and (att.booked_at or (att.status or "").strip()))
@@ -354,6 +358,8 @@ def list_rota_details(
             agreed_early_client = a.early_chargeable_hours
         if agreed_early is not None:
             payable = agreed_early
+        scheduled_end = a.shift_end
+        overtime_end = ot_log.new_end if ot_log and ot_log.new_end else None
         out.append(
             RotaDetailResponse(
                 id=a.id,
@@ -365,7 +371,12 @@ def list_rota_details(
                 client_name=cli.name if cli else None,
                 date=a.date,
                 shift_start=a.shift_start,
-                shift_end=a.shift_end,
+                # Show the approved finish. The assignment row itself stays on the
+                # original scheduled end so payroll and the request history can audit it.
+                shift_end=overtime_end or scheduled_end,
+                scheduled_end=scheduled_end,
+                overtime_end=overtime_end,
+                has_overtime=bool(overtime_end),
                 break_minutes=a.break_minutes or 0,
                 shift_type=st,
                 hours=round(hrs, 2),
@@ -378,9 +389,10 @@ def list_rota_details(
                 pay_type=None if redact_rates else a.pay_type,
                 rota_plan_id=a.rota_plan_id,
                 paid_hours=(
-                    att.paid_hours if att and status == CANCELLED_PAID else None if redact_rates else agreed_early
+                    att.paid_hours if att and status in AGREED_HOURS_STATUSES else None if redact_rates else agreed_early
                 ),
-                client_hours=att.client_hours if att and status == CANCELLED_PAID else agreed_early_client,
+                client_hours=att.client_hours if att and status in AGREED_HOURS_STATUSES else agreed_early_client,
+                cancel_reason=att.cancel_reason if att else None,
                 note=(att.note if att and att.note else None),
                 gps_verified=gps_verified_for(
                     getattr(att, "latitude", None),
@@ -502,6 +514,10 @@ def _planner_shift_details(
                 for sh in day_shifts or []:
                     start_t = (sh.get("start") or "").strip()
                     end_t = (sh.get("end") or "").strip()
+                    # Fingerprint against the scheduled end so an approved extension,
+                    # which moves planner ``end`` but not the assignment's scheduled end,
+                    # does not list the same shift twice.
+                    scheduled_t = (sh.get("scheduledEnd") or end_t or "").strip()
                     site_name = (sh.get("site") or "").strip()
                     site = site_by_name.get(site_name.lower()) if site_name else None
                     sid = site.id if site else None
@@ -509,13 +525,13 @@ def _planner_shift_details(
                     match_gid = None if is_open else gid
                     if not scope.matches(sid, match_gid):
                         continue
-                    fp = ("open", d, start_t, end_t, sid) if is_open else _shift_fingerprint(gid, d, start_t, end_t, sid)
+                    fp = ("open", d, start_t, scheduled_t, sid) if is_open else _shift_fingerprint(gid, d, start_t, scheduled_t, sid)
                     if fp in seen:
                         continue
                     seen.add(fp)
                     break_m = int(sh.get("breakM") or 0) + int(sh.get("breakH") or 0) * 60
                     hrs = calc_shift_hours(start_t, end_t, break_m)
-                    status = attendance_if_unmarked(d, start_t, now or london_now())
+                    status = attendance_if_unmarked(d, start_t, now or local_now())
                     cli = site.client if site else None
                     out.append(
                         RotaDetailResponse(
@@ -529,6 +545,7 @@ def _planner_shift_details(
                             date=d,
                             shift_start=start_t or None,
                             shift_end=end_t or None,
+                            scheduled_end=scheduled_t or None,
                             break_minutes=break_m,
                             shift_type=normalize_shift_type(
                                 sh.get("shiftType") or sh.get("shift_type"),

@@ -20,6 +20,11 @@ def invoice_label(inv) -> str:
     return f"Invoice {num}" if num else f"Invoice #{inv.id}"
 
 
+def invoice_hash_label(inv) -> str:
+    """"Invoice #XSBH001" — the form used in email subject lines."""
+    return f"Invoice #{invoice_no(inv)}"
+
+
 def invoice_filename(inv, prefix: str = "Invoice") -> str:
     """"Invoice-XSBH001.pdf": safe for a download / attachment name."""
     safe = re.sub(r"[^A-Za-z0-9._-]+", "-", invoice_no(inv)).strip("-") or str(inv.id)

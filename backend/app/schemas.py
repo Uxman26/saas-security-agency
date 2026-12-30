@@ -1,6 +1,7 @@
 import re
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 from datetime import date, datetime
+from datetime import date as _Date
 from typing import Any, List, Literal, Optional
 from uuid import UUID
 
@@ -224,6 +225,7 @@ class VerifyEmailResponse(BaseModel):
     next_step: Literal["payment", "login"] = "login"
     receipt_ref: Optional[str] = None
     billing_cycle: Optional[str] = None
+    company_login_id: Optional[str] = None
 
 class ResendVerificationResponse(BaseModel):
     message: str
@@ -239,10 +241,17 @@ class UserResponse(UserBase):
     is_active: bool
     email_verified: bool = False
     auth_provider: Optional[str] = "local"
+    timezone: Optional[str] = None
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class TimezoneUpdate(BaseModel):
+    """The device's IANA timezone, e.g. ``Asia/Karachi``. Validated server-side."""
+
+    timezone: str = Field(min_length=1, max_length=64)
 
 
 class ProfileUpdate(BaseModel):
@@ -291,12 +300,15 @@ class UserMeResponse(UserResponse):
     company_name: Optional[str] = None
     company_login_id: Optional[str] = None
     logo_url: Optional[str] = None
+    #: Authenticated path for this user's staff photo (portal or guards), when one exists.
+    photo_url: Optional[str] = None
     subscription_status: Optional[str] = None
     subscription_end: Optional[datetime] = None
     sidebar_modules: Optional[List[str]] = None
     enabled_modules: Optional[dict[str, bool]] = None
     theme_preference: Optional[str] = None
     notification_sound_muted: bool = False
+    company_timezone: Optional[str] = None
     companies: List[CompanyMembershipOut] = Field(default_factory=list)
 
 
@@ -344,6 +356,12 @@ class ReceiptPublicResponse(BaseModel):
     status: str
     created_at: datetime
     trial_ends_at: Optional[datetime] = None
+    # Company subscription state, so the page can say what actually happened at checkout
+    # (card saved for a trial vs. charged) and when the next charge falls.
+    subscription_status: Optional[str] = None
+    next_payment_date: Optional[datetime] = None
+    card_on_file: bool = False
+    company_login_id: Optional[str] = None
 
 
 class BillingSettingsResponse(BaseModel):
@@ -539,6 +557,8 @@ class SubscriptionInvoicePaymentPatch(BaseModel):
 
 
 class LoginLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     user_id: Optional[int] = None
     email: Optional[str] = None
@@ -853,6 +873,15 @@ class GuardBase(BaseModel):
                 raise ValueError("Per job rate cannot be negative")
         return self
 
+class GuardByName(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+
+    @field_validator("full_name", mode="before")
+    @classmethod
+    def _tidy(cls, v):
+        return " ".join(v.split()) if isinstance(v, str) else v
+
+
 class GuardCreate(GuardBase):
     # Opt-in portal login created alongside the staff record. When set, `email` becomes
     # the login username, so it is required too (enforced in create_guard). Declared here
@@ -1018,6 +1047,22 @@ class AssignmentResponse(AssignmentBase):
     class Config:
         from_attributes = True
 
+class OpenShiftResponse(BaseModel):
+    """A shift on a rota's Open shifts row: work with nobody on it yet."""
+
+    key: str
+    rota_plan_id: int
+    rota_name: str
+    site_id: Optional[int] = None
+    site_name: str
+    date: date
+    shift_start: str
+    shift_end: str
+    break_minutes: int = 0
+    shift_type: Optional[str] = None
+    notes: str = ""
+
+
 class RotaPlanCreate(BaseModel):
     name: RequiredShortTextStr
     start_date: date
@@ -1081,6 +1126,8 @@ class RotaPlanListItem(BaseModel):
 class RotaPlanDetail(RotaPlanListItem):
     planner_data: Optional[str] = None
     published_guard_ids: List[int] = Field(default_factory=list)
+    # Rows whose staff record was permanently deleted: their shifts cannot be published.
+    missing_staff_ids: List[int] = Field(default_factory=list)
 
 class RotaPlanPublishResult(BaseModel):
     created: int
@@ -1121,7 +1168,12 @@ class RotaDetailResponse(BaseModel):
     client_name: Optional[str] = None
     date: date
     shift_start: Optional[str] = None
+    # Current end: the approved overtime finish when one has been recorded, otherwise
+    # the scheduled end. ``scheduled_end`` keeps the original rota finish for audit.
     shift_end: Optional[str] = None
+    scheduled_end: Optional[str] = None
+    overtime_end: Optional[str] = None
+    has_overtime: bool = False
     break_minutes: int = 0
     shift_type: str = "morning"
     hours: float = 0
@@ -1143,6 +1195,8 @@ class RotaDetailResponse(BaseModel):
     paid_hours: Optional[float] = None
     # Hours agreed with the client for billing on a paid cancellation.
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
     note: Optional[str] = None
     gps_verified: Optional[bool] = None
 
@@ -1177,6 +1231,8 @@ class PayrollPreviewShift(BaseModel):
     # shift's span. ``scheduled_hours`` keeps the span for reference.
     paid_hours: Optional[float] = None
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
     scheduled_hours: float = 0
     payable: bool = False
     amount: float = 0
@@ -1282,6 +1338,24 @@ class ClientBase(BaseModel):
     double_rate_special_days: bool = False
     contract_start_date: Optional[date] = None
     contract_end_date: Optional[date] = None
+    # Whether you still work with them; null (older records) reads as active.
+    status: Optional[Literal["active", "inactive"]] = None
+    # General customer details.
+    customer_type: Optional[Literal["business", "individual"]] = None
+    mobile: Optional[str] = Field(default=None, max_length=50)
+    website: Optional[str] = Field(default=None, max_length=255)
+    vat_number: Optional[str] = Field(default=None, max_length=50)
+    company_number: Optional[str] = Field(default=None, max_length=50)
+    payment_terms_days: Optional[int] = Field(default=None, ge=0, le=365)
+    notes: Optional[str] = Field(default=None, max_length=5000)
+    # Who referred this client, and its colour in lists (as on sites).
+    reference: Optional[str] = Field(default=None, max_length=200)
+    color: Optional[str] = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+
+    @field_validator("color", "reference", mode="before")
+    @classmethod
+    def _blank_to_none(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
 
 
 class SpecialDayCreate(BaseModel):
@@ -1461,18 +1535,34 @@ class EmailConfigResponse(BaseModel):
     password_set: bool = False
     mail_from: Optional[str] = None
     mail_from_name: Optional[str] = None
+    mail_cc_email: Optional[str] = None
+    # Where a copy of every sent email is filed so it shows in the user's Sent folder.
+    imap_server: Optional[str] = None
+    imap_port: Optional[int] = None
+    imap_sent_folder: Optional[str] = None
+    save_to_sent: bool = True
     templates: dict[str, str] = Field(default_factory=dict)
     enabled: bool = True
+    triggers: dict[str, bool] = Field(default_factory=dict)
+    trigger_catalog: list[dict[str, str]] = Field(default_factory=list)
 
 
 class EmailConfigUpdate(BaseModel):
     templates: Optional[dict[str, str]] = None
+    triggers: Optional[dict[str, bool]] = None
     mail_server: Optional[str] = None
     mail_port: Optional[int] = None
     mail_username: Optional[str] = None
     mail_password: Optional[str] = None
     mail_from: Optional[str] = None
     mail_from_name: Optional[str] = None
+    # Always copied on invoice emails; "" clears it.
+    mail_cc_email: Optional[str] = Field(default=None, max_length=254)
+    # "" clears each; blank host/port/folder mean "work it out from the SMTP host".
+    imap_server: Optional[str] = Field(default=None, max_length=255)
+    imap_port: Optional[int] = Field(default=None, ge=0, le=65535)  # 0 clears
+    imap_sent_folder: Optional[str] = Field(default=None, max_length=255)
+    save_to_sent: Optional[bool] = None
 
 
 class EmailLogResponse(BaseModel):
@@ -1601,11 +1691,13 @@ class AttendanceBase(BaseModel):
     booked_off_at: Optional[datetime] = None
     status: Optional[str] = "on_time"
     note: Optional[str] = None
-    # Only meaningful on status "cancelled_paid": the hours agreed for payment when a
-    # shift was cancelled after pay had been agreed.
+    # Only meaningful on status "cancelled_paid" (hours agreed for payment when a shift
+    # was cancelled after pay had been agreed) or "last_min_cover" (last-minute booking: hours payable to staff).
     paid_hours: Optional[float] = None
-    # Only meaningful on status "cancelled_paid": hours agreed with the client for billing.
+    # Only meaningful on "cancelled_paid" / "last_min_cover": hours billed to the client.
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
 
 class AttendanceCreate(AttendanceBase):
     pass
@@ -1617,6 +1709,8 @@ class AttendanceUpdate(BaseModel):
     note: Optional[str] = None
     paid_hours: Optional[float] = None
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
 
 class AttendanceResponse(AttendanceBase):
     id: int
@@ -1630,11 +1724,15 @@ class AttendanceResponse(AttendanceBase):
     shift_date: Optional[date] = None
     shift_start: Optional[str] = None
     shift_end: Optional[str] = None
+    scheduled_end: Optional[str] = None
     has_overtime: bool = False
     has_early_finish: bool = False
     overtime_end: Optional[str] = None
     early_finish_end: Optional[str] = None
     late_minutes: Optional[int] = None
+    # Booked off after the end, or never booked off once the shift was over (minutes None).
+    late_book_off: bool = False
+    late_off_minutes: Optional[int] = None
     scheduled_hours: Optional[float] = None
     actual_hours: Optional[float] = None
     location_name: Optional[str] = None
@@ -1642,9 +1740,80 @@ class AttendanceResponse(AttendanceBase):
     longitude: Optional[float] = None
     accuracy_m: Optional[float] = None
     gps_verified: Optional[bool] = None
+    clock_in_method: Optional[str] = None  # gps | qr | office | unverified
+    clock_out_method: Optional[str] = None
+    clock_in_distance_m: Optional[float] = None
+    clock_out_distance_m: Optional[float] = None
 
     class Config:
         from_attributes = True
+
+
+class ClockRules(BaseModel):
+    """Where staff may clock in and out at sites that have a location."""
+
+    geofence_mode: Literal["onsite", "flexible_clock_out", "flexible"]
+
+
+class SiteLocationUpdate(BaseModel):
+    """The site's pin and boundary. Null latitude and longitude remove the pin."""
+
+    latitude: Optional[float] = Field(ge=-90, le=90)
+    longitude: Optional[float] = Field(ge=-180, le=180)
+    geofence_radius_m: Optional[float] = Field(default=None, ge=20, le=5000)
+
+    @model_validator(mode="after")
+    def both_or_neither(self):
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Give both latitude and longitude, or neither")
+        return self
+
+
+class GeocodeResult(BaseModel):
+    label: str
+    latitude: float
+    longitude: float
+
+
+class ClockQrShift(BaseModel):
+    assignment_id: int
+    date: _Date
+    shift_start: Optional[str] = None
+    shift_end: Optional[str] = None
+    booked_at: Optional[datetime] = None
+    booked_off_at: Optional[datetime] = None
+
+
+class ClockQrResponse(BaseModel):
+    """What a signed-in person sees after scanning a site's door QR code."""
+
+    site_id: int
+    site_name: str
+    shifts: List[ClockQrShift] = []
+
+
+class WhosInRow(BaseModel):
+    assignment_id: int
+    guard_id: int
+    guard_name: str = ""
+    site_id: Optional[int] = None
+    site_name: str = ""
+    date: _Date
+    shift_start: Optional[str] = None
+    shift_end: Optional[str] = None
+    state: str  # clocked_in | not_in | upcoming | clocked_out
+    overdue: bool = False  # not in after the start, or still in after the end
+    booked_at: Optional[datetime] = None
+    booked_off_at: Optional[datetime] = None
+    clock_in_method: Optional[str] = None
+    clock_out_method: Optional[str] = None
+    clock_in_distance_m: Optional[float] = None
+    clock_out_distance_m: Optional[float] = None
+
+
+class WhosInResponse(BaseModel):
+    as_of: datetime
+    rows: List[WhosInRow] = []
 
 
 class MissedAttendanceItem(BaseModel):
@@ -1655,7 +1824,7 @@ class MissedAttendanceItem(BaseModel):
     guard_name: str = ""
     site_id: Optional[int] = None
     site_name: str = ""
-    date: Optional[date] = None
+    date: Optional[_Date] = None
     shift_start: Optional[str] = None
     shift_end: Optional[str] = None
     kind: str  # missed_clock_in | missed_clock_out
@@ -1679,6 +1848,13 @@ class AttendanceByShiftRequest(BaseModel):
     hours: Optional[float] = None
     paid_hours: Optional[float] = None
     client_hours: Optional[float] = None
+    # Why the shift is "cancelled" / "cancelled_paid"; see services/cancel_reasons.
+    cancel_reason: Optional[str] = None
+    # Last-minute booking only: HH:MM the staff member got to site; becomes the book-on.
+    arrived_at: Optional[str] = None
+    # HH:MM they clocked out (book-off), taken nearest the shift end; clear_clock_out removes it.
+    clock_out: Optional[str] = None
+    clear_clock_out: bool = False
 
     @field_validator("hours", "paid_hours", "client_hours", mode="before")
     @classmethod
@@ -1706,6 +1882,9 @@ class AttendanceClearByShiftRequest(BaseModel):
 class BookingOnOff(BaseModel):
     assignment_id: int
     book_off: bool = False
+    # Office use: record the rota'd start (clock in) or end (clock out) instead of now, so
+    # the shift is on time. Ignored for staff clocking themselves in.
+    at_shift_time: bool = False
     # Optional GPS from mobile book-on / book-off. When present, the server validates
     # site geofence (when the site has coordinates) and records the fix on the note.
     latitude: Optional[float] = None
@@ -1715,6 +1894,9 @@ class BookingOnOff(BaseModel):
     device_id: Optional[str] = None
     captured_at: Optional[datetime] = None
     location_name: Optional[str] = None
+    # Scanned from the site's door QR code (bare token or the full link). Accepted in
+    # place of a GPS fix when it belongs to this shift's site.
+    site_qr_token: Optional[str] = Field(default=None, max_length=500)
     # Late arrival / early finish / overtime reason from Clock In / Clock Out.
     note: Optional[str] = None
 
@@ -1815,9 +1997,14 @@ class InvoiceLineResponse(InvoiceLineBase):
     guard_name: Optional[str] = None
     show_staff: Optional[bool] = None
     shift_timing: Optional[str] = None
+    position: Optional[int] = None
 
     class Config:
         from_attributes = True
+
+class InvoiceLineOrder(BaseModel):
+    """Every line of the invoice, in the order it should print."""
+    line_ids: List[int] = Field(min_length=1, max_length=2000)
 
 class InvoiceLineUpdate(BaseModel):
     site_id: Optional[int] = None
@@ -1854,9 +2041,11 @@ class InvoiceBase(BaseModel):
 
 class InvoiceCreate(InvoiceBase):
     # Bill a client, or a single site (client_id then follows the site's own client,
-    # if it has one, and every line is put on that site). One of the two is required.
+    # if it has one, and every line is put on that site). One of client, site or contractor is required.
     client_id: Optional[int] = None
     site_id: Optional[int] = None
+    # Or bill a contractor from the directory.
+    contractor_id: Optional[UUID] = None
     # Optional on a custom invoice: left out, the period follows the line dates
     # (or the invoice date when no line has one).
     period_start: Optional[date] = None
@@ -1879,6 +2068,8 @@ class InvoiceUpdate(BaseModel):
     # onto that site). Send one of the two.
     client_id: Optional[int] = None
     site_id: Optional[int] = None
+    # Or re-bill it to a contractor.
+    contractor_id: Optional[UUID] = None
     currency: Optional[str] = None
     tax_rate: Optional[float] = None
     status: Optional[str] = None
@@ -1891,6 +2082,7 @@ class InvoiceResponse(InvoiceBase):
     company_id: int
     client_id: Optional[int] = None
     billed_site_id: Optional[int] = None
+    billed_contractor_id: Optional[UUID] = None
     pdf_path: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
@@ -1903,6 +2095,8 @@ class InvoiceResponse(InvoiceBase):
     # and the latest payment, each None when there has been none.
     last_sent_at: Optional[datetime] = None
     last_paid_at: Optional[datetime] = None
+    # When the receipt was last emailed; None if it never was, or a payment came in since.
+    receipt_sent_at: Optional[datetime] = None
     client_name: Optional[str] = None
     company_name: Optional[str] = None
     company_email: Optional[str] = None
@@ -2034,6 +2228,11 @@ class InvoiceStatementLine(BaseModel):
     period_end: Optional[str] = None
     status: Optional[str] = None
     method: Optional[str] = None
+    # Payment status as at the statement date (see invoice_statement_service._annotate_status).
+    pay_status: Optional[str] = None
+    paid_date: Optional[str] = None
+    overdue_days: Optional[int] = None
+    outstanding: Optional[float] = None
 
 
 class InvoiceStatementResponse(BaseModel):
@@ -2044,7 +2243,10 @@ class InvoiceStatementResponse(BaseModel):
     date_to: str
     currency: str = "GBP"
     statement_type: str = "all"
+    # What the PDF is called when downloaded or emailed.
+    filename: str
     summary: dict
+    as_of: Optional[str] = None
     lines: list[InvoiceStatementLine]
 
 
@@ -2425,6 +2627,96 @@ class PortalLoginOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+_HM = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
+class _UpcomingBookingFields(BaseModel):
+    # Optional: a site is needed only when the booking is added to a rota.
+    client_id: Optional[int] = None
+    site_id: Optional[int] = None
+    # Shown as "Shift notes"; may be left blank.
+    title: str = Field(default="", max_length=120)
+    shift_start: str = Field(pattern=_HM)
+    shift_end: str = Field(pattern=_HM)
+    officers_required: int = Field(default=1, ge=1, le=100)
+    role: Optional[str] = Field(default=None, max_length=80)
+    break_minutes: int = Field(default=0, ge=0, le=720)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    client_reference: Optional[str] = Field(default=None, max_length=80)
+    guard_ids: list[int] = Field(default_factory=list, max_length=100)
+    # Save even though an officer already has work at that time.
+    allow_conflicts: bool = False
+
+    @field_validator("title", "role", "notes", "client_reference", mode="before")
+    @classmethod
+    def _trim(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class UpcomingBookingCreate(_UpcomingBookingFields):
+    dates: list[date] = Field(min_length=1, max_length=90)
+
+
+class UpcomingBookingUpdate(_UpcomingBookingFields):
+    date: _Date
+
+
+class UpcomingBookingGuard(BaseModel):
+    id: int
+    name: str
+
+
+class UpcomingBookingRota(BaseModel):
+    id: int
+    name: str
+
+
+class UpcomingBookingResponse(BaseModel):
+    id: int
+    client_id: Optional[int] = None
+    client_name: str = ""
+    site_id: Optional[int] = None
+    site_name: str = ""
+    title: str
+    date: _Date
+    shift_start: str
+    shift_end: str
+    officers_required: int
+    role: Optional[str] = None
+    break_minutes: int = 0
+    notes: Optional[str] = None
+    client_reference: Optional[str] = None
+    guard_ids: list[int] = []
+    # Who is on it now: from the rota once a place is on one, from the booking until then.
+    guards: list[UpcomingBookingGuard] = []
+    officers_on_rota: int = 0
+    status: Literal["pending", "partial", "added", "cancelled"]
+    allocation: Literal["unallocated", "partial", "allocated"]
+    rotas: list[UpcomingBookingRota] = []
+    created_at: Optional[datetime] = None
+
+
+class UpcomingBookingConflict(BaseModel):
+    booking_id: Optional[int] = None
+    title: str
+    date: _Date
+    guard_id: int
+    guard_name: str
+    clashes_with: str
+
+
+class UpcomingBookingImport(BaseModel):
+    rota_plan_id: int
+    booking_ids: list[int] = Field(min_length=1, max_length=200)
+    on_conflict: Optional[Literal["vacant", "skip"]] = None
+
+
+class UpcomingBookingImportResult(BaseModel):
+    added: int
+    vacant: int
+    left_on_booking: int = 0
+
+
 class StaffRequestCreate(BaseModel):
     client_id: Optional[int] = None
     site_id: int
@@ -2514,6 +2806,8 @@ class ExpenseBase(BaseModel):
     category: str
     vendor_id: Optional[int] = None
     vendor_name: OptShortTextStr = None
+    contractor_id: Optional[UUID] = None
+    client_id: Optional[int] = None
     reference_number: OptShortTextStr = None
     description: OptNoteStr = None
     amount_ex_vat: float
@@ -2531,6 +2825,8 @@ class ExpenseUpdate(BaseModel):
     category: Optional[str] = None
     vendor_id: Optional[int] = None
     vendor_name: OptShortTextStr = None
+    contractor_id: Optional[UUID] = None
+    client_id: Optional[int] = None
     reference_number: OptShortTextStr = None
     description: OptNoteStr = None
     amount_ex_vat: Optional[float] = None
@@ -2545,8 +2841,15 @@ class SendPaymentDocumentRequest(BaseModel):
     to: Optional[EmailStr] = None
     # Extra addresses copied in (invoice and receipt emails).
     cc: list[EmailStr] = Field(default_factory=list, max_length=10)
-    # Optional note typed when sending; shown above the standard invoice email text.
+    # Optional note typed when sending; shown in the invoice email under the invoice sentence.
     message: Optional[str] = Field(default=None, max_length=2000)
+    # Invoice emails only: replaces the usual subject line. One line; blank keeps the usual one.
+    subject: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("subject", mode="before")
+    @classmethod
+    def _one_line(cls, v):
+        return " ".join(v.split()) or None if isinstance(v, str) else v
 
     @field_validator("to", mode="before")
     @classmethod
@@ -2569,6 +2872,13 @@ class SendPaymentDocumentRequest(BaseModel):
         return out
 
 
+class InvoiceEmailPreviewRequest(BaseModel):
+    """What the Send dialog holds so far, to show the email before it goes."""
+
+    message: Optional[str] = Field(default=None, max_length=2000)
+    attachment_names: list[str] = Field(default_factory=list, max_length=10)
+
+
 class ExpenseResponse(BaseModel):
     id: int
     company_id: int
@@ -2576,6 +2886,10 @@ class ExpenseResponse(BaseModel):
     category: str
     vendor_id: Optional[int] = None
     vendor_name: Optional[str] = None
+    contractor_id: Optional[UUID] = None
+    contractor_name: Optional[str] = None
+    client_id: Optional[int] = None
+    client_name: Optional[str] = None
     reference_number: Optional[str] = None
     description: Optional[str] = None
     amount_ex_vat: float
@@ -2701,17 +3015,6 @@ class SubscriptionReportSummary(BaseModel):
     outstanding: float = 0
 
 
-class UsageSummaryResponse(BaseModel):
-    period_start: date
-    period_end: date
-    sms_sent: int = 0
-    emails_sent: int = 0
-    successful_logins: int = 0
-    api_requests: int = 0
-    active_users: int = 0
-    storage_mb: float = 0
-
-
 class StaffIndividualReportResponse(BaseModel):
     guard_id: int
     guard_name: str
@@ -2812,6 +3115,80 @@ class ShiftAdjustmentLogResponse(BaseModel):
 
 class ShiftOvertimeLogResponse(ShiftAdjustmentLogResponse):
     new_end: str
+    # Set when a staff member's overtime went in as a request instead of being recorded:
+    # "pending" until a manager decides. Absent on overtime recorded by a manager.
+    status: Optional[str] = None
+    overtime_request_id: Optional[int] = None
+
+
+class OvertimeRequestCreate(BaseModel):
+    assignment_id: int
+    actual_end: str
+    reason: RequiredShortTextStr
+
+
+class OvertimeRequestApprove(BaseModel):
+    # Leave out to approve the time asked for; give another end to amend it.
+    approved_end: Optional[str] = None
+    bill_client: bool = False
+    # Required: the approver's reason is kept on the request.
+    note: RequiredShortTextStr
+
+
+class OvertimeRequestReject(BaseModel):
+    reason: RequiredShortTextStr
+
+
+class OvertimeRequestHistoryEntry(BaseModel):
+    at: str
+    by: Optional[int] = None
+    by_name: Optional[str] = None
+    action: str
+    detail: Optional[str] = None
+
+
+class OvertimeRequestResponse(BaseModel):
+    id: int
+    assignment_id: Optional[int] = None
+    guard_id: int
+    guard_name: str = ""
+    site_id: Optional[int] = None
+    site_name: str = ""
+    rota_plan_id: Optional[int] = None
+    shift_date: date
+    shift_start: Optional[str] = None
+    scheduled_end: str
+    base_end: str
+    break_minutes: int = 0
+    requested_end: str
+    requested_minutes: int
+    reason: str
+    clock_out_at: Optional[datetime] = None
+    clock_out: Optional[str] = None
+    status: str
+    requested_by: Optional[int] = None
+    requested_by_name: Optional[str] = None
+    created_at: Optional[datetime] = None
+    approved_end: Optional[str] = None
+    approved_minutes: Optional[int] = None
+    bill_client: Optional[bool] = None
+    reviewed_by: Optional[int] = None
+    reviewed_by_name: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    review_note: Optional[str] = None
+    payroll_review: bool = False
+    payroll_reviewed_at: Optional[datetime] = None
+    # Hours from start to end, net of the break: before, and with this overtime.
+    original_hours: float = 0
+    revised_hours: float = 0
+    history: list[OvertimeRequestHistoryEntry] = []
+
+
+class OvertimeRequestCounts(BaseModel):
+    pending: int = 0
+    approved: int = 0
+    rejected: int = 0
+    payroll_review: int = 0
 
 
 class ShiftEarlyFinishLogResponse(ShiftAdjustmentLogResponse):
@@ -3309,9 +3686,18 @@ class IncidentCreate(BaseModel):
     police_called: bool = False
     ambulance_called: bool = False
     fire_brigade_called: bool = False
+    police_time_informed: Optional[str] = Field(default=None, max_length=10)
+    ambulance_time_informed: Optional[str] = Field(default=None, max_length=10)
+    fire_brigade_time_informed: Optional[str] = Field(default=None, max_length=10)
+    # Stage one (staff): site, action taken, informed times and the staff signature are
+    # mandatory on submit; the service reports every missing one at once (see
+    # report_validation). Checked By / reviewer signature are stage two: they are only
+    # ever written through POST /incidents/{id}/review, so values sent here are ignored.
+    action_taken: Optional[str] = Field(default=None, max_length=5000)
     checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = Field(default=None, max_length=100)
     signature_data: Optional[str] = Field(default=None, max_length=600000)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     accuracy: Optional[float] = None
@@ -3320,6 +3706,9 @@ class IncidentCreate(BaseModel):
     client_id: Optional[int] = None
     assignment_id: Optional[int] = None
     guard_id: Optional[int] = None
+    # False saves a draft (status "open"). True submits it for the manager in one step
+    # (status "reported"), which enforces the stage-one rules and notifies the reviewers.
+    submit: bool = False
 
 
 class IncidentUpdate(BaseModel):
@@ -3330,9 +3719,17 @@ class IncidentUpdate(BaseModel):
     police_called: Optional[bool] = None
     ambulance_called: Optional[bool] = None
     fire_brigade_called: Optional[bool] = None
-    checked_by: Optional[str] = None
+    police_time_informed: Optional[str] = Field(default=None, max_length=10)
+    ambulance_time_informed: Optional[str] = Field(default=None, max_length=10)
+    fire_brigade_time_informed: Optional[str] = Field(default=None, max_length=10)
+    action_taken: Optional[str] = Field(default=None, max_length=5000)
+    checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = None
-    signature_data: Optional[str] = None
+    signature_data: Optional[str] = Field(default=None, max_length=600000)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
+    # Submit a draft for the manager (open -> reported) without needing the
+    # status-change permission. Same rules as submit on create.
+    submit: Optional[bool] = None
 
     @field_validator("status")
     @classmethod
@@ -3344,9 +3741,18 @@ class IncidentUpdate(BaseModel):
             s = "reviewing"
         if s in ("submit", "submitted"):
             s = "reported"
-        if s not in ("open", "reviewing", "reported", "closed"):
-            raise ValueError("status must be open, reviewing, reported, or closed")
+        if s not in ("open", "reviewing", "reported", "reviewed", "closed"):
+            raise ValueError("status must be open, reviewing, reported, reviewed, or closed")
         return s
+
+
+class ReportReviewRequest(BaseModel):
+    """Stage two for Incident and Accident reports: Checked By (name & designation) and
+    the reviewer's drawn signature. Left optional so the service can answer with the
+    same friendly messages as the rest of the workflow."""
+
+    checked_by: Optional[str] = Field(default=None, max_length=100)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
 
 
 class IncidentAttachmentResponse(BaseModel):
@@ -3354,7 +3760,7 @@ class IncidentAttachmentResponse(BaseModel):
     file_path: str
     mime_type: Optional[str] = None
     url: Optional[str] = None
-    created_at: datetime
+    created_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
@@ -3377,14 +3783,23 @@ class IncidentResponse(BaseModel):
     police_called: bool = False
     ambulance_called: bool = False
     fire_brigade_called: bool = False
+    police_time_informed: Optional[str] = None
+    ambulance_time_informed: Optional[str] = None
+    fire_brigade_time_informed: Optional[str] = None
+    action_taken: Optional[str] = None
     checked_by: Optional[str] = None
     signature_name: Optional[str] = None
     signature_data: Optional[str] = None
+    reviewer_signature_data: Optional[str] = None
     latitude: Optional[float] = None
     longitude: Optional[float] = None
     accuracy: Optional[float] = None
     occurred_at: datetime
     status: str
+    submitted_at: Optional[datetime] = None
+    reviewed_at: Optional[datetime] = None
+    reviewed_by_user_id: Optional[int] = None
+    reviewed_by_name: Optional[str] = None
     created_at: datetime
     attachments: list[IncidentAttachmentResponse] = []
 
@@ -3458,6 +3873,11 @@ class OccurrenceEntryIn(BaseModel):
     informed_manager: bool = False
     informed_company: bool = False
     informed_client: bool = False
+    # "HH:MM" each ticked party was told (the officer's own clock). Required on submit for
+    # every ticked party and dropped for any that is unticked.
+    informed_manager_time: Optional[str] = Field(default=None, max_length=10)
+    informed_company_time: Optional[str] = Field(default=None, max_length=10)
+    informed_client_time: Optional[str] = Field(default=None, max_length=10)
 
 
 class OccurrenceEntryResponse(OccurrenceEntryIn):
@@ -3475,13 +3895,16 @@ class OccurrenceSheetBase(BaseModel):
     officer_names: Optional[str] = Field(default=None, max_length=300)
     shift_start: Optional[str] = Field(default=None, max_length=10)
     shift_end: Optional[str] = Field(default=None, max_length=10)
-    checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = Field(default=None, max_length=100)
+    # The reporting officer's drawn signature, given when they submit the sheet.
     signature_data: Optional[str] = Field(default=None, max_length=600000)
 
 
 class OccurrenceSheetCreate(OccurrenceSheetBase):
     entries: List[OccurrenceEntryIn] = []
+    # False saves a draft (status "open"). True submits it for review in one step, which
+    # enforces the submission rules and notifies the reviewers.
+    submit: bool = False
 
 
 class OccurrenceSheetUpdate(BaseModel):
@@ -3491,12 +3914,21 @@ class OccurrenceSheetUpdate(BaseModel):
     officer_names: Optional[str] = None
     shift_start: Optional[str] = None
     shift_end: Optional[str] = None
-    checked_by: Optional[str] = None
     signature_name: Optional[str] = None
-    signature_data: Optional[str] = None
+    signature_data: Optional[str] = Field(default=None, max_length=600000)
     status: Optional[str] = None
     # When present, replaces the whole line set — the sheet is edited as one document.
     entries: Optional[List[OccurrenceEntryIn]] = None
+
+
+class OccurrenceReviewRequest(BaseModel):
+    """Stage two: the reviewer's name and drawn signature."""
+
+    checked_by: str = Field(min_length=1, max_length=100)
+    reviewer_signature_data: str = Field(min_length=1, max_length=600000)
+    # The revision the reviewer was shown. If the report changed since, the sign-off is
+    # refused (409) so the signature only ever covers what was reviewed.
+    revision: Optional[int] = Field(default=None, ge=1)
 
 
 class OccurrenceSheetResponse(OccurrenceSheetBase):
@@ -3511,10 +3943,28 @@ class OccurrenceSheetResponse(OccurrenceSheetBase):
     created_by_name: Optional[str] = None
     entry_count: int = 0
     entries: List[OccurrenceEntryResponse] = []
+    checked_by: Optional[str] = None
+    reviewer_signature_data: Optional[str] = None
+    submitted_at: Optional[datetime] = None
+    reviewed_at: Optional[datetime] = None
+    reviewed_by_user_id: Optional[int] = None
+    reviewed_by_name: Optional[str] = None
+    revision: int = 1
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class OccurrenceRevisionResponse(BaseModel):
+    id: int
+    revision: int
+    action: str
+    user_id: Optional[int] = None
+    user_name: Optional[str] = None
+    created_at: Optional[datetime] = None
+    # The earlier state, without signature images (flags say whether each was present).
+    snapshot: dict = {}
 
 
 class IncidentMatrixRow(BaseModel):
@@ -3540,7 +3990,22 @@ class IncidentMatrixReport(BaseModel):
     totals: IncidentMatrixRow = IncidentMatrixRow()
 
 
+class AccidentAttachmentResponse(BaseModel):
+    id: int
+    file_path: str
+    mime_type: Optional[str] = None
+    url: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
 class AccidentReportBase(BaseModel):
+    """Shared write fields. Input caps stay here; the response model below is unbounded
+    so rows saved before a limit existed (or longer supervisor names) still serialise.
+    """
+
     report_date: date
     supervisor_name: NameStr
     site_id: Optional[int] = None
@@ -3549,6 +4014,9 @@ class AccidentReportBase(BaseModel):
     accident_type: Optional[str] = Field(default=None, max_length=200)
     accident_time: Optional[str] = Field(default=None, max_length=10)
     accident_location: Optional[str] = Field(default=None, max_length=300)
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy: Optional[float] = None
     persons_involved: Optional[str] = Field(default=None, max_length=5000)
     police_informed: bool = False
     police_time_informed: Optional[str] = Field(default=None, max_length=10)
@@ -3563,13 +4031,18 @@ class AccidentReportBase(BaseModel):
     ambulance_time_attended: Optional[str] = Field(default=None, max_length=10)
     ambulance_time_left: Optional[str] = Field(default=None, max_length=10)
     comments: Optional[str] = Field(default=None, max_length=5000)
+    action_taken: Optional[str] = Field(default=None, max_length=5000)
     checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = Field(default=None, max_length=100)
     signature_data: Optional[str] = Field(default=None, max_length=600000)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
 
 
 class AccidentReportCreate(AccidentReportBase):
-    pass
+    # False saves a draft (status "open"); True submits it for the manager (status
+    # "reported") under the stage-one rules. checked_by / reviewer_signature_data are
+    # stage two (POST /accident-reports/{id}/review) and are ignored here.
+    submit: bool = False
 
 
 class AccidentReportUpdate(BaseModel):
@@ -3581,6 +4054,9 @@ class AccidentReportUpdate(BaseModel):
     accident_type: Optional[str] = None
     accident_time: Optional[str] = None
     accident_location: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy: Optional[float] = None
     persons_involved: Optional[str] = None
     police_informed: Optional[bool] = None
     police_time_informed: Optional[str] = None
@@ -3595,23 +4071,64 @@ class AccidentReportUpdate(BaseModel):
     ambulance_time_attended: Optional[str] = None
     ambulance_time_left: Optional[str] = None
     comments: Optional[str] = None
-    checked_by: Optional[str] = None
+    action_taken: Optional[str] = Field(default=None, max_length=5000)
+    checked_by: Optional[str] = Field(default=None, max_length=100)
     signature_name: Optional[str] = None
-    signature_data: Optional[str] = None
+    signature_data: Optional[str] = Field(default=None, max_length=600000)
+    reviewer_signature_data: Optional[str] = Field(default=None, max_length=600000)
     status: Optional[str] = None
+    # Submit a draft for the manager (open -> reported); no status permission needed.
+    submit: Optional[bool] = None
 
 
-class AccidentReportResponse(AccidentReportBase):
+class AccidentReportResponse(BaseModel):
+    """Read model — deliberately unbounded so legacy / long fields still list."""
+
     id: int
     company_id: int
     client_id: Optional[int] = None
     created_by_user_id: int
     created_by_name: Optional[str] = None
+    site_id: Optional[int] = None
     site_name: Optional[str] = None
+    guard_id: Optional[int] = None
     guard_name: Optional[str] = None
     reference: Optional[str] = None
+    report_date: date
+    supervisor_name: str
+    sia_number: Optional[str] = None
+    accident_type: Optional[str] = None
+    accident_time: Optional[str] = None
+    accident_location: Optional[str] = None
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
+    accuracy: Optional[float] = None
+    persons_involved: Optional[str] = None
+    police_informed: bool = False
+    police_time_informed: Optional[str] = None
+    police_time_attended: Optional[str] = None
+    police_time_left: Optional[str] = None
+    fire_informed: bool = False
+    fire_time_informed: Optional[str] = None
+    fire_time_attended: Optional[str] = None
+    fire_time_left: Optional[str] = None
+    ambulance_informed: bool = False
+    ambulance_time_informed: Optional[str] = None
+    ambulance_time_attended: Optional[str] = None
+    ambulance_time_left: Optional[str] = None
+    comments: Optional[str] = None
+    action_taken: Optional[str] = None
+    checked_by: Optional[str] = None
+    signature_name: Optional[str] = None
+    signature_data: Optional[str] = None
+    reviewer_signature_data: Optional[str] = None
     status: str = "open"
+    submitted_at: Optional[datetime] = None
+    reviewed_at: Optional[datetime] = None
+    reviewed_by_user_id: Optional[int] = None
+    reviewed_by_name: Optional[str] = None
     created_at: datetime
+    attachments: list[AccidentAttachmentResponse] = []
 
     class Config:
         from_attributes = True
@@ -3853,6 +4370,8 @@ class DeleteImpactRecord(BaseModel):
 
     label: str
     count: int
+    # What they are, one line each; capped, so there may be fewer than ``count``.
+    items: List[str] = []
 
 
 class DeleteImpactResponse(BaseModel):

@@ -159,7 +159,7 @@ export default function AdminLiveSupportPage() {
   const counts = (report?.counts as Record<string, number> | undefined) || {};
   const list = pane === 'inbox' ? inbox : history;
   const tzOptions = useMemo(() => {
-    const current = String(availability?.timezone || 'Europe/London');
+    const current = String(availability?.timezone || 'UTC');
     return LIVE_CHAT_TIMEZONES.includes(current) ? LIVE_CHAT_TIMEZONES : [current, ...LIVE_CHAT_TIMEZONES];
   }, [availability?.timezone]);
 
@@ -186,7 +186,7 @@ export default function AdminLiveSupportPage() {
             </Button>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="Open" value={counts.open ?? 0} />
             <Stat label="In progress" value={counts.in_progress ?? 0} />
             <Stat label="Closed" value={counts.closed ?? 0} />
@@ -222,7 +222,7 @@ export default function AdminLiveSupportPage() {
                         <Label>Timezone</Label>
                         <select
                           className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
-                          value={String(availability.timezone || 'Europe/London')}
+                          value={String(availability.timezone || 'UTC')}
                           disabled={!canWrite}
                           onChange={(e) => {
                             scheduleDirtyRef.current = true;
@@ -261,7 +261,7 @@ export default function AdminLiveSupportPage() {
                           return (
                             <div
                               key={d.v}
-                              className="grid grid-cols-[7.5rem_1fr_auto_1fr] items-center gap-2 rounded-md border px-2 py-1.5"
+                              className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 rounded-md border px-2 py-1.5 max-sm:[&>label]:col-span-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_auto_minmax(0,1fr)]"
                             >
                               <label className="flex items-center gap-2 text-sm">
                                 <input

@@ -49,7 +49,8 @@ import {
   type HubQuery,
   type HubView,
 } from '@/components/hr/employee-hub-controls';
-import { EmployeeCard, EmployeeQuickView, initialsOf } from '@/components/hr/employee-quick-view';
+import { EmployeeCard, EmployeeQuickView } from '@/components/hr/employee-quick-view';
+import { StaffPhotoAvatar } from '@/components/hr/staff-photo-avatar';
 import { ManageTeamsPanel } from '@/components/hr/manage-teams-panel';
 import {
   DashboardHeader,
@@ -64,6 +65,7 @@ import {
   type StatCardSpec,
 } from '@/components/module-dashboard';
 import type { JobTitle } from '@/lib/types';
+import { announceStaffDraft, clearStaffDraft, hasDraftContent } from '@/lib/staff-draft';
 function getSiaStatus(date?: string): 'expired' | 'critical' | 'warning' | 'ok' | null {
   if (!date) return null;
   const daysLeft = Math.ceil((new Date(date).getTime() - Date.now()) / 86400000);
@@ -82,6 +84,8 @@ type StaffTab = (typeof TABS)[number]['id'];
 
 export default function GuardsPage() {
   const { user } = useAuth();
+  /** One unfinished Add staff draft per signed-in user on this browser. */
+  const staffDraftKey = `user-${user?.id ?? 'anon'}`;
   const router = useRouter();
   const [tab, setTab] = useState<StaffTab>('staff');
   const [addOpen, setAddOpen] = useState(false);
@@ -238,6 +242,7 @@ export default function GuardsPage() {
       if (created?.portal_login_linked_existing) {
         toast.warning(LINKED_EXISTING_LOGIN_MESSAGE, { duration: 10000 });
       }
+      clearStaffDraft(staffDraftKey);
       setPhotoFile(null);
       setPendingDocs([]);
       setAddOpen(false);
@@ -626,11 +631,23 @@ export default function GuardsPage() {
               >
                 {(tab === 'staff' ? isRefetching : jobTitlesLoading) ? 'Refreshing...' : 'Refresh'}
               </Button>
-              <Dialog open={addOpen} onOpenChange={setAddOpen}>
+              <Dialog
+                open={addOpen}
+                onOpenChange={(o) => {
+                  if (!o && hasDraftContent(addForm.getValues())) announceStaffDraft(staffDraftKey, () => addForm.reset(guardFormDefaults));
+                  setAddOpen(o);
+                }}
+              >
                 <DialogTrigger asChild>
                   <Button disabled={!can(user, 'guards.write')}>Add employees</Button>
                 </DialogTrigger>
-                <DialogContent className="sm:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0">
+                <DialogContent
+                  className="sm:max-w-5xl max-h-[92vh] overflow-hidden flex flex-col gap-0 p-0"
+                  // A stray click outside must not throw away a half-filled form.
+                  onInteractOutside={(e) => {
+                    if (hasDraftContent(addForm.getValues())) e.preventDefault();
+                  }}
+                >
                   <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
                     <DialogTitle>Add staff member</DialogTitle>
                     <DialogDescription className="sr-only">
@@ -645,12 +662,13 @@ export default function GuardsPage() {
                       onSubmit={handleCreate}
                       isPending={createGuard.isPending}
                       submitLabel="Create staff"
+                      draftKey={staffDraftKey}
                       photoFile={photoFile}
                       onPhotoFileChange={setPhotoFile}
                       existingJobTitles={guards.map((g) => g.job_title || '').filter(Boolean)}
                       jobTitles={jobTitleNames}
                       onCreateJobTitle={handleCreateJobTitle}
-                      allowLogin
+                      allowLogin={canModule(user, 'roles', 'users_create')}
                       checkDuplicate={(email, phone) => api.guards.checkDuplicate({ email, phone })}
                       pendingDocuments={pendingDocs}
                       onPendingDocumentsChange={setPendingDocs}
@@ -772,7 +790,7 @@ export default function GuardsPage() {
             </div>
           )}
 
-          <div className="mb-4 flex flex-wrap gap-2 border-b pb-3">
+          <div className="dash-scroll-x mb-4 flex gap-2 overflow-x-auto border-b pb-3 [&>*]:shrink-0">
             {([
               ['active', 'Active staff'],
               ['archived', `Archived (${archivedGuards.length})`],
@@ -923,9 +941,13 @@ export default function GuardsPage() {
                             ) : null}
                             <TableCell className="font-medium whitespace-nowrap">
                               <Link href={`/guards/${guard.id}`} className="flex items-center gap-2 hover:underline">
-                                <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
-                                  {initialsOf(guard.full_name)}
-                                </span>
+                                <StaffPhotoAvatar
+                                  name={guard.full_name}
+                                  photoUrl={
+                                    guard.photo_url ??
+                                    hub?.employees.find((e) => e.id === guard.id)?.photo_url
+                                  }
+                                />
                                 {guard.full_name}
                               </Link>
                             </TableCell>

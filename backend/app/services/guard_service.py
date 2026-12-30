@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from fastapi import HTTPException
 from typing import List, Any, Optional
 from app.models import Guard
@@ -135,11 +135,45 @@ def create_guard(db: Session, guard: GuardCreate, user_id: int) -> Guard:
     )
     login = None
     if getattr(guard, "create_login", False):
+        from app.models import User
+        from app.rbac import user_has_permission_db
+
+        actor = db.query(User).filter(User.id == user_id).first()
+        if not actor or not user_has_permission_db(db, actor, "roles.users_create"):
+            raise HTTPException(
+                status_code=403,
+                detail="Insufficient permissions to create a portal login",
+            )
         login = _create_staff_login(db, db_guard, company.id, guard)
     db.commit()
     db.refresh(db_guard)
     db_guard.portal_login_linked_existing = bool(getattr(login, "linked_existing_login", False))
     return db_guard
+
+
+def create_guard_by_name(db: Session, full_name: str, user_id: int) -> Guard:
+    """A staff record with only a name; the existing person when that name is already in Staff."""
+    company = get_company_by_user_id(db, user_id)
+    found = (
+        db.query(Guard)
+        .filter(
+            Guard.company_id == company.id,
+            Guard.deleted_at.is_(None),
+            func.lower(Guard.full_name) == full_name.lower(),
+        )
+        .order_by(Guard.id)
+        .first()
+    )
+    if found:
+        return found
+    first, *rest = full_name.split()
+    data = GuardCreate(
+        full_name=full_name,
+        first_name=first,
+        middle_name=" ".join(rest[:-1]) or None,
+        last_name=rest[-1] if rest else None,
+    )
+    return create_guard(db, data, user_id)
 
 
 def _create_staff_login(db: Session, db_guard: Guard, company_id: int, data: GuardCreate) -> "User":
@@ -464,19 +498,39 @@ def guard_delete_impact(db: Session, guard_id: int, user_id: int) -> dict:
     from app.models import Assignment, Attendance, GuardDocument, GuardRate, Payroll, User
 
     guard, _company = _guard_for_write(db, guard_id, user_id)
-    counts = {
-        "shifts": db.query(Assignment).filter(Assignment.guard_id == guard.id).count(),
-        "attendance records": db.query(Attendance).filter(Attendance.guard_id == guard.id).count(),
-        "payroll records": db.query(Payroll).filter(Payroll.guard_id == guard.id).count(),
-        "documents": db.query(GuardDocument).filter(GuardDocument.guard_id == guard.id).count(),
-        "pay rates": db.query(GuardRate).filter(GuardRate.guard_id == guard.id).count(),
-        "portal logins": db.query(User).filter(User.guard_id == guard.id).count(),
-    }
+    from app.services import delete_impact_items as di
+
+    def rows(model):
+        return db.query(model).filter(model.guard_id == guard.id)
+
+    records = [
+        di.record("shifts", rows(Assignment), di.shift, Assignment.date.desc()),
+        di.record(
+            "attendance records",
+            rows(Attendance),
+            lambda a: di.text(di.shift(a.assignment) if a.assignment else None, (a.status or "").replace("_", " ")),
+            Attendance.id.desc(),
+        ),
+        di.record(
+            "payroll records",
+            rows(Payroll),
+            lambda p: di.text(f"{di.day(p.period_start)} to {di.day(p.period_end)}", f"{p.total_hours or 0:g} hours"),
+            Payroll.period_start.desc(),
+        ),
+        di.record("documents", rows(GuardDocument), lambda d: di.text(d.document_type, d.file_name)),
+        di.record(
+            "pay rates",
+            rows(GuardRate),
+            lambda r: di.text(f"£{r.hourly_rate or 0:,.2f}", f"from {di.day(r.effective_from)}"),
+            GuardRate.effective_from.desc(),
+        ),
+        di.record("portal logins", rows(User), di.login, User.email),
+    ]
     return {
         "id": guard.id,
         "name": guard.full_name,
         "archived": soft_delete.is_archived(guard),
-        "records": [{"label": k, "count": v} for k, v in counts.items() if v],
+        "records": [r for r in records if r],
         "blockers": [],
     }
 
@@ -488,6 +542,8 @@ def delete_guard(db: Session, guard_id: int, user_id: int) -> None:
     may have its own audit trail, so it is left for the Users screen to remove.
     """
     from app.models import User
+
+    from app.services.delete_impact_items import counts_only
 
     guard, company = _guard_for_write(db, guard_id, user_id)
     impact = guard_delete_impact(db, guard_id, user_id)
@@ -501,7 +557,43 @@ def delete_guard(db: Session, guard_id: int, user_id: int) -> None:
         action="delete",
         entity_type="guard",
         entity_id=guard_id,
-        meta={"name": guard.full_name, "destroyed": impact["records"]},
+        meta={"name": guard.full_name, "destroyed": counts_only(impact["records"])},
     )
+    _release_references(db, Guard.__table__, [guard.id])
+    db.expire_all()
     db.delete(guard)
     db.commit()
+
+
+def _release_references(db: Session, table, ids: list, _seen: Optional[set] = None) -> None:
+    """Clear every row that points at `ids` in `table`, so the rows themselves can go.
+
+    Only a handful of the tables keyed to a guard are ORM-cascaded; the rest (shift
+    audit history, late/overtime logs, patrol and lone-worker sessions, incidents,
+    invoice lines, ...) made the final DELETE fail on a foreign key. The rule here:
+    a nullable reference is detached (set to NULL) — those records outlive the guard
+    and carry their own snapshot of the name; a non-nullable one is owned by the row
+    being deleted, so it is deleted too, after its own dependants are cleared.
+    """
+    if not ids:
+        return
+    _seen = _seen or set()
+    for child in table.metadata.tables.values():
+        for fk in child.foreign_keys:
+            if fk.column.table is not table or fk.column.name != "id":
+                continue
+            col = fk.parent
+            key = (child.name, col.name)
+            if col.nullable:
+                db.execute(child.update().where(col.in_(ids)).values({col.name: None}))
+                continue
+            if key in _seen:
+                continue
+            if "id" not in child.c:
+                db.execute(child.delete().where(col.in_(ids)))
+                continue
+            child_ids = [r[0] for r in db.execute(child.select().with_only_columns(child.c.id).where(col.in_(ids)))]
+            if not child_ids:
+                continue
+            _release_references(db, child, child_ids, _seen | {key})
+            db.execute(child.delete().where(child.c.id.in_(child_ids)))

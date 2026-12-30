@@ -114,8 +114,8 @@ function safeColor(ctx: CanvasRenderingContext2D, color: string | null | undefin
   return ok ? color : fallback;
 }
 
-/** Draws the preview. `footer` adds the totals strip under the table. */
-function drawShiftPreview(data: ShiftImageData, footer = true): HTMLCanvasElement {
+/** Draws the preview. Totals appear once, in the summary tiles at the top. */
+function drawShiftPreview(data: ShiftImageData): HTMLCanvasElement {
   const font = fontStack();
   const measure = document.createElement('canvas').getContext('2d');
   if (!measure) throw new Error('Canvas not supported');
@@ -141,8 +141,7 @@ function drawShiftPreview(data: ShiftImageData, footer = true): HTMLCanvasElemen
   const theadH = 38;
   const emptyH = 80;
   const bodyH = data.rows.length ? rowLayouts.reduce((s, l) => s + l.h, 0) : emptyH;
-  const footerH = footer && data.rows.length ? 70 : 0;
-  const height = headerH + 20 + tilesH + 20 + theadH + bodyH + (footerH ? 20 + footerH : 0) + PAD;
+  const height = headerH + 20 + tilesH + 20 + theadH + bodyH + PAD;
 
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH * SCALE;
@@ -380,35 +379,6 @@ function drawShiftPreview(data: ShiftImageData, footer = true): HTMLCanvasElemen
   roundRect(ctx, tx + 0.5, y - bodyH - theadH + 0.5, tableW - 1, theadH + bodyH - 1, 10);
   ctx.stroke();
 
-  // Totals footer
-  if (footerH) {
-    y += 20;
-    ctx.fillStyle = C.tileBg;
-    roundRect(ctx, PAD, y, tableW, footerH, 10);
-    ctx.fill();
-    const half = tableW / 2;
-    const totals: [string, string][] = [
-      ['TOTAL HOURS', data.totalHours],
-      ['TOTAL SHIFTS', String(data.totalShifts)],
-    ];
-    totals.forEach(([label, value], i) => {
-      const x = PAD + i * half;
-      if (i > 0) {
-        ctx.strokeStyle = C.border;
-        ctx.beginPath();
-        ctx.moveTo(x + 0.5, y + 12);
-        ctx.lineTo(x + 0.5, y + footerH - 12);
-        ctx.stroke();
-      }
-      ctx.fillStyle = C.muted;
-      ctx.font = f(700, 10);
-      ctx.fillText(label, x + 20, y + 28);
-      ctx.fillStyle = C.fg;
-      ctx.font = f(800, 20);
-      ctx.fillText(value, x + 20, y + 54);
-    });
-  }
-
   return canvas;
 }
 
@@ -427,7 +397,7 @@ export async function renderShiftPreviewPng(data: ShiftImageData): Promise<Blob>
  * "Download rota". The page is A4 wide and as tall as the preview needs.
  */
 export async function renderShiftPreviewPdf(data: ShiftImageData): Promise<Blob> {
-  const canvas = drawShiftPreview(data, false);
+  const canvas = drawShiftPreview(data);
   const jpeg = new Uint8Array(await (await canvasBlob(canvas, 'image/jpeg', 0.92)).arrayBuffer());
   const pageW = 595.28; // A4 width in points
   const pageH = Math.round((pageW * canvas.height) / canvas.width * 100) / 100;

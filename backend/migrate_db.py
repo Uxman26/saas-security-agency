@@ -61,6 +61,29 @@ def _ensure_user_notification_sound_muted():
         pass
 
 
+def _ensure_timezone_columns():
+    """users.timezone / companies.timezone: IANA names, NULL until a device reports one.
+
+    Deliberately no backfill: existing accounts are not silently assigned a region.
+    """
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        for table in ("users", "companies"):
+            if not insp.has_table(table):
+                continue
+            cols = {c["name"] for c in insp.get_columns(table)}
+            if "timezone" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN timezone VARCHAR(64)"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("timezone column migration failed")
+
+
 def _migrate_legacy_day_shift_type():
     """Rewrite stored shift_type 'day' → morning/afternoon/evening/night from start time."""
     try:
@@ -249,6 +272,38 @@ def _ensure_notification_cleared_at():
         logging.getLogger(__name__).exception("app_notifications.cleared_at migration failed")
 
 
+def _ensure_notification_push_columns():
+    """Delivery tracking for mobile push (``push_sent_at`` / ``push_attempts``).
+
+    Existing rows are backfilled as already delivered so the retry sweep never replays
+    historical notifications.
+    """
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("app_notifications"):
+            return
+        cols = {c["name"] for c in insp.get_columns("app_notifications")}
+        dialect = engine.dialect.name
+        coltype = "TIMESTAMP WITH TIME ZONE" if dialect == "postgresql" else "DATETIME"
+        with engine.begin() as conn:
+            if "push_sent_at" not in cols:
+                conn.execute(text(f"ALTER TABLE app_notifications ADD COLUMN push_sent_at {coltype}"))
+                conn.execute(
+                    text("UPDATE app_notifications SET push_sent_at = COALESCE(created_at, CURRENT_TIMESTAMP)")
+                )
+            if "push_attempts" not in cols:
+                conn.execute(
+                    text("ALTER TABLE app_notifications ADD COLUMN push_attempts INTEGER NOT NULL DEFAULT 0")
+                )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("app_notifications push columns migration failed")
+
+
 def _restore_scheduled_assignment_times():
     """Put scheduled start/end back on assignments that late/OT/early-finish overwrote."""
     try:
@@ -363,8 +418,95 @@ def _ensure_invoice_period_auto_column():
         logging.getLogger(__name__).exception("invoices.period_auto migration failed")
 
 
+def _ensure_client_status_and_contractor_links():
+    """clients.status, invoices.billed_contractor_id, expenses.contractor_id / client_id."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        uuid_type = "UUID" if engine.dialect.name == "postgresql" else "CHAR(32)"
+        for table, col, typedef in (
+            ("clients", "status", "VARCHAR"),
+            ("invoices", "billed_contractor_id", f"{uuid_type} REFERENCES contractors(id)"),
+            ("expenses", "contractor_id", f"{uuid_type} REFERENCES contractors(id)"),
+            ("expenses", "client_id", "INTEGER REFERENCES clients(id)"),
+        ):
+            if not insp.has_table(table) or col in {c["name"] for c in insp.get_columns(table)}:
+                continue
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typedef}"))
+                if table != "clients":
+                    conn.execute(text(f"CREATE INDEX IF NOT EXISTS ix_{table}_{col} ON {table} ({col})"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("client status / contractor link columns migration failed")
+
+
+def _ensure_client_general_columns():
+    """General customer details on clients: type, mobile, website, VAT / company no., terms, notes."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("clients"):
+            return
+        cols = {c["name"] for c in insp.get_columns("clients")}
+        for col, col_type in (
+            ("customer_type", "VARCHAR"),
+            ("mobile", "VARCHAR"),
+            ("website", "VARCHAR"),
+            ("vat_number", "VARCHAR"),
+            ("company_number", "VARCHAR"),
+            ("payment_terms_days", "INTEGER"),
+            ("notes", "TEXT"),
+            ("reference", "VARCHAR"),
+            ("color", "VARCHAR"),
+        ):
+            if col not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE clients ADD COLUMN {col} {col_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("clients general columns migration failed")
+
+
+def _ensure_contractor_general_columns():
+    """Client-style general details on contractors (contact, billing, terms, contract, colour, notes)."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("contractors"):
+            return
+        cols = {c["name"] for c in insp.get_columns("contractors")}
+        text_cols = (
+            "contact_person", "mobile", "website", "reference", "vat_number", "company_number",
+            "billing_name", "billing_address", "billing_address_line_2", "billing_town_city",
+            "billing_county", "billing_postcode", "billing_country", "color",
+        )
+        wanted = [(c, "VARCHAR") for c in text_cols] + [
+            ("payment_terms_days", "INTEGER"),
+            ("contract_start_date", "DATE"),
+            ("contract_end_date", "DATE"),
+            ("notes", "TEXT"),
+        ]
+        for col, col_type in wanted:
+            if col not in cols:
+                with engine.begin() as conn:
+                    conn.execute(text(f"ALTER TABLE contractors ADD COLUMN {col} {col_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("contractors general columns migration failed")
+
+
 def _ensure_invoice_cc_and_line_flags():
-    """clients/sites.invoice_cc_emails; invoice_lines.show_staff and break_minutes."""
+    """clients/sites.invoice_cc_emails; invoice_lines.show_staff, break_minutes and position."""
     try:
         from sqlalchemy import inspect, text
         from app.database import engine
@@ -376,6 +518,8 @@ def _ensure_invoice_cc_and_line_flags():
             # NULL = hidden: existing (rota) lines stop showing staff names.
             ("invoice_lines", "show_staff", "BOOLEAN"),
             ("invoice_lines", "break_minutes", "INTEGER"),
+            # NULL = not arranged by hand: existing invoices keep their layout until saved.
+            ("invoice_lines", "position", "INTEGER"),
         ):
             if not insp.has_table(table):
                 continue
@@ -750,6 +894,207 @@ def _backfill_assignment_shift_types():
         logging.getLogger(__name__).exception("assignment shift_type backfill failed")
 
 
+def _ensure_company_smtp_cc_email():
+    """companies.smtp_cc_email: the company's own address, copied on invoice emails."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("companies"):
+            return
+        cols = {c["name"] for c in insp.get_columns("companies")}
+        if "smtp_cc_email" not in cols:
+            str_type = "VARCHAR(254)" if engine.dialect.name == "postgresql" else "TEXT"
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE companies ADD COLUMN smtp_cc_email {str_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("companies.smtp_cc_email migration failed")
+
+
+def _ensure_clock_location_columns():
+    """Site clock-in QR, company geofence rule, how each clock event was accepted, and why a shift was cancelled."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        is_pg = engine.dialect.name == "postgresql"
+        num = "DOUBLE PRECISION" if is_pg else "REAL"
+        short = "VARCHAR(16)" if is_pg else "TEXT"
+        wanted = {
+            "companies": [("geofence_mode", "VARCHAR(32) NOT NULL DEFAULT 'onsite'")],
+            "sites": [("clock_qr_token", "VARCHAR(64)")],
+            "attendance": [
+                ("clock_in_method", short),
+                ("clock_out_method", short),
+                ("clock_in_distance_m", num),
+                ("clock_out_distance_m", num),
+                ("cancel_reason", "VARCHAR(32)"),
+            ],
+        }
+        for table, columns in wanted.items():
+            if not insp.has_table(table):
+                continue
+            have = {c["name"] for c in insp.get_columns(table)}
+            with engine.begin() as conn:
+                for name, ddl in columns:
+                    if name not in have:
+                        conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
+                if table == "sites":
+                    conn.execute(
+                        text("CREATE UNIQUE INDEX IF NOT EXISTS ix_sites_clock_qr_token ON sites (clock_qr_token)")
+                    )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("clock location migration failed")
+
+
+def _ensure_company_sent_copy_settings():
+    """companies.imap_* / smtp_save_to_sent: file a copy of each sent email in the Sent folder."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("companies"):
+            return
+        cols = {c["name"] for c in insp.get_columns("companies")}
+        str_type = "VARCHAR(255)" if engine.dialect.name == "postgresql" else "TEXT"
+        true_lit = "TRUE" if engine.dialect.name == "postgresql" else "1"
+        wanted = [
+            ("imap_server", str_type),
+            ("imap_port", "INTEGER"),
+            ("imap_sent_folder", str_type),
+            ("smtp_save_to_sent", f"BOOLEAN NOT NULL DEFAULT {true_lit}"),
+        ]
+        with engine.begin() as conn:
+            for name, ddl in wanted:
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE companies ADD COLUMN {name} {ddl}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("companies sent-copy settings migration failed")
+
+
+def _ensure_report_review_columns():
+    """Reviewer sign-off columns on occurrence sheets, incidents and accident reports.
+
+    The form_alters list further down only runs on SQLite, so on Postgres these were never
+    added and every /occurrence-sheets and /incidents request failed (2026-12-15).
+    """
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        pg = engine.dialect.name == "postgresql"
+        ts_type = "TIMESTAMP WITH TIME ZONE" if pg else "TIMESTAMP"
+        float_type = "DOUBLE PRECISION" if pg else "REAL"
+        wanted = (
+            ("incidents", "action_taken", "TEXT"),
+            ("incidents", "reviewer_signature_data", "TEXT"),
+            ("incidents", "police_time_informed", "VARCHAR(10)"),
+            ("incidents", "ambulance_time_informed", "VARCHAR(10)"),
+            ("incidents", "fire_brigade_time_informed", "VARCHAR(10)"),
+            ("accident_reports", "action_taken", "TEXT"),
+            ("accident_reports", "reviewer_signature_data", "TEXT"),
+            # GPS captured at filing — SQLite-only alters never ran on Postgres, so every
+            # /accident-reports list SELECT failed once the ORM mapped these columns.
+            ("accident_reports", "latitude", float_type),
+            ("accident_reports", "longitude", float_type),
+            ("accident_reports", "accuracy", float_type),
+            ("incidents", "submitted_at", ts_type),
+            ("incidents", "reviewed_at", ts_type),
+            ("incidents", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
+            ("accident_reports", "submitted_at", ts_type),
+            ("accident_reports", "reviewed_at", ts_type),
+            ("accident_reports", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
+            ("occurrence_sheets", "reviewer_signature_data", "TEXT"),
+            ("occurrence_sheets", "submitted_at", ts_type),
+            ("occurrence_sheets", "reviewed_at", ts_type),
+            ("occurrence_sheets", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
+            ("occurrence_entries", "informed_manager_time", "VARCHAR(10)"),
+            ("occurrence_entries", "informed_company_time", "VARCHAR(10)"),
+            ("occurrence_entries", "informed_client_time", "VARCHAR(10)"),
+        )
+        insp = inspect(engine)
+        tables = set(insp.get_table_names())
+        existing = {
+            t: {c["name"] for c in insp.get_columns(t)} for t in {w[0] for w in wanted} & tables
+        }
+        with engine.begin() as conn:
+            for table, col, spec in wanted:
+                if table in existing and col not in existing[table]:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {spec}"))
+            # Photo attachments for accident reports (create_all covers new installs;
+            # this covers Postgres tenants that already had accident_reports).
+            if "accident_attachments" not in tables:
+                if pg:
+                    conn.execute(
+                        text(
+                            """
+                            CREATE TABLE accident_attachments (
+                                id SERIAL PRIMARY KEY,
+                                accident_report_id INTEGER NOT NULL
+                                    REFERENCES accident_reports(id),
+                                file_path VARCHAR NOT NULL,
+                                mime_type VARCHAR,
+                                created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+                            )
+                            """
+                        )
+                    )
+                    conn.execute(
+                        text(
+                            "CREATE INDEX IF NOT EXISTS ix_accident_attachments_report "
+                            "ON accident_attachments(accident_report_id)"
+                        )
+                    )
+                else:
+                    conn.execute(
+                        text(
+                            """
+                            CREATE TABLE accident_attachments (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                                accident_report_id INTEGER NOT NULL
+                                    REFERENCES accident_reports(id),
+                                file_path TEXT NOT NULL,
+                                mime_type TEXT,
+                                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+                            )
+                            """
+                        )
+                    )
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("report review column migration failed")
+
+
+def _ensure_occurrence_sheet_revision():
+    """occurrence_sheets.revision (the revision a manager signs). The history table is
+    created from the model metadata."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("occurrence_sheets"):
+            return
+        cols = {c["name"] for c in insp.get_columns("occurrence_sheets")}
+        if "revision" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE occurrence_sheets ADD COLUMN revision INTEGER NOT NULL DEFAULT 1"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("occurrence_sheets.revision migration failed")
+
+
 def _ensure_company_workforce_size():
     """Headcount band collected on Google signup (works on SQLite and Postgres)."""
     try:
@@ -790,11 +1135,99 @@ def _ensure_invoice_line_site_nullable():
         pass
 
 
+def _ensure_upcoming_booking_place_optional():
+    """Client and site on an upcoming booking became optional (2026-12-18)."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        if engine.dialect.name != "postgresql":
+            return
+        insp = inspect(engine)
+        if not insp.has_table("upcoming_bookings"):
+            return
+        cols = {c["name"]: c for c in insp.get_columns("upcoming_bookings")}
+        for name in ("client_id", "site_id"):
+            col = cols.get(name)
+            if col is None or col.get("nullable"):
+                continue
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE upcoming_bookings ALTER COLUMN {name} DROP NOT NULL"))
+    except Exception:
+        pass
+
+
+# Columns added to custom_receipts after the table first shipped (2026-12-05).
+_CUSTOM_RECEIPT_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("tax_rate", "DOUBLE PRECISION DEFAULT 0", "REAL DEFAULT 0"),
+    ("status", "VARCHAR(20) DEFAULT 'paid'", "TEXT DEFAULT 'paid'"),
+    ("amount_paid", "DOUBLE PRECISION", "REAL"),
+    ("due_date", "DATE", "DATE"),
+    ("reminder_sent_at", "TIMESTAMP WITH TIME ZONE", "DATETIME"),
+    ("bank_choice", "VARCHAR(32)", "TEXT"),
+    ("bank_json", "TEXT", "TEXT"),
+    ("custom_number", "VARCHAR(50)", "TEXT"),
+)
+
+
+def _ensure_custom_receipt_columns():
+    """Postgres-safe: add any custom_receipts column the model has and the table lacks."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        if not insp.has_table("custom_receipts"):
+            return
+        cols = {c["name"] for c in insp.get_columns("custom_receipts")}
+        pg = engine.dialect.name == "postgresql"
+        with engine.begin() as conn:
+            for name, pg_type, lite_type in _CUSTOM_RECEIPT_COLUMNS:
+                if name not in cols:
+                    conn.execute(text(f"ALTER TABLE custom_receipts ADD COLUMN {name} {pg_type if pg else lite_type}"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("custom_receipts column migration failed")
+
+
+def _sync_module_catalogue():
+    """Bring app_modules, role grants and stored sidebars in line with MODULE_SEED.
+
+    The SQLite path does this inside its RBAC backfill; Postgres returns before that
+    block, so it runs here. Every step is idempotent and safe on each startup.
+    """
+    import logging
+
+    log = logging.getLogger(__name__)
+    try:
+        from app.database import SessionLocal
+        from app.services.module_service import ensure_app_modules, backfill_role_module_permissions
+        from app.services.receipt_service import grant_new_sidebar_paths
+
+        db = SessionLocal()
+        try:
+            ensure_app_modules(db)
+            db.commit()
+            backfill_role_module_permissions(db)
+            added = grant_new_sidebar_paths(db)
+            db.commit()
+            if added:
+                log.info("Granted new sidebar modules: %s", ", ".join(added))
+        finally:
+            db.close()
+    except Exception:
+        log.exception("module catalogue sync failed")
+
+
 def _run_migrations():
     _ensure_user_theme_preference()
     _ensure_invoice_line_site_nullable()
+    _ensure_upcoming_booking_place_optional()
     _ensure_user_notification_sound_muted()
+    _ensure_timezone_columns()
     _ensure_notification_cleared_at()
+    _ensure_notification_push_columns()
     _ensure_user_company_memberships()
     _migrate_legacy_day_shift_type()
     _backfill_assignment_shift_types()
@@ -810,14 +1243,27 @@ def _run_migrations():
     _ensure_invoice_number_and_town_columns()
     _ensure_invoice_period_auto_column()
     _ensure_invoice_cc_and_line_flags()
+    _ensure_client_general_columns()
+    _ensure_client_status_and_contractor_links()
+    _ensure_contractor_general_columns()
     _ensure_town_city_columns()
     _ensure_address_block_columns()
     _ensure_standard_address_columns()
     _ensure_company_workforce_size()
+    _ensure_company_smtp_cc_email()
+    _ensure_clock_location_columns()
+    _ensure_company_sent_copy_settings()
+    _ensure_report_review_columns()
+    _ensure_occurrence_sheet_revision()
+    _ensure_custom_receipt_columns()
     path = get_db_path()
     if not path:
         # Non-SQLite: remaining migrations are SQLite-specific DDL. Currency ensure above
         # is the critical path for invoice / recurring-invoice list endpoints.
+        # The module catalogue still has to sync, or a module added to MODULE_SEED never
+        # gets its app_modules row and stays out of the sidebar and the role matrix
+        # (Receipts / Custom Receipts, 2026-12).
+        _sync_module_catalogue()
         return
     parent = os.path.dirname(path)
     if parent:
@@ -1271,6 +1717,7 @@ def _run_migrations():
         ("twilio_auth_token", "TEXT"),
         ("twilio_phone_number", "TEXT"),
         ("sms_templates_json", "TEXT"),
+        ("email_triggers_json", "TEXT"),
     ]:
         if table_exists(cur, "companies") and not column_exists(cur, "companies", col):
             try:
@@ -2049,6 +2496,28 @@ def _run_migrations():
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             )"""
             )
+        except sqlite3.OperationalError:
+            pass
+    if not table_exists(cur, "accident_attachments"):
+        try:
+            cur.execute(
+                """CREATE TABLE accident_attachments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                accident_report_id INTEGER NOT NULL REFERENCES accident_reports(id),
+                file_path TEXT NOT NULL,
+                mime_type TEXT,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )"""
+            )
+        except sqlite3.OperationalError:
+            pass
+    for col, typ in (
+        ("latitude", "REAL"),
+        ("longitude", "REAL"),
+        ("accuracy", "REAL"),
+    ):
+        try:
+            cur.execute(f"ALTER TABLE accident_reports ADD COLUMN {col} {typ}")
         except sqlite3.OperationalError:
             pass
     if not table_exists(cur, "app_modules"):
@@ -3383,6 +3852,26 @@ def _run_migrations():
                     ("accident_reports", "checked_by", "TEXT"),
                     ("accident_reports", "signature_name", "TEXT"),
                     ("accident_reports", "signature_data", "TEXT"),
+                    ("incidents", "action_taken", "TEXT"),
+                    ("incidents", "reviewer_signature_data", "TEXT"),
+                    ("incidents", "police_time_informed", "VARCHAR(10)"),
+                    ("incidents", "ambulance_time_informed", "VARCHAR(10)"),
+                    ("incidents", "fire_brigade_time_informed", "VARCHAR(10)"),
+                    ("accident_reports", "action_taken", "TEXT"),
+                    ("accident_reports", "reviewer_signature_data", "TEXT"),
+                    ("incidents", "submitted_at", "TIMESTAMP"),
+                    ("incidents", "reviewed_at", "TIMESTAMP"),
+                    ("incidents", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
+                    ("accident_reports", "submitted_at", "TIMESTAMP"),
+                    ("accident_reports", "reviewed_at", "TIMESTAMP"),
+                    ("accident_reports", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
+                    ("occurrence_sheets", "reviewer_signature_data", "TEXT"),
+                    ("occurrence_sheets", "submitted_at", "TIMESTAMP"),
+                    ("occurrence_sheets", "reviewed_at", "TIMESTAMP"),
+                    ("occurrence_sheets", "reviewed_by_user_id", "INTEGER REFERENCES users(id)"),
+                    ("occurrence_entries", "informed_manager_time", "VARCHAR(10)"),
+                    ("occurrence_entries", "informed_company_time", "VARCHAR(10)"),
+                    ("occurrence_entries", "informed_client_time", "VARCHAR(10)"),
                     ("sites", "assignment_instructions", "TEXT"),
                 ]
                 for table, col, spec in form_alters:
@@ -3407,6 +3896,12 @@ def _run_migrations():
                     )
                     cur_forms.execute(
                         "CREATE INDEX IF NOT EXISTS ix_site_instruction_acks_user ON site_instruction_acks(user_id)"
+                    )
+                if table_exists(cur_forms, "site_instruction_acks"):
+                    # One acknowledgement row per staff member per instructions version.
+                    cur_forms.execute(
+                        """CREATE UNIQUE INDEX IF NOT EXISTS uq_site_instruction_ack_user_hash
+                        ON site_instruction_acks(site_id, user_id, instructions_hash)"""
                     )
                 c_forms.commit()
             finally:

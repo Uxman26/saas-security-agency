@@ -11,6 +11,7 @@ login that a mail client does not have.
 from __future__ import annotations
 
 import base64
+import re
 from datetime import date, datetime
 from html import escape
 from io import BytesIO
@@ -19,9 +20,10 @@ from typing import Optional
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Company, Invoice, Site, User
 from app.services.invoice_currency import INVOICE_CURRENCIES
-from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
+from app.services.invoice_ref import invoice_filename, invoice_hash_label, invoice_label, invoice_no
 from app.html_safe import esc_map
 
 LOGO_CID = "company-logo"
@@ -31,6 +33,8 @@ MUTED = "#64748B"
 LINE = "#E2E8F0"
 PANEL = "#F8FAFC"
 DANGER = "#DC2626"
+# Dark blue, so the sender's own note stands out from the standard text.
+NOTE = "#1E3A8A"
 # Rows listed in the email body; a long rota invoice points to the PDF for the rest.
 MAX_ROWS = 8
 
@@ -132,6 +136,39 @@ def _render_message(company: Company, template_key: str, context: dict) -> str:
         raise HTTPException(status_code=400, detail="This email template is invalid. Check it in Email settings.")
 
 
+def _insert_note(message: str, note: str, invoice_number: str) -> str:
+    """Put the sender's own note, typed in the Send dialog, under the sentence about the invoice.
+
+    Tenants can rewrite the template, so the spot is the first paragraph naming the
+    invoice; without one the note goes after the whole message.
+    """
+    text = escape(note.strip()).replace("\r\n", "\n").replace("\n", "<br>")
+    block = f'<p style="color:{NOTE}">{text}</p>'
+    number = escape(invoice_number)
+    for para in re.finditer(r"<p\b[^>]*>.*?</p>", message, re.IGNORECASE | re.DOTALL):
+        if number and number in para.group(0):
+            return message[: para.end()] + block + message[para.end() :]
+    return message + block
+
+
+def email_subject(inv: Invoice, kind: str, amount_text: str = "", today: Optional[date] = None) -> str:
+    """Subject line naming the client (reminders) or the sender (invoice).
+
+    invoice:  "Invoice #XTPB01 from X FACILITIES GROUP LIMITED"
+    reminder: "THE HIVE BANQUETING LIMITED's Invoice #XTH01 for £418.50 is now overdue"
+              (or "... Due Gentle Reminder" while it is not yet past its due date)
+    """
+    label = invoice_hash_label(inv)
+    if kind != "reminder":
+        company = ((inv.company.name if inv.company else "") or "").strip()
+        return f"{label} from {company}" if company else label
+    client, _ = _billed_to(inv)
+    who = f"{client}'s {label}" if client else label
+    amount = f" for {amount_text}" if amount_text else ""
+    overdue = bool(inv.due_date and inv.due_date < (today or _today_in_zone()))
+    return f"{who}{amount} is now overdue" if overdue else f"{who}{amount} Due Gentle Reminder"
+
+
 def _row(label: str, value: str, *, bold: bool = False, color: str = INK, top: bool = False) -> str:
     weight = "700" if bold else "400"
     border = f"border-top:1px solid {LINE};" if top else ""
@@ -150,6 +187,7 @@ def render(
     logo_src: Optional[str] = None,
     today: Optional[date] = None,
     custom_message: Optional[str] = None,
+    extra_names: Optional[list[str]] = None,
 ) -> dict:
     """Build the email. kind is "invoice" or "reminder".
 
@@ -171,10 +209,8 @@ def render(
     ctx = _message_context(inv, company, amount_text)
     message = _render_message(company, "payment_reminder" if reminder else "invoice_sent", ctx)
     if custom_message and custom_message.strip():
-        # The sender's own note, typed in the Send dialog, goes above the standard text.
-        note = escape(custom_message.strip()).replace("\r\n", "\n").replace("\n", "<br>")
-        message = f'<div style="margin:0 0 16px;white-space:normal">{note}</div>{message}'
-    subject = f"Payment reminder — {invoice_label(inv)}" if reminder else invoice_label(inv)
+        message = _insert_note(message, custom_message, ctx["invoice_number"])
+    subject = email_subject(inv, kind, amount_text, today)
     company_name = escape((company.name or "").strip())
 
     # ── Header: logo, company, badge, amount, due date, invoice number ──
@@ -187,7 +223,7 @@ def render(
     if reminder:
         overdue_days = 0
         if inv.due_date:
-            overdue_days = max(0, ((today or date.today()) - inv.due_date).days)
+            overdue_days = max(0, ((today or _today_in_zone()) - inv.due_date).days)
         badge_text = f"OVERDUE · {overdue_days} DAY{'S' if overdue_days != 1 else ''}" if overdue_days else "OVERDUE"
         badge = (
             f'<div style="margin:0 0 14px"><span style="display:inline-block;padding:5px 12px;border:2px solid {DANGER};'
@@ -240,6 +276,8 @@ def render(
     address = escape(company_full_address(company)).replace("\n", "<br>")
     contact = " · ".join(escape(x) for x in [(company.email or "").strip(), (company.phone or "").strip()] if x)
 
+    attached = ", ".join(escape(n) for n in [invoice_filename(inv), *(extra_names or [])])
+
     html = f"""<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(subject)}</title></head>
 <body style="margin:0;padding:0;background:#F1F5F9;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:{INK}">
@@ -265,7 +303,7 @@ def render(
   </table>
 </td></tr>
 {payee_html}
-<tr><td align="center" style="padding:0 32px 26px;font-size:13px;color:{MUTED}">Attached: <strong style="color:{INK}">{escape(invoice_filename(inv))}</strong></td></tr>
+<tr><td align="center" style="padding:0 32px 26px;font-size:13px;color:{MUTED}">Attached: <strong style="color:{INK}">{attached}</strong></td></tr>
 <tr><td align="center" style="padding:18px 32px;background:{PANEL};border-top:1px solid {LINE};font-size:12px;line-height:1.6;color:{MUTED}">
   <strong style="color:{INK}">{company_name}</strong><br>{address}{'<br>' + contact if contact else ''}
 </td></tr>
@@ -283,6 +321,7 @@ def build(
     balance: Optional[float] = None,
     preview: bool = False,
     custom_message: Optional[str] = None,
+    extra_names: Optional[list[str]] = None,
 ) -> dict:
     """The email ready to send (or to preview): subject, html, inline logo and the PDF.
 
@@ -296,7 +335,7 @@ def build(
         src = f"data:image/png;base64,{base64.b64encode(logo).decode()}" if logo else None
     else:
         src = f"cid:{LOGO_CID}" if logo else None
-    out = render(db, inv, kind=kind, balance=balance, logo_src=src, custom_message=custom_message)
+    out = render(db, inv, kind=kind, balance=balance, logo_src=src, custom_message=custom_message, extra_names=extra_names)
     out["inline_images"] = [(LOGO_CID, logo)] if logo and not preview else []
     if not preview:
         admin = db.query(User).filter(User.id == company.admin_id).first() if company else None

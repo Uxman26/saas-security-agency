@@ -97,9 +97,9 @@ export default function AdminFeedbackPage() {
           <Card>
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <CardTitle className="text-base">Submissions</CardTitle>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 max-sm:grid max-sm:grid-cols-2">
                 <Input
-                  className="w-48"
+                  className="w-48 max-sm:col-span-2 max-sm:w-full"
                   placeholder="Search…"
                   value={search}
                   onChange={(e) => {
@@ -108,7 +108,7 @@ export default function AdminFeedbackPage() {
                   }}
                 />
                 <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
-                  <SelectTrigger className="w-36">
+                  <SelectTrigger className="w-36 max-sm:w-full">
                     <SelectValue placeholder="Status" />
                   </SelectTrigger>
                   <SelectContent>
@@ -121,7 +121,7 @@ export default function AdminFeedbackPage() {
                   </SelectContent>
                 </Select>
                 <Select value={categoryFilter} onValueChange={(v) => { setCategoryFilter(v); setPage(1); }}>
-                  <SelectTrigger className="w-44">
+                  <SelectTrigger className="w-44 max-sm:w-full">
                     <SelectValue placeholder="Category" />
                   </SelectTrigger>
                   <SelectContent>

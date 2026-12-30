@@ -4,7 +4,6 @@ from datetime import date, datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -17,7 +16,9 @@ from app.schemas import (
     GuardResponse,
     IncidentCreate,
     IncidentResponse,
+    IncidentUpdate,
     MessageResponse,
+    ReportReviewRequest,
     PatrolComplianceRow,
     PatrolTodayResponse,
     PortalAnnouncementResponse,
@@ -28,6 +29,7 @@ from app.schemas import (
     PortalPushTokenRequest,
     PortalThreadCreateRequest,
     RotaDetailResponse,
+    SiteInstructionAckRequest,
     SiteResponse,
 )
 from app.services import attendance_service, incident_service, lead_service, patrol_service, portal_messaging_service, portal_service
@@ -71,8 +73,11 @@ def portal_staff_photo(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_module("my_portal", "view")),
 ):
+    from app.services.image_avif_service import image_file_response
+
     path = portal_service.portal_staff_photo_path(db, current_user)
-    return FileResponse(path)
+    # AVIF on disk → JPEG for Flutter/Android Image codecs.
+    return image_file_response(path)
 
 
 @router.get("/me/client-profile", response_model=ClientResponse)
@@ -90,6 +95,25 @@ def portal_sites(
     current_user: User = Depends(require_module("my_portal", "view")),
 ):
     return portal_service.list_portal_sites(db, current_user)
+
+
+@router.post("/sites/{site_id}/acknowledge-instructions", response_model=SiteResponse)
+def portal_acknowledge_site_instructions(
+    site_id: int,
+    body: SiteInstructionAckRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("my_portal", "view")),
+):
+    """Staff Mark as Done for site assignment instructions (keeps history server-side)."""
+    from app.services import site_service
+    from app.services.portal_access import assert_site_visible, redact_sites_for_portal
+
+    if not body.acknowledged:
+        raise HTTPException(status_code=400, detail="acknowledged must be true")
+    assert_site_visible(db, current_user, site_id)
+    site = site_service.acknowledge_instructions(db, site_id, current_user)
+    stamped = site_service.attach_instruction_ack(db, current_user, [site])
+    return redact_sites_for_portal(current_user, stamped)[0]
 
 
 @router.get("/rota/current", response_model=list[RotaDetailResponse])
@@ -198,6 +222,20 @@ async def portal_create_incident_with_images(
     occurred_at: Optional[str] = Form(None),
     site_id: Optional[int] = Form(None),
     assignment_id: Optional[int] = Form(None),
+    category: Optional[str] = Form(None),
+    police_called: bool = Form(False),
+    ambulance_called: bool = Form(False),
+    fire_brigade_called: bool = Form(False),
+    police_time_informed: Optional[str] = Form(None),
+    ambulance_time_informed: Optional[str] = Form(None),
+    fire_brigade_time_informed: Optional[str] = Form(None),
+    action_taken: Optional[str] = Form(None),
+    checked_by: Optional[str] = Form(None),
+    signature_name: Optional[str] = Form(None),
+    signature_data: Optional[str] = Form(None),
+    reviewer_signature_data: Optional[str] = Form(None),
+    # False saves a draft; True submits for the manager (stage one rules apply).
+    submit: bool = Form(False),
     images: List[UploadFile] = File(default=[]),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_module("my_portal", "incidents_create")),
@@ -224,8 +262,50 @@ async def portal_create_incident_with_images(
         occurred_at=occurred,
         site_id=site_id,
         assignment_id=assignment_id,
+        category=category,
+        police_called=police_called,
+        ambulance_called=ambulance_called,
+        fire_brigade_called=fire_brigade_called,
+        police_time_informed=police_time_informed,
+        ambulance_time_informed=ambulance_time_informed,
+        fire_brigade_time_informed=fire_brigade_time_informed,
+        action_taken=action_taken,
+        checked_by=checked_by,
+        signature_name=signature_name,
+        signature_data=signature_data,
+        reviewer_signature_data=reviewer_signature_data,
+        submit=submit,
     )
     return incident_service.create_incident(db, current_user, body, attachment_paths=attachments)
+
+
+@router.patch("/incidents/{incident_id}", response_model=IncidentResponse)
+def portal_update_incident(
+    incident_id: int,
+    body: IncidentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("my_portal", "incidents_create")),
+):
+    """Staff edit their own draft / awaiting report, or submit a draft (``submit``: true).
+
+    Locked once reviewed; the service enforces ownership and the stage-one rules.
+    """
+    from app.services.portal_access import is_client_portal_user
+
+    if is_client_portal_user(current_user):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+    return incident_service.update_incident(db, current_user, incident_id, body)
+
+
+@router.post("/incidents/{incident_id}/review", response_model=IncidentResponse)
+def portal_review_incident(
+    incident_id: int,
+    body: ReportReviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_module("my_portal", "incidents_create")),
+):
+    """Stage two: Checked By plus the manager's signature on a submitted report."""
+    return incident_service.review_incident(db, current_user, incident_id, body)
 
 
 @router.get("/notifications", response_model=list[PortalNotificationResponse])

@@ -39,7 +39,7 @@ def test_login_requires_company_id():
     missing = client.post("/auth/login", json={"email": email, "password": password, "remember_me": True})
     assert missing.status_code == 401, missing.text
     detail = missing.json().get("detail")
-    assert "incorrect" in str(detail).lower()
+    assert str(detail) == "Email/phone or password was wrong"
 
 
 def test_login_rejects_unknown_company_id():
@@ -51,7 +51,7 @@ def test_login_rejects_unknown_company_id():
     )
     assert bad.status_code == 401, bad.text
     detail = bad.json().get("detail")
-    assert "Company ID" in str(detail)
+    assert str(detail) == "Email/phone or password was wrong"
 
 
 def test_login_with_public_company_id_pins_tenant():

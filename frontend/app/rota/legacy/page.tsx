@@ -75,6 +75,7 @@ function shiftCellClass(d: RotaDetail) {
   if (d.attendance_status === 'absent') return 'bg-red-200/90 dark:bg-red-950/50 border-red-500/50';
   if (d.attendance_status === 'cancelled') return 'bg-slate-300/80 dark:bg-slate-800/60 border-slate-500/50';
   if (d.attendance_status === 'cancelled_paid') return 'bg-violet-200/90 dark:bg-violet-950/50 border-violet-500/50';
+  if (d.attendance_status === 'last_min_cover') return 'bg-sky-200/90 dark:bg-sky-950/50 border-sky-500/50';
   if (d.attendance_status === 'late') return 'bg-orange-200/90 dark:bg-orange-950/50 border-orange-500/50';
   if (d.attendance_status === 'pending') return 'bg-yellow-100/90 dark:bg-yellow-950/30 border-yellow-500/40';
   if (d.attendance_status === 'scheduled') return 'bg-slate-200/80 dark:bg-slate-800/50 border-slate-400/40';
@@ -467,7 +468,7 @@ export default function RotaPage() {
               ) : guardRows.length === 0 ? (
                 <div className="py-12 text-center text-muted-foreground">No shifts in this period. Add a shift or widen filters.</div>
               ) : (
-                <Table>
+                <Table stackOnPhone={false}>
                   <TableHeader>
                     <TableRow>
                       <TableHead className="sticky left-0 bg-card z-10 min-w-[140px]">Guard</TableHead>

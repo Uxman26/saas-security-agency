@@ -361,6 +361,46 @@ def permissions_for_user_db(db: Session, user: User) -> list[str]:
     return permissions_for_user(user)
 
 
+USER_ADMIN_ACTIONS = (
+    "users_view",
+    "users_create",
+    "users_edit",
+    "users_delete",
+    "users_reset_password",
+    "users_assign_role",
+)
+
+
+def user_can_administer_users(db: Session, user: User) -> bool:
+    """True when this login may open user administration.
+
+    Add users and the other users_* rights sit under Roles & Permissions, but they do
+    not turn on roles.view. A Human Resources role granted only those rights still has
+    to reach the Users list, the role picker and each staff member's portal login.
+    """
+    if permission_bypass(db, user):
+        return True
+    return any(user_has_permission_db(db, user, f"roles.{action}") for action in USER_ADMIN_ACTIONS)
+
+
+def require_user_administration(*, or_roles_view: bool = False):
+    def checker(
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> User:
+        allowed = user_can_administer_users(db, user) or (
+            or_roles_view and user_has_permission_db(db, user, "roles.view")
+        )
+        if not allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+        from app.services.plan_enforcement import enforce_module_entitlement
+
+        enforce_module_entitlement(db, user, "roles")
+        return user
+
+    return checker
+
+
 def require_module(module_key: str, action: str):
     """Check permission for module action (e.g. rota + publish -> rota.publish).
 
@@ -380,6 +420,53 @@ def require_module(module_key: str, action: str):
 
         enforce_module_entitlement(db, user, module_key)
         return user
+
+    return checker
+
+
+def require_overtime_request_access():
+    """Staff may raise and follow their own overtime requests without rota.view.
+
+    Managers keep the existing rota.view grant. Portal clients are refused in the service.
+    """
+
+    def checker(
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> User:
+        from app.services.plan_enforcement import enforce_module_entitlement
+        from app.services.portal_access import is_staff_portal_user
+
+        if user_has_permission_db(db, user, "rota.view"):
+            enforce_module_entitlement(db, user, "rota")
+            return user
+        # Staff legacy grants use portal.rota.*, not rota.view. The service still
+        # limits them to their own linked guard.
+        if is_staff_portal_user(user):
+            enforce_module_entitlement(db, user, "my_portal")
+            return user
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+
+    return checker
+
+
+def require_overtime_record_access():
+    """Managers record overtime. Staff using the older mobile endpoint may only request it."""
+
+    def checker(
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> User:
+        from app.services.plan_enforcement import enforce_module_entitlement
+        from app.services.portal_access import is_staff_portal_user
+
+        if user_has_permission_db(db, user, "rota.log_overtime"):
+            enforce_module_entitlement(db, user, "rota")
+            return user
+        if is_staff_portal_user(user):
+            enforce_module_entitlement(db, user, "my_portal")
+            return user
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
 
     return checker
 

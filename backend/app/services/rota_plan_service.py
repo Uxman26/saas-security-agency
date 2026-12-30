@@ -7,15 +7,16 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, load_only
 
 from app.models import Assignment, Attendance, Client, Guard, RotaPlan, ShiftLateLog, Site
-from app.schemas import RotaPlanCopy, RotaPlanCreate, RotaPlanDetail, RotaPlanListItem, RotaPlanPublishResult, RotaPlanUpdate
+from app.schemas import OpenShiftResponse, RotaPlanCopy, RotaPlanCreate, RotaPlanDetail, RotaPlanListItem, RotaPlanPublishResult, RotaPlanUpdate
 from app.services import shift_audit_service
 from app.services.recycle_bin import archive as _bin_archive
+from app.services.cancel_reasons import planner_cancel_reason
 from app.services.company_service import get_company_by_user_id
-from app.services.attendance_service import CANCELLED_PAID, CANCELLED_UNPAID
+from app.services.attendance_service import AGREED_HOURS_STATUSES, CANCELLED_PAID, CANCELLED_UNPAID, LAST_MIN_COVER
 from app.services.early_finish_hours import agreed_early_finish_hours
 from app.services.rate_service import normalize_pay_type
 from app.services.rota_service import _late_minutes, normalize_shift_type
-from app.services.shift_clock import london_now, shift_has_started
+from app.services.shift_clock import local_now, shift_has_started
 from app.services.work_filters import WorkScope, resolve_work_scope
 
 
@@ -266,7 +267,7 @@ def _unmarked_counts(db: Session, plan_ids: List[int], now: datetime) -> dict:
 def _unmarked_attendance_count(db: Session, plan: RotaPlan) -> int:
     if plan.status != "published":
         return 0
-    return int(_unmarked_counts(db, [plan.id], london_now()).get(plan.id, 0) or 0)
+    return int(_unmarked_counts(db, [plan.id], local_now(getattr(plan, "company", None))).get(plan.id, 0) or 0)
 
 
 def _to_list_item(db: Session, plan: RotaPlan, *, include_counts: bool = True) -> RotaPlanListItem:
@@ -365,7 +366,7 @@ def _to_list_items(db: Session, plans: List[RotaPlan]) -> List[RotaPlanListItem]
             .distinct()
         ):
             published_guards.setdefault(pid, set()).add(int(gid))
-        unmarked = _unmarked_counts(db, published_ids, london_now())
+        unmarked = _unmarked_counts(db, published_ids, local_now(getattr(plans[0], "company", None)))
 
     draft_site_lower: dict = {}
     company_id = plans[0].company_id
@@ -825,6 +826,19 @@ def _published_guard_ids(db: Session, plan_id: int) -> List[int]:
     return sorted({int(r[0]) for r in rows if r[0] is not None})
 
 
+def _missing_staff_ids(db: Session, plan: RotaPlan) -> List[int]:
+    """Staff on the planner whose record no longer exists (deleted for good, not archived)."""
+    ids = {
+        int(str(e.get("id")))
+        for e in (_parse_planner(plan.planner_data) or {}).get("employees") or []
+        if isinstance(e, dict) and str(e.get("id")).isdigit()
+    }
+    if not ids:
+        return []
+    found = {r[0] for r in db.query(Guard.id).filter(Guard.company_id == plan.company_id, Guard.id.in_(ids))}
+    return sorted(ids - found)
+
+
 def get_rota_plan(db: Session, user_id: int, plan_id: int) -> RotaPlanDetail:
     company = get_company_by_user_id(db, user_id)
     plan = db.query(RotaPlan).filter(RotaPlan.id == plan_id, RotaPlan.company_id == company.id).first()
@@ -843,6 +857,7 @@ def get_rota_plan(db: Session, user_id: int, plan_id: int) -> RotaPlanDetail:
         # keeps asking to be marked.
         planner_data=_planner_data_with_recorded_attendance(db, plan),
         published_guard_ids=_published_guard_ids(db, plan.id),
+        missing_staff_ids=_missing_staff_ids(db, plan),
     )
 
 
@@ -858,8 +873,14 @@ def _planner_data_with_recorded_attendance(db: Session, plan: RotaPlan) -> Optio
     payload = _parse_planner(plan.planner_data)
     if not payload:
         return plan.planner_data
+    cleaned = False
+    if '"bookingSlot"' in plan.planner_data:
+        from app.services.upcoming_booking_service import clear_booking_text, fill_shift_types
+
+        cleaned = clear_booking_text(db, plan.company_id, payload)
+        cleaned = fill_shift_types(payload) or cleaned
     merged = _overlay_recorded_attendance(db, plan, payload)
-    if merged is payload or merged.get("attendance") == payload.get("attendance"):
+    if not cleaned and (merged is payload or merged.get("attendance") == payload.get("attendance")):
         return plan.planner_data
     plan.planner_data = json.dumps(merged)
     db.commit()
@@ -1184,6 +1205,15 @@ def _payload_from_assignments(
     }
 
 
+def _local_hm(moment: datetime, zone=None) -> str:
+    """HH:MM of a stored (UTC) timestamp in the company's zone."""
+    from app.services import timezone_service
+
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(zone or timezone_service.zone_for_company(None)).strftime("%H:%M")
+
+
 def _attendance_for_assignments(db: Session, slot_by_assignment: dict[int, str], zone=None) -> dict:
     """Attendance map keyed by the rebuilt slot indices, for the given assignments only."""
     if not slot_by_assignment:
@@ -1212,6 +1242,7 @@ def _attendance_for_assignments(db: Session, slot_by_assignment: dict[int, str],
             "hours": "",
             "paidHours": "" if att.paid_hours is None else str(att.paid_hours),
             "clientHours": "" if att.client_hours is None else str(att.client_hours),
+            "cancelReason": planner_cancel_reason(att.status, att.cancel_reason),
             "note": (att.note or ""),
             "empId": emp_id,
             "dk": dk,
@@ -1219,6 +1250,10 @@ def _attendance_for_assignments(db: Session, slot_by_assignment: dict[int, str],
         }
         if late_m and (att.status or "").strip().lower() == "late":
             rec["lateMinutes"] = int(late_m)
+        if (att.status or "").strip() == LAST_MIN_COVER and att.booked_at:
+            rec["arrivedAt"] = _local_hm(att.booked_at, zone)
+        if att.booked_off_at:
+            rec["clockOut"] = _local_hm(att.booked_off_at, zone)
         out[key] = rec
     return out
 
@@ -1231,6 +1266,7 @@ ATTENDANCE_STATUSES = {
     "early_leave",
     CANCELLED_UNPAID,
     CANCELLED_PAID,
+    LAST_MIN_COVER,
 }
 
 
@@ -1282,6 +1318,7 @@ def _recorded_attendance_by_shift(
                 "booked_at": att.booked_at,
                 "paid_hours": att.paid_hours,
                 "client_hours": att.client_hours,
+                "cancel_reason": att.cancel_reason,
             },
         )
     return out
@@ -1385,7 +1422,7 @@ def _slot_map_for_plan(db: Session, plan: RotaPlan, payload: dict) -> dict[int, 
             if not isinstance(block, dict):
                 continue
             key = f"{eid}:{dk}:{slot}"
-            if key in used:
+            if key in used or block.get("awaitingPublish"):
                 continue
             start = (block.get("scheduledStart") or block.get("start") or "").strip()
             if start and (a.shift_start or "").strip() and start != (a.shift_start or "").strip():
@@ -1487,6 +1524,66 @@ def _strip_attendance_and_notes(payload: dict) -> dict:
             cleaned_shifts[str(emp_id)] = emp_map
     out["shifts"] = cleaned_shifts
     return out
+
+
+def list_open_shifts(
+    db: Session, user_id: int, start: Optional[date] = None, end: Optional[date] = None
+) -> List[OpenShiftResponse]:
+    """Every shift on a rota's Open shifts row between two dates, soonest first."""
+    from app.models import User
+    from app.services.portal_access import pinned_site_ids
+    from app.services.staff_request_service import OPEN_EMP_ID
+
+    if _portal_user(db, user_id):
+        return []
+    company = get_company_by_user_id(db, user_id)
+    user = db.query(User).filter(User.id == user_id).first()
+    allowed_sites = pinned_site_ids(db, user) if user else None
+    q = db.query(RotaPlan).filter(
+        RotaPlan.company_id == company.id,
+        RotaPlan.deleted_at.is_(None),
+        RotaPlan.planner_data.contains(f'"{OPEN_EMP_ID}"'),
+    )
+    if start:
+        q = q.filter(RotaPlan.end_date >= start)
+    if end:
+        q = q.filter(RotaPlan.start_date <= end)
+    sites = {
+        " ".join(s.name.lower().split()): s for s in db.query(Site).filter(Site.company_id == company.id).all()
+    }
+    out: List[OpenShiftResponse] = []
+    for plan in q.all():
+        by_day = ((_parse_planner(plan.planner_data) or {}).get("shifts") or {}).get(OPEN_EMP_ID) or {}
+        for dk, blocks in by_day.items():
+            try:
+                day = date.fromisoformat(str(dk)[:10])
+            except ValueError:
+                continue
+            if (start and day < start) or (end and day > end):
+                continue
+            for idx, sh in enumerate(blocks or []):
+                if not isinstance(sh, dict):
+                    continue
+                name = (sh.get("site") or "").strip()
+                site = sites.get(" ".join(name.lower().split()))
+                if allowed_sites is not None and (site is None or site.id not in allowed_sites):
+                    continue
+                out.append(
+                    OpenShiftResponse(
+                        key=f"{plan.id}:{day.isoformat()}:{idx}",
+                        rota_plan_id=plan.id,
+                        rota_name=plan.name,
+                        site_id=site.id if site else None,
+                        site_name=site.name if site else name,
+                        date=day,
+                        shift_start=sh.get("start") or "",
+                        shift_end=sh.get("end") or "",
+                        break_minutes=int(sh.get("breakH") or 0) * 60 + int(sh.get("breakM") or 0),
+                        shift_type=normalize_shift_type(sh.get("shiftType"), sh.get("start")),
+                        notes=sh.get("notes") or "",
+                    )
+                )
+    return sorted(out, key=lambda o: (o.date, o.shift_start, o.key))
 
 
 def copy_rota_plan(db: Session, user_id: int, source_id: int, data: RotaPlanCopy) -> RotaPlanDetail:
@@ -1603,6 +1700,7 @@ def update_rota_plan(db: Session, user_id: int, plan_id: int, data: RotaPlanUpda
         incoming = payload["planner_data"]
         if not is_undo:
             incoming = _enforce_rates_on_reassign(db, company.id, prev_planner, incoming)
+        incoming = _drop_stale_awaiting_publish(prev_planner, incoming)
         plan.planner_data = incoming
         span = _span_from_planner_days(plan.planner_data)
         if span:
@@ -1652,7 +1750,7 @@ def update_rota_plan(db: Session, user_id: int, plan_id: int, data: RotaPlanUpda
             }
             structural = bool(changed_guards)
             if structural:
-                _publish_guards(db, user_id, plan.id, changed_guards)
+                _publish_guards(db, user_id, plan.id, changed_guards, include_awaiting=False)
             # Rate and job type are not part of a shift's identity, so editing them on a
             # published shift never triggered a republish and the assignment kept the old
             # figures. Carry them across in place.
@@ -1755,10 +1853,63 @@ def publish_rota_plan(
     return _publish_guards(db, user_id, plan_id, {guard_id} if guard_id is not None else None)
 
 
+def _clear_awaiting_publish(data: dict, guard_ids: Optional[set[int]] = None) -> bool:
+    """Drop the "not published yet" mark from the shifts being published now."""
+    changed = False
+    for emp_id, by_d in (data.get("shifts") or {}).items():
+        try:
+            gid = int(emp_id)
+        except (TypeError, ValueError):
+            continue
+        if guard_ids is not None and gid not in guard_ids:
+            continue
+        for blocks in (by_d or {}).values():
+            for sh in blocks or []:
+                if isinstance(sh, dict) and sh.pop("awaitingPublish", None) is not None:
+                    changed = True
+    return changed
+
+
+def _drop_stale_awaiting_publish(old_json: Optional[str], new_json: Optional[str]) -> Optional[str]:
+    """A booking shift published already cannot go back to "not published" by a late save.
+
+    A rota screen still holding the copy it loaded before the publish would otherwise send
+    the mark back, and the save would quietly withdraw the published shift.
+    """
+    if not new_json or '"awaitingPublish"' not in new_json or not old_json:
+        return new_json
+    try:
+        old, new = json.loads(old_json), json.loads(new_json)
+    except (json.JSONDecodeError, TypeError):
+        return new_json
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return new_json
+
+    def _blocks(data: dict):
+        for by_d in (data.get("shifts") or {}).values():
+            for blocks in (by_d or {}).values():
+                yield from (sh for sh in blocks or [] if isinstance(sh, dict))
+
+    settled = {sh["bookingSlot"] for sh in _blocks(old) if sh.get("bookingSlot") and not sh.get("awaitingPublish")}
+    changed = False
+    for sh in _blocks(new):
+        if sh.get("awaitingPublish") and sh.get("bookingSlot") in settled:
+            sh.pop("awaitingPublish")
+            changed = True
+    return json.dumps(new) if changed else new_json
+
+
 def _publish_guards(
-    db: Session, user_id: int, plan_id: int, guard_ids: Optional[set[int]] = None
+    db: Session,
+    user_id: int,
+    plan_id: int,
+    guard_ids: Optional[set[int]] = None,
+    include_awaiting: bool = True,
 ) -> RotaPlanPublishResult:
     """Rebuild the assignment rows for ``guard_ids`` (every guard when None) in one pass.
+
+    ``include_awaiting`` is False when a plain save is refreshing shifts that are already
+    out: shifts added from a booking then stay off until someone presses Publish.
 
     Saving a published rota used to republish each changed employee with its own call,
     and every call reloaded the company's sites, guards and rate history from scratch.
@@ -1780,9 +1931,15 @@ def _publish_guards(
 
     guards_by_id, rates_by_guard = _load_rate_lookups(db, company.id)
     if guard_ids is not None and not set(guard_ids) <= set(guards_by_id):
-        raise HTTPException(status_code=404, detail="Staff not found")
+        raise HTTPException(
+            status_code=404,
+            detail="This person has been deleted from Staff, so their shifts cannot be published. "
+            "Move the shifts to someone else first.",
+        )
     # The rota-notify and attendance helpers take one guard or all of them.
     only_guard = next(iter(guard_ids)) if guard_ids is not None and len(guard_ids) == 1 else None
+    if include_awaiting and _clear_awaiting_publish(data, guard_ids):
+        plan.planner_data = json.dumps(data)
 
     def _before_fp():
         if guard_ids is None or only_guard is not None:
@@ -1842,6 +1999,9 @@ def _publish_guards(
     shifts = data.get("shifts") or {}
 
     guard_ids_in_company = set(guards_by_id.keys())
+    planner_names = {
+        str(e.get("id")): str(e.get("name") or "").strip() for e in data.get("employees") or [] if isinstance(e, dict)
+    }
     rate_cache: dict[tuple[int, date, str], Optional[float]] = {}
     from app.services import shift_adjustment_service
     from app.services.rate_service import profile_pay_type
@@ -1853,16 +2013,24 @@ def _publish_guards(
         try:
             emp_guard_id = int(emp_id)
         except (TypeError, ValueError):
-            skipped += 1
+            # The Open shifts row: nobody is on those yet, so there is nothing to publish.
             continue
         if guard_ids is not None and emp_guard_id not in guard_ids:
             continue
         if emp_guard_id not in guard_ids_in_company:
-            skipped += 1
-            errors.append(f"Staff {emp_id} not found")
+            lost = sum(len(blocks or []) for blocks in (by_d or {}).values())
+            if lost:
+                skipped += lost
+                who = planner_names.get(str(emp_id)) or f"Staff {emp_id}"
+                errors.append(
+                    f"{who} has been deleted from Staff, so their {lost} shift{'' if lost == 1 else 's'} "
+                    "could not be published. Use Move shifts on their row to give them to someone else."
+                )
             continue
         for dk, day_shifts in (by_d or {}).items():
             for idx, sh in enumerate(day_shifts or []):
+                if sh.get("awaitingPublish"):
+                    continue
                 site_name = (sh.get("site") or "").strip()
                 site_id = _resolve_site_id(site_name, sh.get("color"))
                 if not site_id:
@@ -1944,6 +2112,7 @@ def _publish_guards(
         booked_at = None
         paid_hours = _parse_paid_hours(att_rec.get("paidHours"))
         client_hours = _parse_client_hours(att_rec.get("clientHours"))
+        cancel_reason = att_rec.get("cancelReason")
         if status not in ATTENDANCE_STATUSES:
             carried = prior_attendance.get(
                 _attendance_shift_key(emp_guard_id, assignment.date, sh.get("start"), site_id)
@@ -1952,19 +2121,30 @@ def _publish_guards(
                 status, note, booked_at = carried["status"], carried["note"], carried["booked_at"]
                 paid_hours = carried.get("paid_hours")
                 client_hours = carried.get("client_hours")
+                cancel_reason = carried.get("cancel_reason")
+        if status == LAST_MIN_COVER and att_rec.get("arrivedAt"):
+            # A last-minute booking records when they actually got to site: that is the book-on.
+            from app.services.attendance_service import _company_zone, arrival_booked_at
+
+            arrived = arrival_booked_at(
+                assignment.date, scheduled or sh.get("start"), att_rec.get("arrivedAt"), _company_zone(company)
+            )
+            if arrived is not None:
+                booked_at = arrived
         if status in ATTENDANCE_STATUSES:
             marked = Attendance(
                 assignment_id=assignment.id,
                 guard_id=emp_guard_id,
                 status=status,
                 note=note,
-                paid_hours=paid_hours if status == CANCELLED_PAID else None,
-                client_hours=client_hours if status == CANCELLED_PAID else None,
+                paid_hours=paid_hours if status in AGREED_HOURS_STATUSES else None,
+                client_hours=client_hours if status in AGREED_HOURS_STATUSES else None,
+                cancel_reason=planner_cancel_reason(status, cancel_reason),
                 updated_by_user_id=user_id,
             )
             if booked_at:
                 marked.booked_at = booked_at
-            elif status in {"on_time", "late"}:
+            elif status in {"on_time", "late", LAST_MIN_COVER}:
                 marked.booked_at = datetime.now(timezone.utc)
             db.add(marked)
         created += 1

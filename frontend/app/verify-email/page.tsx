@@ -23,6 +23,9 @@ function VerifyEmailContent() {
   const ref = searchParams.get('ref') || '';
   const cycle = searchParams.get('cycle') || '';
   const coupon = searchParams.get('coupon') || '';
+  const signupCompanyId = (searchParams.get('cid') || '').trim();
+  const trialDays = Number(searchParams.get('trial_days') || 0);
+  const [companyLoginId, setCompanyLoginId] = useState(signupCompanyId);
   const [verifying, setVerifying] = useState(!!token);
   const [verified, setVerified] = useState(false);
   const [resending, setResending] = useState(false);
@@ -43,6 +46,7 @@ function VerifyEmailContent() {
       .verifyEmail(token)
       .then((res) => {
         setVerified(true);
+        if (res.company_login_id) setCompanyLoginId(res.company_login_id);
         toast.success(t('emailVerifiedToast'));
         // The server decides the next step, so a link opened in a fresh tab (no signup
         // state) still lands on payment — or on sign-in for trial / already-paid tenants.
@@ -54,9 +58,8 @@ function VerifyEmailContent() {
           if (coupon) q.set('coupon', coupon);
           q.set('checkout', '1');
           router.replace(`/payment-pending?${q.toString()}`);
-        } else {
-          router.replace('/login');
         }
+        // Sign-in next: stay here so the Company ID is on screen, not lost in a redirect.
       })
       .catch((e: Error) => toast.error(e.message || t('verificationFailed')))
       .finally(() => setVerifying(false));
@@ -83,6 +86,17 @@ function VerifyEmailContent() {
   };
 
   const resendLabel = cooldown > 0 ? t('resendIn', { seconds: cooldown }) : t('resend');
+  const loginHref = `/login?${new URLSearchParams({
+    ...(companyLoginId ? { company_id: companyLoginId } : {}),
+    ...(email ? { email } : {}),
+  }).toString()}`;
+  const companyIdBox = companyLoginId ? (
+    <div className="w-full rounded-md border border-primary/30 bg-primary/5 p-3 text-center">
+      <p className="text-xs text-muted-foreground">{t('companyIdLabel')}</p>
+      <p className="font-mono text-lg font-bold tracking-wider">{companyLoginId}</p>
+      <p className="text-xs text-muted-foreground mt-1">{t('companyIdHint')}</p>
+    </div>
+  ) : null;
 
   if (token) {
     return (
@@ -94,11 +108,19 @@ function VerifyEmailContent() {
           <CardHeader className="text-center">
             <CardTitle className="text-2xl">{verified ? t('verified') : t('verifying')}</CardTitle>
             <CardDescription>
-              {verifying ? t('wait') : verified ? t('redirecting') : t('invalid')}
+              {verifying ? t('wait') : verified ? t('verifiedSignIn') : t('invalid')}
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col items-center gap-4">
             {verifying && <Loader2 className="size-8 animate-spin text-muted-foreground" />}
+            {verified && (
+              <>
+                {companyIdBox}
+                <Button asChild className="w-full">
+                  <Link href={loginHref}>{t('signInNow')}</Link>
+                </Button>
+              </>
+            )}
             {!verifying && !verified && (
               <>
                 {email ? (
@@ -130,10 +152,16 @@ function VerifyEmailContent() {
           </div>
           <CardTitle className="text-2xl">{t('title')}</CardTitle>
           <CardDescription>
-            {t('description', { email: email ? t('emailTo', { email }) : '' })}
+            {t('descriptionClear', { email: email ? t('emailTo', { email }) : '' })}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
+          <ol className="list-decimal space-y-1 rounded-md border bg-muted/40 p-4 ps-8 text-sm text-muted-foreground">
+            <li>{t('step1')}</li>
+            <li>{t('step2')}</li>
+            <li>{trialDays > 0 ? t('step3Trial', { days: trialDays }) : t('step3')}</li>
+          </ol>
+          {companyIdBox}
           {email && (
             <Button className="w-full" variant="outline" onClick={() => void resend()} disabled={resending || cooldown > 0}>
               {resending ? <Loader2 className="size-4 me-2 animate-spin" /> : null}

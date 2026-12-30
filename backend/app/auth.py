@@ -211,6 +211,9 @@ def get_current_user(
                 if not temp:
                     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is locked")
     session_service.touch(db, session)
+    from app.services import timezone_service
+
+    timezone_service.note_account_timezone(getattr(user, "timezone", None))
     return user
 
 

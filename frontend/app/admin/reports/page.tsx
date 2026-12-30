@@ -118,7 +118,7 @@ export default function AdminReportsPage() {
                 Tenant growth, billing, logins, and support volume for the selected period. Export CSV for offline analysis.
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Select value={days} onValueChange={setDays}>
                 <SelectTrigger className="w-36"><SelectValue /></SelectTrigger>
                 <SelectContent>

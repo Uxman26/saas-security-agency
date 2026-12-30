@@ -49,6 +49,7 @@ export const PUBLIC_SITEMAP_PATHS = [
  * (X-Robots-Tag: noindex + no-store), so the two lists cannot drift apart.
  */
 export const PRIVATE_ROOTS = [
+  'clock',
   'dashboard',
   'admin',
   'settings',
@@ -60,10 +61,13 @@ export const PRIVATE_ROOTS = [
   'vendors',
   'assignments',
   'rota',
+  'upcoming-bookings',
   'payroll',
   'allowances',
   'invoices',
   'custom-invoices',
+  'receipts',
+  'custom-receipts',
   'recurring-invoices',
   'statements',
   'payments',
@@ -82,6 +86,7 @@ export const PRIVATE_ROOTS = [
   'leads',
   'attendance',
   'absence',
+  'holidays',
   'client-portal',
   'my-portal',
   'signup',

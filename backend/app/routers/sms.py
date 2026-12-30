@@ -36,5 +36,7 @@ def sms_logs(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("sms", "logs_view")),
 ):
-    rows = sms_service.list_sms_logs(db, current_user.id, start_date=start_date, end_date=end_date)
+    rows = sms_service.list_sms_logs(
+        db, current_user.id, 500 if start_date or end_date else 200, start_date=start_date, end_date=end_date
+    )
     return [SmsLogResponse.model_validate(r) for r in rows]

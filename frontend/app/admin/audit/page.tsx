@@ -113,7 +113,7 @@ export default function AdminAuditPage() {
     <ProtectedRoute>
       <AppShell>
         <div className="mx-auto w-full px-4 sm:px-6 lg:px-8 xl:px-10 py-8">
-          <div className="flex items-start justify-between gap-4 mb-2">
+          <div className="flex flex-wrap items-start justify-between gap-4 mb-2">
             <div>
               <h1 className="text-3xl font-bold">Audit trail</h1>
               <p className="text-sm text-muted-foreground mt-1">

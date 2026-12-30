@@ -1,11 +1,11 @@
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request, Form
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from app.database import get_db
-from app.services.turnstile_service import require_turnstile
+from app.services.turnstile_service import require_turnstile, turnstile_public_config
 from app.models import User, Company
 from app.schemas import (
     EmailAvailabilityRequest,
@@ -18,6 +18,7 @@ from app.schemas import (
     ChangePasswordRequest,
     ProfileUpdate,
     ThemeUpdate,
+    TimezoneUpdate,
     NotificationSoundUpdate,
     ResendVerificationRequest,
     ResetPasswordRequest,
@@ -52,9 +53,14 @@ from app.services.plan_enforcement import plan_summary
 from app.services.receipt_service import parse_sidebar_modules
 from app.services.module_service import parse_modules, path_allowed_by_modules
 from app.storage_paths import resolve_storage_path
-from app.services.image_avif_service import AVIF_EXT, AVIF_MIME
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get("/turnstile")
+def turnstile_config():
+    """Public Turnstile site key for the mobile login widget. Never returns the secret."""
+    return turnstile_public_config()
 
 
 def _signup_response(db: Session, user: User, receipt, needs_verify: bool, trial: dict) -> SignupResponse:
@@ -498,6 +504,20 @@ def _me_response(db: Session, current_user: User) -> UserMeResponse:
     from app.services import membership_service
 
     companies = membership_service.list_company_options(db, current_user)
+    photo_url = None
+    try:
+        from app.services.portal_access import get_linked_guard, is_staff_portal_user
+
+        linked = get_linked_guard(db, current_user)
+        if linked is not None and getattr(linked, "photo_path", None):
+            # Staff fetch through the portal; management accounts use the guards route.
+            photo_url = (
+                "/portal/me/photo"
+                if is_staff_portal_user(current_user)
+                else f"/guards/{linked.id}/photo"
+            )
+    except Exception:
+        photo_url = None
     return UserMeResponse(
         **base.model_dump(),
         permissions=perms,
@@ -506,12 +526,14 @@ def _me_response(db: Session, current_user: User) -> UserMeResponse:
         company_name=company_name,
         company_login_id=(getattr(co, "login_id", None) if co else None),
         logo_url=logo_url,
+        photo_url=photo_url,
         subscription_status=sub_status,
         subscription_end=sub_end,
         sidebar_modules=sidebar_modules,
         enabled_modules=enabled_modules,
         theme_preference=theme_preference,
         notification_sound_muted=bool(getattr(current_user, "notification_sound_muted", False)),
+        company_timezone=(getattr(co, "timezone", None) if co else None),
         companies=companies,
     )
 
@@ -585,6 +607,25 @@ def patch_my_theme(
     return _me_response(db, current_user)
 
 
+@router.patch("/me/timezone", response_model=UserMeResponse)
+def patch_my_timezone(
+    body: TimezoneUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Record the timezone the user's own device reports (IANA name).
+
+    Ungated beyond being signed in: it is the caller's own clock and affects only how
+    their own times, "today" boundaries and notifications are computed. The company default
+    is seeded from an administrator's device only (see timezone_service).
+    """
+    from app.services import timezone_service
+
+    if timezone_service.remember_user_timezone(db, current_user, body.timezone) is None:
+        raise HTTPException(status_code=422, detail="Unknown timezone. Use an IANA name such as Europe/Paris.")
+    return _me_response(db, current_user)
+
+
 @router.patch("/me/notification-sound", response_model=UserMeResponse)
 def patch_my_notification_sound(
     body: NotificationSoundUpdate,
@@ -605,10 +646,6 @@ def company_logo(db: Session = Depends(get_db), current_user: User = Depends(get
     path = resolve_storage_path(co.logo_path) if co else None
     if not path:
         raise HTTPException(status_code=404, detail="Logo not found")
-    ext = os.path.splitext(path)[1].lower()
-    media_type = AVIF_MIME if ext == AVIF_EXT else None
-    return FileResponse(
-        path,
-        media_type=media_type,
-        headers={"Cache-Control": "private, max-age=0, must-revalidate"},
-    )
+    from app.services.image_avif_service import image_file_response
+
+    return image_file_response(path)

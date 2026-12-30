@@ -36,7 +36,21 @@ def get_public_receipt(ref_id: str, db: Session = Depends(get_db)):
     co = db.query(Company).filter(Company.id == r.company_id).first()
     from app.services import trial_service
 
-    trial = trial_service.active_trial_for_company(db, r.company_id) if co and not co.stripe_subscription_id else None
+    trial = trial_service.active_trial_for_company(db, r.company_id) if co else None
+    status = (co.subscription_status or "").lower() if co else ""
+    next_payment = None
+    if co and status in ("trialing", "active", "past_due") and co.subscription_end:
+        next_payment = co.subscription_end
+    elif trial:
+        next_payment = trial.ends_at
+    elif r.status == "paid" and r.period_end:
+        next_payment = r.period_end
+    company_login_id = None
+    if co:
+        from app.services.company_login_id_service import ensure_company_login_id
+
+        company_login_id = ensure_company_login_id(db, co)
+        db.commit()
     return ReceiptPublicResponse(
         ref_id=r.ref_id,
         company_name=co.name if co else "",
@@ -47,4 +61,8 @@ def get_public_receipt(ref_id: str, db: Session = Depends(get_db)):
         status=r.status,
         created_at=r.created_at,
         trial_ends_at=trial.ends_at if trial else None,
+        subscription_status=status or None,
+        next_payment_date=next_payment,
+        card_on_file=bool(co and co.stripe_subscription_id),
+        company_login_id=company_login_id,
     )

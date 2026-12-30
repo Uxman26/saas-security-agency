@@ -9,24 +9,30 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Auth3DShell } from '@/components/auth/auth-3d-shell';
+import {
+  AUTH_ORANGE,
+  AuthLightShell,
+  authLightErrorClass,
+  authLightFieldClass,
+  authLightIconClass,
+  authLightLabelClass,
+  authLightMutedClass,
+  authLightPrimaryStyle,
+  authLightSecondaryBtnClass,
+  authLightSelectClass,
+} from '@/components/auth/auth-light-shell';
 import { GoogleIcon } from '@/components/auth/google-icon';
 import { signupSchema } from '@/lib/validation';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { useTranslations } from 'next-intl';
-import { Building2, Eye, EyeOff, Lock, Mail, User, Loader2 } from 'lucide-react';
+import { Building2, ChevronRight, Eye, EyeOff, Lock, Mail, User, Loader2 } from 'lucide-react';
 import { parseEmailVerificationRequired } from '@/lib/sidebar-modules';
-import { assertEmailAvailable, DUPLICATE_EMAIL_MESSAGE, isDuplicateEmailError } from '@/lib/email-availability';
 import {
-  authDarkBtnClass,
-  authDarkErrorClass,
-  authDarkFieldClass,
-  authDarkIconClass,
-  authDarkLabelClass,
-  authDarkLinkClass,
-  authDarkSelectClass,
-} from '@/lib/auth-styles';
+  assertEmailAvailable,
+  DUPLICATE_EMAIL_MESSAGE,
+  isDuplicateEmailError,
+} from '@/lib/email-availability';
 import { INDUSTRY_VALUES, WORKFORCE_VALUES } from '@/lib/industry-options';
 import { cn } from '@/lib/utils';
 import { analytics } from '@/lib/analytics';
@@ -113,28 +119,37 @@ function SignupForm() {
         toast.error(dup);
         return;
       }
-      const res = await api.auth.signup({ ...data, subscription_tier, start_trial: wantsTrial, billing_cycle });
+      const res = await api.auth.signup({
+        ...data,
+        subscription_tier,
+        start_trial: wantsTrial,
+        billing_cycle,
+      });
       completedRef.current = true;
-      const trialDays = res.trial?.started ? res.trial.days ?? 0 : 0;
+      const trialDays = res.trial?.started ? (res.trial.days ?? 0) : 0;
       analytics.signUp({ tier: subscription_tier, trial: Boolean(trialDays) });
       if (trialDays) analytics.trialStarted(subscription_tier, trialDays);
       const ref = encodeURIComponent(res.receipt.ref_id);
       const email = encodeURIComponent(data.email);
       const cycleQ = `&cycle=${billing_cycle}`;
-      if (res.company_login_id) {
-        toast.success(`Your Company ID is ${res.company_login_id}. Keep it for sign-in.`);
-      }
-      if (trialDays) {
+      const cidQ = res.company_login_id ? `&cid=${encodeURIComponent(res.company_login_id)}` : '';
+      const verifyUrl = `/verify-email?email=${email}&ref=${ref}${cycleQ}${cidQ}&sent=1${
+        trialDays ? `&trial_days=${trialDays}` : ''
+      }`;
+      if (res.email_verification_required) {
+        // Nothing is usable until the email is verified, so say that — not "trial started".
+        toast.success(t('accountCreatedVerifyFirst'));
+        router.push(verifyUrl);
+      } else if (trialDays) {
+        if (res.company_login_id) {
+          toast.success(t('companyIdToast', { id: res.company_login_id }));
+        }
         toast.success(t('accountCreatedTrial', { days: trialDays }));
-        router.push(
-          res.email_verification_required
-            ? `/verify-email?email=${email}&ref=${ref}${cycleQ}&sent=1`
-            : `/payment-pending?ref=${ref}${cycleQ}&checkout=1`
-        );
-      } else if (res.email_verification_required) {
-        toast.success(t('accountCreatedVerify'));
-        router.push(`/verify-email?email=${email}&ref=${ref}${cycleQ}&sent=1`);
+        router.push(`/payment-pending?ref=${ref}${cycleQ}&checkout=1`);
       } else {
+        if (res.company_login_id) {
+          toast.success(t('companyIdToast', { id: res.company_login_id }));
+        }
         toast.success(t('accountCreatedPayment'));
         router.push(`/payment-pending?ref=${ref}&cycle=${billing_cycle}&checkout=1`);
       }
@@ -161,209 +176,215 @@ function SignupForm() {
   };
 
   if (!subscription_tier) {
-    return (
-      <div className="dark flex min-h-svh flex-col items-center justify-center gap-4 bg-[#05070a] px-4 text-white">
-        <Loader2 className="size-8 animate-spin text-[#FF6A1F]" />
-        <p className="text-white/70">{t('signupLoadingPlan')}</p>
-        <p className="text-sm text-white/45">
-          <Link href="/pricing" className={authDarkLinkClass}>
-            {tc('viewPlans')}
-          </Link>
-          {' · '}
-          <Link href="/login" className={authDarkLinkClass}>
-            {tc('signIn')}
-          </Link>
-        </p>
-      </div>
-    );
+    return <SignupLoading message={t('signupLoadingPlan')} />;
   }
 
+  const linkStyle = { color: AUTH_ORANGE };
+
   return (
-    <Auth3DShell
-      compact
+    <AuthLightShell
       title={t('signupTitle')}
-      subtitle={subscription_tier ? t('signupSubtitlePlan', { tier: subscription_tier }) : t('signupSubtitle')}
-      topLink={{ href: '/login', label: tc('signIn') }}
-      footer={
-        <>
-          {tc('alreadyHaveAccount')}{' '}
-          <Link href="/login" className={authDarkLinkClass}>
-            {tc('signIn')}
-          </Link>
-          {' · '}
-          <Link href="/pricing" className={authDarkLinkClass}>
-            {tc('viewPlans')}
-          </Link>
-        </>
+      subtitle={
+        subscription_tier ? t('signupSubtitlePlan', { tier: subscription_tier }) : t('signupSubtitle')
       }
+      wide
     >
-      {googleEnabled && (
-        <div className="mb-4 space-y-4">
-          <button
-            type="button"
-            onClick={startGoogleSignup}
-            className="flex h-12 w-full items-center justify-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] text-sm font-medium text-white transition-colors hover:bg-white/10"
-          >
-            <GoogleIcon className="size-5" />
-            {t('continueWithGoogle')}
-          </button>
-          <div className="flex items-center gap-3">
-            <span className="h-px flex-1 bg-white/10" />
-            <span className="text-xs text-white/40">{t('orDivider')}</span>
-            <span className="h-px flex-1 bg-white/10" />
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="full_name" className={authLightLabelClass}>
+              {t('fullName')}
+            </Label>
+            <div className="relative">
+              <User className={authLightIconClass} />
+              <Input
+                id="full_name"
+                autoComplete="name"
+                placeholder="John Smith"
+                className={authLightFieldClass}
+                {...register('full_name')}
+              />
+            </div>
+            {errors.full_name && <p className={authLightErrorClass}>{errors.full_name.message as string}</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="email" className={authLightLabelClass}>
+              {t('email')}
+            </Label>
+            <div className="relative">
+              <Mail className={authLightIconClass} />
+              <Input
+                id="email"
+                type="email"
+                autoComplete="email"
+                placeholder="name@company.com"
+                className={authLightFieldClass}
+                {...register('email', {
+                  onBlur: async (e) => {
+                    const dup = await assertEmailAvailable(e.target.value);
+                    if (dup) setError('email', { type: 'manual', message: dup });
+                  },
+                })}
+              />
+            </div>
+            {errors.email && <p className={authLightErrorClass}>{errors.email.message as string}</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="password" className={authLightLabelClass}>
+              {t('password')}
+            </Label>
+            <div className="relative">
+              <Lock className={authLightIconClass} />
+              <Input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                placeholder="Create a password"
+                className={cn(authLightFieldClass, 'pr-11')}
+                {...register('password')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-700 dark:text-neutral-500 dark:hover:text-neutral-200"
+                aria-label={showPassword ? t('hidePassword') : t('showPassword')}
+              >
+                {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+            {errors.password && <p className={authLightErrorClass}>{errors.password.message as string}</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="company_name" className={authLightLabelClass}>
+              {t('companyName')}
+            </Label>
+            <div className="relative">
+              <Building2 className={authLightIconClass} />
+              <Input
+                id="company_name"
+                autoComplete="organization"
+                placeholder="Acme Services Ltd"
+                className={authLightFieldClass}
+                {...register('company_name')}
+              />
+            </div>
+            {errors.company_name && (
+              <p className={authLightErrorClass}>{errors.company_name.message as string}</p>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <Label className={authLightLabelClass}>{t('industry')}</Label>
+            <Select onValueChange={(v) => setValue('industry', v, { shouldValidate: true })}>
+              <SelectTrigger className={authLightSelectClass}>
+                <SelectValue placeholder={t('selectIndustry')} />
+              </SelectTrigger>
+              <SelectContent>
+                {INDUSTRIES.map((v, i) => (
+                  <SelectItem key={v} value={v}>
+                    {industryLabels[i] ?? v}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {errors.industry && <p className={authLightErrorClass}>{errors.industry.message as string}</p>}
+          </div>
+          <div className="space-y-1.5">
+            <Label className={authLightLabelClass}>{t('workforceSize')}</Label>
+            <Select onValueChange={(v) => setValue('workforce_size', v, { shouldValidate: true })}>
+              <SelectTrigger className={authLightSelectClass}>
+                <SelectValue placeholder={t('selectSize')} />
+              </SelectTrigger>
+              <SelectContent>
+                {WORKFORCE.map((v, i) => (
+                  <SelectItem key={v} value={v}>
+                    {workforceLabels[i] ?? v}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {errors.workforce_size && (
+              <p className={authLightErrorClass}>{errors.workforce_size.message as string}</p>
+            )}
           </div>
         </div>
-      )}
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-3.5">
-        <div className="space-y-1.5">
-          <Label htmlFor="full_name" className={authDarkLabelClass}>
-            {t('fullName')}
-          </Label>
-          <div className="relative">
-            <User className={authDarkIconClass} />
-            <Input
-              id="full_name"
-              placeholder="John Smith"
-              className={cn(authDarkFieldClass, 'h-11 ps-10')}
-              {...register('full_name')}
-            />
-          </div>
-          {errors.full_name && <p className={authDarkErrorClass}>{errors.full_name.message as string}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="email" className={authDarkLabelClass}>
-            {t('email')}
-          </Label>
-          <div className="relative">
-            <Mail className={authDarkIconClass} />
-            <Input
-              id="email"
-              type="email"
-              placeholder="name@company.com"
-              className={cn(authDarkFieldClass, 'h-11 ps-10')}
-              {...register('email', {
-                onBlur: async (e) => {
-                  const dup = await assertEmailAvailable(e.target.value);
-                  if (dup) setError('email', { type: 'manual', message: dup });
-                },
-              })}
-            />
-          </div>
-          {errors.email && <p className={authDarkErrorClass}>{errors.email.message as string}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="password" className={authDarkLabelClass}>
-            {t('password')}
-          </Label>
-          <div className="relative">
-            <Lock className={authDarkIconClass} />
-            <Input
-              id="password"
-              type={showPassword ? 'text' : 'password'}
-              placeholder="Create a password"
-              className={cn(authDarkFieldClass, 'h-11 ps-10 pe-10')}
-              {...register('password')}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="absolute end-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
-              aria-label={showPassword ? t('hidePassword') : t('showPassword')}
-            >
-              {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            </button>
-          </div>
-          {errors.password && <p className={authDarkErrorClass}>{errors.password.message as string}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="company_name" className={authDarkLabelClass}>
-            {t('companyName')}
-          </Label>
-          <div className="relative">
-            <Building2 className={authDarkIconClass} />
-            <Input
-              id="company_name"
-              placeholder="Acme Services Ltd"
-              className={cn(authDarkFieldClass, 'h-11 ps-10')}
-              {...register('company_name')}
-            />
-          </div>
-          {errors.company_name && (
-            <p className={authDarkErrorClass}>{errors.company_name.message as string}</p>
-          )}
-        </div>
-        <div className="space-y-1.5">
-          <Label className={authDarkLabelClass}>{t('industry')}</Label>
-          <Select onValueChange={(v) => setValue('industry', v, { shouldValidate: true })}>
-            <SelectTrigger className={cn(authDarkSelectClass, 'h-11')}>
-              <SelectValue placeholder={t('selectIndustry')} />
-            </SelectTrigger>
-            <SelectContent className="border-white/10 bg-[#11161D] text-white">
-              {INDUSTRIES.map((v, i) => (
-                <SelectItem key={v} value={v} className="focus:bg-white/10 focus:text-white">
-                  {industryLabels[i] ?? v}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {errors.industry && <p className={authDarkErrorClass}>{errors.industry.message as string}</p>}
-        </div>
-        <div className="space-y-1.5">
-          <Label className={authDarkLabelClass}>{t('workforceSize')}</Label>
-          <Select onValueChange={(v) => setValue('workforce_size', v, { shouldValidate: true })}>
-            <SelectTrigger className={cn(authDarkSelectClass, 'h-11')}>
-              <SelectValue placeholder={t('selectSize')} />
-            </SelectTrigger>
-            <SelectContent className="border-white/10 bg-[#11161D] text-white">
-              {WORKFORCE.map((v, i) => (
-                <SelectItem key={v} value={v} className="focus:bg-white/10 focus:text-white">
-                  {workforceLabels[i] ?? v}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {errors.workforce_size && (
-            <p className={authDarkErrorClass}>{errors.workforce_size.message as string}</p>
-          )}
-        </div>
-        <p className="text-xs leading-relaxed text-white/45">
+        <p className={cn('text-xs leading-relaxed', authLightMutedClass)}>
           {t('signupPrivacyPrefix')}{' '}
-          <Link href="/terms" className={authDarkLinkClass}>
+          <Link href="/terms" className="font-medium" style={linkStyle}>
             {t('signupPrivacyTerms')}
           </Link>{' '}
           {t('signupPrivacyAnd')}{' '}
-          <Link href="/privacy" className={authDarkLinkClass}>
+          <Link href="/privacy" className="font-medium" style={linkStyle}>
             {t('signupPrivacyPolicy')}
           </Link>
           .
         </p>
         <TurnstileWidget action="signup" />
-        <Button type="submit" className={authDarkBtnClass} disabled={loading}>
-          {loading ? t('creatingAccount') : t('createAccount')}
+        <Button
+          type="submit"
+          disabled={loading}
+          className="relative h-12 w-full rounded-xl text-[15px] font-semibold text-white hover:opacity-95 disabled:opacity-60"
+          style={authLightPrimaryStyle}
+        >
+          <span>{loading ? t('creatingAccount') : t('createAccount')}</span>
+          {!loading && <ChevronRight className="absolute right-4 size-5" />}
         </Button>
       </form>
-    </Auth3DShell>
+
+      {googleEnabled && (
+        <>
+          <div className="my-5 flex items-center gap-3">
+            <span className="h-px flex-1 bg-neutral-200 dark:bg-white/10" />
+            <span className="text-xs text-neutral-400 dark:text-neutral-500">{t('orDivider')}</span>
+            <span className="h-px flex-1 bg-neutral-200 dark:bg-white/10" />
+          </div>
+          <button
+            type="button"
+            onClick={startGoogleSignup}
+            disabled={loading}
+            className={authLightSecondaryBtnClass}
+          >
+            <GoogleIcon className="size-5 shrink-0" />
+            <span>{t('continueWithGoogle')}</span>
+          </button>
+        </>
+      )}
+
+      <p className={cn('mt-5 text-center text-sm', authLightMutedClass)}>
+        {tc('alreadyHaveAccount')}{' '}
+        <Link href="/login" className="font-semibold" style={linkStyle}>
+          {tc('signIn')}
+        </Link>
+        {' · '}
+        <Link href="/pricing" className="font-semibold" style={linkStyle}>
+          {tc('viewPlans')}
+        </Link>
+      </p>
+    </AuthLightShell>
   );
 }
 
-function SignupFallback() {
-  const t = useTranslations('auth');
+function SignupLoading({ message }: { message: string }) {
   const tc = useTranslations('common');
   return (
-    <div className="dark flex min-h-svh flex-col items-center justify-center gap-4 bg-[#05070a] px-4 text-white">
-      <Loader2 className="size-8 animate-spin text-[#FF6A1F]" />
-      <p className="text-white/70">{t('signupPreparing')}</p>
-      <p className="text-sm text-white/45">
-        <Link href="/pricing" className={authDarkLinkClass}>
+    <div className="flex min-h-svh flex-col items-center justify-center gap-4 bg-[#F7F8FB] px-4 text-neutral-900 dark:bg-[#0B0E13] dark:text-neutral-100">
+      <Loader2 className="size-8 animate-spin" style={{ color: AUTH_ORANGE }} />
+      <p className="text-neutral-600 dark:text-neutral-300">{message}</p>
+      <p className={cn('text-sm', authLightMutedClass)}>
+        <Link href="/pricing" className="font-medium" style={{ color: AUTH_ORANGE }}>
           {tc('viewPlans')}
         </Link>
         {' · '}
-        <Link href="/login" className={authDarkLinkClass}>
+        <Link href="/login" className="font-medium" style={{ color: AUTH_ORANGE }}>
           {tc('signIn')}
         </Link>
       </p>
     </div>
   );
+}
+
+function SignupFallback() {
+  const t = useTranslations('auth');
+  return <SignupLoading message={t('signupPreparing')} />;
 }
 
 export default function SignupPage() {

@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
+import { stackTable } from '@/lib/stacked-table';
 
 export type BulkModule = 'sites' | 'guards' | 'clients' | 'contractors' | 'sub_contractors';
 
@@ -316,7 +317,7 @@ export function BulkImportButton({
                 <Badge variant="destructive">Invalid {preview.invalid}</Badge>
               </div>
               <div className="max-h-56 overflow-auto rounded border">
-                <table className="w-full text-left text-xs">
+                <table ref={stackTable} className="w-full text-left text-xs">
                   <thead className="sticky top-0 bg-muted">
                     <tr>
                       <th className="p-2">Row</th>

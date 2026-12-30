@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_
 from sqlalchemy.orm import Session, joinedload
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import Assignment, Guard, Site, Task, User
 from app.schemas import TaskCounts, TaskCreate, TaskResponse, TaskUpdate
 from app.services.company_service import get_company_by_user_id
@@ -29,14 +30,25 @@ OPEN_STATUSES = ("todo", "in_progress")
 def _out(row: Task) -> TaskResponse:
     data = TaskResponse.model_validate(row)
     overdue = bool(
-        row.due_date and row.status in OPEN_STATUSES and row.due_date < date.today()
+        row.due_date and row.status in OPEN_STATUSES and row.due_date < _today_in_zone()
     )
+
+    def _name(rel) -> Optional[str]:
+        try:
+            value = getattr(rel, "full_name", None) if rel is not None else None
+            if value is None and rel is not None:
+                value = getattr(rel, "name", None)
+            text = (value or "").strip()
+            return text or None
+        except Exception:
+            return None
+
     return data.model_copy(
         update={
-            "guard_name": row.guard.full_name if row.guard else None,
-            "site_name": row.site.name if row.site else None,
-            "created_by_name": row.created_by.full_name if row.created_by else None,
-            "completed_by_name": row.completed_by.full_name if row.completed_by else None,
+            "guard_name": _name(row.guard),
+            "site_name": _name(row.site),
+            "created_by_name": _name(row.created_by),
+            "completed_by_name": _name(row.completed_by),
             "is_overdue": overdue,
         }
     )
@@ -99,7 +111,7 @@ def _scope(db: Session, user: User, q):
         from app.services.attendance_service import _company_zone
 
         company = db.query(Company).filter(Company.id == user.company_id).first()
-        today = datetime.now(_company_zone(company)).date() if company else date.today()
+        today = datetime.now(_company_zone(company)).date() if company else _today_in_zone()
         site_ids = active_shift_site_ids(db, user.company_id, guard.id, today)
         personal = Task.guard_id == guard.id
         if not site_ids:
@@ -134,7 +146,7 @@ def _base(db: Session, company_id: int):
             joinedload(Task.created_by),
             joinedload(Task.completed_by),
         )
-        .filter(Task.company_id == company_id)
+        .filter(Task.company_id == company_id, Task.deleted_at.is_(None))
     )
 
 
@@ -242,15 +254,19 @@ def list_tasks(
     if due_before:
         q = q.filter(Task.due_date <= due_before)
     if overdue_only:
-        q = q.filter(Task.due_date < date.today(), Task.status.in_(OPEN_STATUSES))
+        q = q.filter(Task.due_date < _today_in_zone(), Task.status.in_(OPEN_STATUSES))
     rows = q.order_by(Task.due_date.is_(None), Task.due_date, Task.id.desc()).limit(500).all()
     return [_out(r) for r in rows]
 
 
 def counts(db: Session, user: User) -> TaskCounts:
     company = get_company_by_user_id(db, user.id)
-    rows = _scope(db, user, db.query(Task).filter(Task.company_id == company.id)).all()
-    today = date.today()
+    rows = _scope(
+        db,
+        user,
+        db.query(Task).filter(Task.company_id == company.id, Task.deleted_at.is_(None)),
+    ).all()
+    today = _today_in_zone()
     out = TaskCounts()
     for r in rows:
         out.total += 1
@@ -270,7 +286,11 @@ def get_task(db: Session, user: User, task_id: int) -> TaskResponse:
 
 
 def _row_for_write(db: Session, user: User, company_id: int, task_id: int) -> Task:
-    q = db.query(Task).filter(Task.id == task_id, Task.company_id == company_id)
+    q = db.query(Task).filter(
+        Task.id == task_id,
+        Task.company_id == company_id,
+        Task.deleted_at.is_(None),
+    )
     row = _scope(db, user, q).first()
     if not row:
         raise HTTPException(status_code=404, detail="Task not found")

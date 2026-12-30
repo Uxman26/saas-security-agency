@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from app.services.invoice_pdf import company_full_address
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi import status as http_status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.orm import Session
+from uuid import UUID
 from datetime import date
 from app.database import get_db
 from app.models import AuditLog, User, Invoice, InvoiceLine, Payment, CreditNote
@@ -16,16 +18,20 @@ from app.schemas import (
     InvoiceLineBase,
     InvoiceLineResponse,
     InvoiceUpdate,
+    InvoiceLineOrder,
     InvoiceLineUpdate,
     InvoiceAuditEntry,
     InvoiceStatementResponse,
     PaymentResponse,
     CreditNoteResponse,
     SendPaymentDocumentRequest,
+    InvoiceEmailPreviewRequest,
 )
 from app.rbac import require_module, require_internal_module, user_has_permission_db
 from app.services import invoice_service, payment_documents
 from app.services.invoice_pdf import render_invoice_pdf
+from app.services.invoice_billto import saved_cc
+from app.services.invoice_statement_email import preview_statement_email, send_statement_email
 from app.services.invoice_statement_service import build_statement
 from app.services.invoice_statement_pdf import render_statement_pdf
 from app.services.invoice_payment_service import (
@@ -92,13 +98,11 @@ def _shift_timing(ln: InvoiceLine) -> Optional[str]:
     return None
 
 
-def _split_cc(raw: Optional[str]) -> list[str]:
-    return [a.strip() for a in (raw or "").replace(";", ",").split(",") if a.strip()]
-
-
 def _default_cc(inv: Invoice, cl, bs, db: Session | None) -> list[str]:
     """CC addresses saved on the client and the billed site, de-duplicated (max 10)."""
     site = bs
+    if inv.billed_contractor is not None:
+        return []
     if site is None and db is not None:
         from app.models import Site
 
@@ -107,12 +111,7 @@ def _default_cc(inv: Invoice, cl, bs, db: Session | None) -> list[str]:
             site = db.query(Site).filter(Site.id == site_id).first()
         elif cl is None:
             site = _bill_site(inv, db)
-    seen, out = set(), []
-    for a in _split_cc(getattr(cl, "invoice_cc_emails", None)) + _split_cc(getattr(site, "invoice_cc_emails", None)):
-        if a.lower() not in seen:
-            seen.add(a.lower())
-            out.append(a)
-    return out[:10]
+    return saved_cc(cl, site)
 
 
 def _last_recipients(db: Session, ids: list[int]) -> dict[int, tuple[str, list[str]]]:
@@ -160,7 +159,7 @@ def _serialize_invoice(
         rota_generated = invoice_service.rota_generation_meta(db, inv.company_id, inv.id) is not None
     lines_out: list[InvoiceLineResponse] = []
     if include_lines:
-        for ln in sorted(inv.lines, key=lambda x: (x.shift_date is None, x.shift_date or date.min, x.id)):
+        for ln in invoice_service.ordered_lines(inv.lines):
             site = getattr(ln, "site", None)
             g = getattr(ln, "guard", None)
             lines_out.append(
@@ -185,15 +184,17 @@ def _serialize_invoice(
                     show_staff=bool(getattr(ln, "show_staff", None)),
                     break_minutes=getattr(ln, "break_minutes", None),
                     shift_timing=_shift_timing(ln),
+                    position=ln.position,
                 )
             )
     co = inv.company
     cl = inv.client
     # The site an invoice is billed to (or, with no client, the site standing in for one).
-    bs = _bill_site(inv, db) if include_lines and (cl is None or getattr(inv, "billed_site_id", None)) else None
+    ct = inv.billed_contractor if cl is None else None
+    bs = _bill_site(inv, db) if include_lines and ct is None and (cl is None or getattr(inv, "billed_site_id", None)) else None
     if cl is not None and bs is not None and bs.id != getattr(inv, "billed_site_id", None):
         bs = None
-    party = billing_party(cl, bs) if include_lines else None
+    party = billing_party(cl, bs, ct) if include_lines else None
     admin = None
     if db and co:
         admin = db.query(User).filter(User.id == co.admin_id).first()
@@ -293,6 +294,7 @@ def _serialize_invoice(
         company_id=inv.company_id,
         client_id=inv.client_id,
         billed_site_id=getattr(inv, "billed_site_id", None),
+        billed_contractor_id=inv.billed_contractor_id,
         period_start=inv.period_start,
         period_end=inv.period_end,
         invoice_date=inv.invoice_date or (inv.created_at.date() if inv.created_at else None),
@@ -313,7 +315,7 @@ def _serialize_invoice(
         pdf_path=inv.pdf_path,
         created_at=inv.created_at,
         updated_at=inv.updated_at,
-        client_name=cl.name if cl else _site_stand_in_name(inv, db),
+        client_name=inv.customer_name or _site_stand_in_name(inv, db),
         company_name=co.name if co else None,
         company_email=company_email,
         company_phone=company_phone,
@@ -328,16 +330,16 @@ def _serialize_invoice(
         account_number=account_number,
         iban=iban,
         swift_code=swift_code,
-        client_email=cl.email if cl else (bs.contact_email if bs else None),
+        client_email=cl.email if cl else ct.contact_email if ct else (bs.contact_email if bs else None),
         default_cc=_default_cc(inv, cl, bs, db),
         last_sent_to=last_to,
         last_sent_cc=last_cc,
         rota_generated=rota_generated,
-        client_phone=cl.phone if cl else (bs.contact_phone if bs else None),
+        client_phone=cl.phone if cl else (ct.contact_phone or ct.mobile) if ct else (bs.contact_phone if bs else None),
         client_address=cl.address if cl else (bs.address if bs else None),
-        client_town=getattr(cl, "town_city", None) if cl else (bs.town_city if bs else None),
-        client_postcode=cl.postcode if cl else (bs.postcode if bs else None),
-        client_contact_person=cl.contact_person if cl else (bs.contact_person if bs else None),
+        client_town=getattr(cl, "town_city", None) if cl else ct.town_city if ct else (bs.town_city if bs else None),
+        client_postcode=cl.postcode if cl else ct.postcode if ct else (bs.postcode if bs else None),
+        client_contact_person=cl.contact_person if cl else ct.contact_person if ct else (bs.contact_person if bs else None),
         bill_to_name=party["name"] if party else None,
         bill_to_address=party["address"] if party else None,
         lines=lines_out,
@@ -388,11 +390,12 @@ def generate_invoice(
     currency: str = "GBP",
     due_date: Optional[date] = None,
     invoice_number: Optional[str] = None,
+    bill_contractor_id: Optional[UUID] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("invoices", "generate")),
 ):
     """Generate from published rota shifts. By client this covers all of the client's
-    sites; the contractor, sub-contractor, staff and job title filters narrow it.
+    sites, and by contractor (``bill_contractor_id``) all of the contractor's; the contractor, sub-contractor, staff and job title filters narrow it.
 
     ``break_mode`` sets the client's chargeable hours apart from staff pay: ``shift``
     follows each shift's "Invoice without break" setting, ``without_break`` bills every
@@ -413,6 +416,7 @@ def generate_invoice(
         currency=currency,
         due_date=due_date,
         invoice_number=invoice_number,
+        bill_contractor_id=bill_contractor_id,
     )
     inv = invoice_service.get_invoice(db, inv.id, current_user.id)
     return _serialize_invoice(inv, True, db)
@@ -440,6 +444,7 @@ def regenerate_invoice(
 def next_invoice_number(
     client_id: Optional[int] = None,
     site_id: Optional[int] = None,
+    contractor_id: Optional[UUID] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("invoices", "view")),
 ):
@@ -448,8 +453,11 @@ def next_invoice_number(
     from app.services.company_service import get_company_by_user_id
 
     company = get_company_by_user_id(db, current_user.id)
-    nxt, last = invoice_service.next_invoice_number(db, company.id, client_id=client_id, site_id=site_id)
-    return {"next_number": nxt, "last_number": last}
+    nxt, last = invoice_service.next_invoice_number(db, company.id, client_id=client_id, site_id=site_id, contractor_id=contractor_id)
+    # The account this customer was last invoiced into: the form starts there, and on
+    # the company's default account when the customer has no earlier invoice.
+    last_bank = invoice_service.last_bank_choice(db, company.id, client_id=client_id, site_id=site_id, contractor_id=contractor_id)
+    return {"next_number": nxt, "last_number": last, "last_bank": last_bank}
 
 
 @router.get("/statement", response_model=InvoiceStatementResponse)
@@ -493,12 +501,64 @@ def statement_pdf(
         statement_type=statement_type,
     )
     body = render_statement_pdf(data)
-    name = f"statement-{statement_type}-{site_id or client_id}-{date_from}-{date_to}.pdf"
     return Response(
         content=body,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        headers={"Content-Disposition": f'attachment; filename="{data["filename"]}"'},
     )
+
+
+@router.post("/statement/email-preview")
+def preview_statement(
+    data: InvoiceEmailPreviewRequest,
+    date_from: date,
+    date_to: date,
+    client_id: Optional[int] = None,
+    site_id: Optional[int] = None,
+    statement_type: str = "all",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "send")),
+):
+    """The statement email as it would be sent, for the Send dialog. Sends nothing."""
+    statement = build_statement(
+        db,
+        current_user.id,
+        client_id=client_id,
+        site_id=site_id,
+        date_from=date_from,
+        date_to=date_to,
+        statement_type=statement_type,
+    )
+    return preview_statement_email(db, current_user.id, statement, data.message)
+
+
+@router.post("/statement/send")
+def send_statement(
+    data: SendPaymentDocumentRequest,
+    date_from: date,
+    date_to: date,
+    client_id: Optional[int] = None,
+    site_id: Optional[int] = None,
+    statement_type: str = "all",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "send")),
+):
+    """Email the statement PDF to the address the user confirmed."""
+    statement = build_statement(
+        db,
+        current_user.id,
+        client_id=client_id,
+        site_id=site_id,
+        date_from=date_from,
+        date_to=date_to,
+        statement_type=statement_type,
+    )
+    cc = [str(a) for a in data.cc]
+    recipient = send_statement_email(
+        db, current_user.id, statement, data.to, cc, message=data.message, subject=data.subject
+    )
+    cc_note = f" (cc {len(cc)})" if cc else ""
+    return {"message": f"Statement sent to {recipient}{cc_note}", "recipient": recipient}
 
 
 @router.get("", response_model=List[InvoiceResponse])
@@ -537,6 +597,7 @@ def list_invoices(
     ids = [inv.id for inv in rows]
     settlements = batch_invoice_settlements(db, ids)
     last_sent, last_paid = _last_activity(db, ids)
+    receipts_sent = payment_documents.receipts_sent_at(db, ids)
     recipients = _last_recipients(db, ids)
     unpaid_pos = _unpaid_positions(db, rows[0].company_id) if rows else {}
     # The list skips the billed-site lookup; load those sites in one go so a site-billed
@@ -553,6 +614,7 @@ def list_invoices(
             item.client_email = site.contact_email
         item.last_sent_at = last_sent.get(inv.id) or inv.sent_at
         item.last_paid_at = last_paid.get(inv.id)
+        item.receipt_sent_at = receipts_sent.get(inv.id)
         pos = unpaid_pos.get(inv.id)
         if pos:
             item.unpaid_rank, item.unpaid_count = pos
@@ -570,7 +632,7 @@ def _unpaid_positions(db: Session, company_id: int) -> dict[int, tuple[int, int]
     out over all the company's invoices, so it holds however the list is filtered.
     """
     rows = (
-        db.query(Invoice.id, Invoice.client_id, Invoice.billed_site_id, Invoice.invoice_date)
+        db.query(Invoice.id, Invoice.client_id, Invoice.billed_site_id, Invoice.billed_contractor_id, Invoice.invoice_date)
         .filter(
             Invoice.company_id == company_id,
             Invoice.deleted_at.is_(None),
@@ -580,7 +642,12 @@ def _unpaid_positions(db: Session, company_id: int) -> dict[int, tuple[int, int]
     )
     groups: dict = {}
     for r in rows:
-        key = ("c", r.client_id) if r.client_id else (("s", r.billed_site_id) if r.billed_site_id else None)
+        if r.client_id:
+            key = ("c", r.client_id)
+        elif r.billed_contractor_id:
+            key = ("k", r.billed_contractor_id)
+        else:
+            key = ("s", r.billed_site_id) if r.billed_site_id else None
         if key is None:
             continue
         groups.setdefault(key, []).append(r)
@@ -685,6 +752,17 @@ def update_line(
     )
 
 
+@router.put("/{invoice_id}/line-order", response_model=InvoiceResponse)
+def reorder_lines(
+    invoice_id: int,
+    data: InvoiceLineOrder,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "line_edit")),
+):
+    inv = invoice_service.reorder_invoice_lines(db, invoice_id, data.line_ids, current_user.id)
+    return _serialize_invoice(inv, True, db)
+
+
 @router.delete("/{invoice_id}/lines/{line_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_line(
     invoice_id: int,
@@ -712,7 +790,9 @@ def get_invoice(
     current_user: User = Depends(require_module("invoices", "view")),
 ):
     inv = invoice_service.get_invoice(db, invoice_id, current_user.id)
-    return _serialize_invoice(inv, True, db)
+    item = _serialize_invoice(inv, True, db)
+    item.receipt_sent_at = payment_documents.receipts_sent_at(db, [inv.id]).get(inv.id)
+    return item
 
 
 @router.post("/{invoice_id}/revert-payments", response_model=InvoiceResponse)
@@ -800,10 +880,47 @@ def send_invoice(
     """Email the invoice PDF to the address the user confirmed, and mark it sent."""
     cc = [str(a) for a in data.cc]
     recipient = payment_documents.send_invoice_email(
-        db, invoice_id, current_user.id, data.to, cc, message=data.message
+        db, invoice_id, current_user.id, data.to, cc, message=data.message, subject=data.subject
     )
     cc_note = f" (cc {len(cc)})" if cc else ""
     return {"message": f"Invoice sent to {recipient}{cc_note}", "recipient": recipient}
+
+
+@router.post("/{invoice_id}/send-with-files")
+def send_invoice_with_files(
+    invoice_id: int,
+    data: str = Form(...),
+    files: List[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "send")),
+):
+    """As /send, with extra files attached. data is the /send body as a JSON string."""
+    try:
+        body = SendPaymentDocumentRequest.model_validate_json(data)
+    except ValidationError as e:
+        raise RequestValidationError(e.errors(include_context=False))
+    extras = payment_documents.read_extra_attachments(files)
+    cc = [str(a) for a in body.cc]
+    recipient = payment_documents.send_invoice_email(
+        db, invoice_id, current_user.id, body.to, cc, message=body.message, extra_attachments=extras,
+        subject=body.subject,
+    )
+    cc_note = f" (cc {len(cc)})" if cc else ""
+    files_note = f" with {len(extras)} extra file{'s' if len(extras) != 1 else ''}"
+    return {"message": f"Invoice sent to {recipient}{cc_note}{files_note}", "recipient": recipient}
+
+
+@router.post("/{invoice_id}/email-preview")
+def preview_invoice_email(
+    invoice_id: int,
+    data: InvoiceEmailPreviewRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_internal_module("invoices", "send")),
+):
+    """The invoice email as it would be sent, for the Send dialog. Sends nothing."""
+    return payment_documents.preview_invoice_email(
+        db, invoice_id, current_user.id, data.message, data.attachment_names
+    )
 
 
 @router.post("/{invoice_id}/send-receipt")

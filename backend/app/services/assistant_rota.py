@@ -11,6 +11,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.config import settings
 from app.models import Assignment, Guard, Site, User
 from app.schemas import AssignmentCreate
@@ -140,7 +141,7 @@ def intervals_overlap(a_start: str, a_end: str, b_start: str, b_end: str) -> boo
 
 
 def resolve_next_weekday(name: str, *, today: Optional[date] = None) -> date:
-    today = today or date.today()
+    today = today or _today_in_zone()
     target = _WEEKDAYS[name.lower()]
     delta = (target - today.weekday()) % 7
     if delta == 0:
@@ -326,6 +327,28 @@ def _levenshtein(a: str, b: str) -> int:
     return prev[-1]
 
 
+def _spelling_slip(a: str, b: str) -> bool:
+    """The same word, give or take a typing slip: Muhammed / Muhammad / Mohammad, but not
+    Uzair / Zubair, which are two letters apart and two different people."""
+    allowed = 0 if min(len(a), len(b)) < 4 else 1 if min(len(a), len(b)) < 8 else 2
+    return a == b or (abs(len(a) - len(b)) <= allowed and _levenshtein(a, b) <= allowed)
+
+
+def same_person_name(query: str, full: str) -> bool:
+    """Whether every word typed is a word of the stored name (its own word, any order).
+    A shared first name is not enough: each part has to fit."""
+    words = lambda s: re.sub(r"[^a-z0-9 ]+", " ", (s or "").lower()).split()  # noqa: E731
+    q, left = words(query), words(full)
+    if not q:
+        return False
+    for w in sorted(q, key=lambda w: w not in left):  # exact words claim theirs first
+        hit = w if w in left else next((x for x in left if _spelling_slip(w, x)), None)
+        if hit is None:
+            return False
+        left.remove(hit)
+    return True
+
+
 def _score_name(query: str, full: str) -> float:
     q = (query or "").strip().lower()
     n = (full or "").strip().lower()
@@ -343,11 +366,11 @@ def _score_name(query: str, full: str) -> float:
     if q in n:
         return 70.0
     dist = _levenshtein(q, n)
-    if dist <= 2 and len(q) >= 3:
+    if dist <= 2 and len(q) >= 3 and same_person_name(q, n):
         return 65.0 - dist
     for p in parts:
         d = _levenshtein(q, p)
-        if d <= 2 and len(q) >= 3:
+        if _spelling_slip(q, p):
             return 60.0 - d
     q_tokens = [t for t in re.split(r"\W+", q) if t]
     if q_tokens and all(any(_levenshtein(t, p) <= 1 or t in p or p.startswith(t) for p in parts) for t in q_tokens):
@@ -542,7 +565,7 @@ def parse_shift_request(db: Session, user: User, message: str) -> dict[str, Any]
             "partial": {"original_message": message},
         }
     company = get_company_by_user_id(db, user.id)
-    today = date.today()
+    today = _today_in_zone()
     when = _parse_date_phrase(message, today)
     start, end = _parse_times(message)
 

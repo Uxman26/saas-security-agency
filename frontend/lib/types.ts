@@ -80,6 +80,9 @@ export interface User {
   enabled_modules?: Record<string, boolean> | null;
   theme_preference?: 'light' | 'dark' | 'system' | null;
   notification_sound_muted?: boolean;
+  /** IANA zone saved from this person's own device. */
+  timezone?: string | null;
+  company_timezone?: string | null;
   client_id?: number | null;
   guard_id?: number | null;
   module_access?: ModuleAccess[];
@@ -163,6 +166,10 @@ export interface ReceiptPublic {
   status: string;
   created_at: string;
   trial_ends_at?: string | null;
+  subscription_status?: string | null;
+  next_payment_date?: string | null;
+  card_on_file?: boolean;
+  company_login_id?: string | null;
 }
 
 export interface VerifyEmailResult {
@@ -170,6 +177,7 @@ export interface VerifyEmailResult {
   next_step: 'payment' | 'login';
   receipt_ref?: string | null;
   billing_cycle?: string | null;
+  company_login_id?: string | null;
 }
 
 export interface SignupTrial {
@@ -616,6 +624,19 @@ export interface ErrorLogItem {
   first_seen_at?: string | null;
   last_seen_at?: string | null;
   resolved_at?: string | null;
+  reference?: string | null;
+  company_name?: string | null;
+  companies?: { id: number; name?: string | null }[];
+  meta?: {
+    references?: string[];
+    last_user_id?: number | null;
+    last_user_email?: string | null;
+    status_code?: number;
+    exception?: string;
+    query?: string;
+    user_agent?: string;
+    [key: string]: unknown;
+  };
 }
 
 export interface AdminSession {
@@ -1002,6 +1023,7 @@ export interface Site {
 
 export interface Assignment {
   id: number;
+  rota_plan_id?: number | null;
   guard_id: number;
   site_id: number;
   date: string;
@@ -1014,6 +1036,73 @@ export interface Assignment {
   pay_type?: 'hourly' | 'per_job' | null;
   created_at: string;
 }
+
+/** A shift on a rota's Open shifts row: work with nobody on it yet. */
+export interface OpenShift {
+  key: string;
+  rota_plan_id: number;
+  rota_name: string;
+  site_id?: number | null;
+  site_name: string;
+  date: string;
+  shift_start: string;
+  shift_end: string;
+  break_minutes: number;
+  shift_type?: string | null;
+  notes: string;
+}
+
+/** Work booked ahead of its rota, one row per date. */
+export interface UpcomingBooking {
+  id: number;
+  client_id: number | null;
+  client_name: string;
+  site_id: number | null;
+  site_name: string;
+  title: string;
+  date: string;
+  shift_start: string;
+  shift_end: string;
+  officers_required: number;
+  role?: string | null;
+  break_minutes: number;
+  notes?: string | null;
+  client_reference?: string | null;
+  guard_ids: number[];
+  /** From the rota once a place is on one, from the booking until then. */
+  guards: { id: number; name: string }[];
+  officers_on_rota: number;
+  status: 'pending' | 'partial' | 'added' | 'cancelled';
+  allocation: 'unallocated' | 'partial' | 'allocated';
+  rotas: { id: number; name: string }[];
+  created_at?: string | null;
+}
+
+export type UpcomingBookingInput = {
+  client_id: number | null;
+  site_id: number | null;
+  title: string;
+  shift_start: string;
+  shift_end: string;
+  officers_required: number;
+  role?: string | null;
+  break_minutes: number;
+  notes?: string | null;
+  client_reference?: string | null;
+  guard_ids: number[];
+  allow_conflicts?: boolean;
+};
+
+export type UpcomingBookingConflict = {
+  booking_id?: number | null;
+  title: string;
+  date: string;
+  guard_id: number;
+  guard_name: string;
+  clashes_with: string;
+};
+
+export type UpcomingBookingImportResult = { added: number; vacant: number; left_on_booking: number };
 
 export interface ShiftOvertimeLog {
   id: number;
@@ -1086,6 +1175,8 @@ export interface RotaPlanListItem {
 export interface RotaPlanDetail extends RotaPlanListItem {
   planner_data?: string | null;
   published_guard_ids?: number[];
+  /** Rows whose staff record was deleted for good; their shifts cannot be published. */
+  missing_staff_ids?: number[];
 }
 
 export interface RotaPlanPublishResult {
@@ -1130,6 +1221,9 @@ export interface RotaDetail {
   date: string;
   shift_start?: string;
   shift_end?: string;
+  scheduled_end?: string | null;
+  overtime_end?: string | null;
+  has_overtime?: boolean;
   break_minutes: number;
   shift_type: string;
   hours: number;
@@ -1491,6 +1585,53 @@ export interface CompanyBankAccount {
   created_at: string;
 }
 
+export type OvertimeRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled';
+
+export interface OvertimeRequest {
+  id: number;
+  assignment_id?: number | null;
+  guard_id: number;
+  guard_name: string;
+  site_id?: number | null;
+  site_name: string;
+  rota_plan_id?: number | null;
+  shift_date: string;
+  shift_start?: string | null;
+  scheduled_end: string;
+  /** Where the shift ended when asked: the scheduled end or earlier overtime's end. */
+  base_end: string;
+  break_minutes: number;
+  requested_end: string;
+  requested_minutes: number;
+  reason: string;
+  clock_out_at?: string | null;
+  /** Clock-out at the time of the request, HH:MM in the company's zone. */
+  clock_out?: string | null;
+  status: OvertimeRequestStatus;
+  requested_by?: number | null;
+  requested_by_name?: string | null;
+  created_at?: string | null;
+  approved_end?: string | null;
+  approved_minutes?: number | null;
+  bill_client?: boolean | null;
+  reviewed_by?: number | null;
+  reviewed_by_name?: string | null;
+  reviewed_at?: string | null;
+  review_note?: string | null;
+  payroll_review: boolean;
+  payroll_reviewed_at?: string | null;
+  original_hours: number;
+  revised_hours: number;
+  history: Array<{ at: string; by?: number | null; by_name?: string | null; action: string; detail?: string | null }>;
+}
+
+export interface OvertimeRequestCounts {
+  pending: number;
+  approved: number;
+  rejected: number;
+  payroll_review: number;
+}
+
 export interface InvoiceStatementLine {
   date: string;
   kind: string;
@@ -1503,6 +1644,12 @@ export interface InvoiceStatementLine {
   period_end?: string | null;
   status?: string | null;
   method?: string | null;
+  /** Payment status as at the statement end date. */
+  pay_status?: 'paid' | 'part_paid' | 'overdue' | 'due' | 'credited' | null;
+  /** Day the line was paid off (or the payment/credit date itself). */
+  paid_date?: string | null;
+  overdue_days?: number | null;
+  outstanding?: number | null;
 }
 
 export interface InvoiceStatement {
@@ -1523,9 +1670,13 @@ export interface InvoiceStatement {
     address?: string | null;
     town_city?: string | null;
     postcode?: string | null;
+    /** Where the statement is emailed: the client's address, else the site's. */
     email?: string | null;
+    default_cc?: string[];
   };
-  site?: { id: number; name: string } | null;
+  site?: { id: number; name: string; address?: string | null } | null;
+  /** What the PDF is called when downloaded or emailed. */
+  filename: string;
   date_from: string;
   date_to: string;
   currency: string;
@@ -1538,7 +1689,13 @@ export interface InvoiceStatement {
     refunded: number;
     closing_balance: number;
     total_outstanding: number;
+    overdue_total?: number;
+    overdue_count?: number;
+    unpaid_total?: number;
+    unpaid_invoices?: Array<{ invoice_id: number; number: string; outstanding: number; overdue: boolean }>;
   };
+  /** Date the payment statuses are worked out at (the statement end date). */
+  as_of?: string;
   lines: InvoiceStatementLine[];
 }
 
@@ -1568,6 +1725,17 @@ export interface Client {
   billing_address_line_2?: string | null;
   billing_country?: string | null;
   contact_person?: string;
+  /** Null on older records, which read as active. */
+  status?: 'active' | 'inactive' | null;
+  customer_type?: 'business' | 'individual' | null;
+  mobile?: string | null;
+  website?: string | null;
+  vat_number?: string | null;
+  company_number?: string | null;
+  payment_terms_days?: number | null;
+  notes?: string | null;
+  reference?: string | null;
+  color?: string | null;
   double_rate_special_days?: boolean;
   contract_start_date?: string;
   contract_end_date?: string;
@@ -1854,6 +2022,8 @@ export interface PayrollPreviewShift {
   paid_hours: number | null;
   /** Hours agreed with the client for billing on a paid cancellation. */
   client_hours?: number | null;
+  /** What happened on a cancelled shift; null on every other status. */
+  cancel_reason?: string | null;
   /** The shift's own rota'd span, kept for reference when `hours` is an agreed figure. */
   scheduled_hours: number;
   payable: boolean;
@@ -1921,6 +2091,8 @@ export interface Invoice {
   client_id: number | null;
   /** The site the invoice is billed to, when it was raised for one site. */
   billed_site_id?: number | null;
+  /** The contractor the invoice is billed to; it then has no client or billed site. */
+  billed_contractor_id?: string | null;
   client_bank_account_id?: number | null;
   period_start: string;
   period_end: string;
@@ -1936,6 +2108,8 @@ export interface Invoice {
   /** List only: the latest time it was emailed (invoice or reminder), and the latest payment. */
   last_sent_at?: string | null;
   last_paid_at?: string | null;
+  /** When the receipt was last emailed; null if it never was, or a payment came in since. */
+  receipt_sent_at?: string | null;
   due_date?: string | null;
   /** Number typed in by the user; when empty the invoice is shown as "#<id>". */
   invoice_number?: string | null;
@@ -2061,15 +2235,42 @@ export interface SubscriptionReportSummary {
   outstanding: number;
 }
 
-export interface UsageSummary {
-  period_start: string;
-  period_end: string;
-  sms_sent: number;
-  emails_sent: number;
-  successful_logins: number;
-  api_requests: number;
-  active_users: number;
-  storage_mb: number;
+/** Hours for one site, and for Shift history the changes logged against it. */
+export interface ReportSiteHours {
+  site_id: number | null;
+  site: string;
+  client: string;
+  shifts: number;
+  staff_count: number;
+  scheduled_hours: number;
+  actual_hours: number;
+  changes?: number;
+}
+
+export interface ReportHoursTotals {
+  total_sites: number;
+  total_shifts: number;
+  total_staff: number;
+  total_scheduled_hours: number;
+  total_actual_hours: number;
+  by_site: ReportSiteHours[];
+}
+
+export interface ShiftHoursReport extends ReportHoursTotals {
+  shifts: Record<string, unknown>[];
+  by_employee: Record<string, unknown>[];
+  workforce_total_hours: number;
+}
+
+export interface ShiftHistorySummary extends ReportHoursTotals {
+  total_changes: number;
+}
+
+/** A client in the report filters, with how many sites are linked to it. */
+export interface ReportClient {
+  id: number;
+  name: string;
+  site_count: number;
 }
 
 /** A portal login attached to a client or pinned to a site. */
@@ -2156,8 +2357,24 @@ export interface EmailConfig {
   password_set?: boolean;
   mail_from?: string | null;
   mail_from_name?: string | null;
+  mail_cc_email?: string | null;
+  /** Mailbox settings used to file a copy of each sent email in the Sent folder. */
+  imap_server?: string | null;
+  imap_port?: number | null;
+  imap_sent_folder?: string | null;
+  save_to_sent?: boolean;
   templates: Record<string, string>;
   enabled: boolean;
+  triggers?: Record<string, boolean>;
+  trigger_catalog?: EmailTriggerInfo[];
+}
+
+export interface EmailTriggerInfo {
+  key: string;
+  label: string;
+  audience: 'staff' | 'client' | 'supplier' | 'internal';
+  mode: 'automatic' | 'manual';
+  description: string;
 }
 
 export interface EmailLog {
@@ -2204,6 +2421,8 @@ export interface InvoiceLine {
   show_staff?: boolean | null;
   /** Unpaid break (minutes) taken off a custom line's Start-End hours. */
   break_minutes?: number | null;
+  /** Place on the invoice when the lines were arranged by hand; null = grouped by day. */
+  position?: number | null;
 }
 
 export interface InvoiceAuditEntry {
@@ -2248,6 +2467,8 @@ export interface Attendance {
   paid_hours?: number | null;
   /** Hours agreed with the client for billing on a cancelled-but-paid shift. */
   client_hours?: number | null;
+  /** What happened on a cancelled shift; null on every other status. */
+  cancel_reason?: string | null;
   updated_at?: string | null;
   updated_by_user_id?: number | null;
   updated_by_name?: string | null;
@@ -2263,11 +2484,53 @@ export interface Attendance {
   overtime_end?: string | null;
   early_finish_end?: string | null;
   late_minutes?: number | null;
+  /** Booked off after the end, or never booked off once the shift was over. */
+  late_book_off?: boolean;
+  /** Minutes past the end; null when nobody booked off. */
+  late_off_minutes?: number | null;
   scheduled_hours?: number | null;
   actual_hours?: number | null;
   location_name?: string | null;
   latitude?: number | null;
   longitude?: number | null;
+  /** gps, qr, office or unverified; null on records from before this was kept. */
+  clock_in_method?: string | null;
+  clock_out_method?: string | null;
+  /** Metres from the site's pin. */
+  clock_in_distance_m?: number | null;
+  clock_out_distance_m?: number | null;
+}
+
+/** Where staff must be to clock in and out, at sites that have a location. */
+export type GeofenceMode = 'onsite' | 'flexible_clock_out' | 'flexible';
+
+export interface GeocodeResult {
+  label: string;
+  latitude: number;
+  longitude: number;
+}
+
+export interface ClockQrShift {
+  assignment_id: number;
+  date: string;
+  shift_start?: string | null;
+  shift_end?: string | null;
+  booked_at?: string | null;
+  booked_off_at?: string | null;
+}
+
+export interface WhosInRow extends ClockQrShift {
+  guard_id: number;
+  guard_name: string;
+  site_id?: number | null;
+  site_name: string;
+  state: 'clocked_in' | 'not_in' | 'upcoming' | 'clocked_out';
+  /** Not in after the start, or still in after the end. */
+  overdue: boolean;
+  clock_in_method?: string | null;
+  clock_out_method?: string | null;
+  clock_in_distance_m?: number | null;
+  clock_out_distance_m?: number | null;
 }
 
 export interface Payment {
@@ -2313,7 +2576,29 @@ export interface DirectoryContractorList {
   contact_email?: string | null;
 }
 
-export interface DirectoryContractor {
+/** General details a contractor shares with clients and sites. */
+export interface ContractorExtraFields {
+  contact_person: string | null;
+  mobile: string | null;
+  website: string | null;
+  reference: string | null;
+  vat_number: string | null;
+  company_number: string | null;
+  billing_name: string | null;
+  billing_address: string | null;
+  billing_address_line_2: string | null;
+  billing_town_city: string | null;
+  billing_county: string | null;
+  billing_postcode: string | null;
+  billing_country: string | null;
+  payment_terms_days: number | null;
+  contract_start_date: string | null;
+  contract_end_date: string | null;
+  color: string | null;
+  notes: string | null;
+}
+
+export interface DirectoryContractor extends Partial<ContractorExtraFields> {
   id: string;
   company_id: number;
   name: string;
@@ -2352,6 +2637,10 @@ export interface Expense {
   category: string;
   vendor_id?: number | null;
   vendor_name?: string | null;
+  contractor_id?: string | null;
+  contractor_name?: string | null;
+  client_id?: number | null;
+  client_name?: string | null;
   reference_number?: string | null;
   description?: string | null;
   amount_ex_vat: number;
@@ -2712,6 +3001,10 @@ export interface OccurrenceEntry {
   informed_manager?: boolean;
   informed_company?: boolean;
   informed_client?: boolean;
+  /** "HH:MM" each ticked party was told, in the user's own timezone. Null when unticked. */
+  informed_manager_time?: string | null;
+  informed_company_time?: string | null;
+  informed_client_time?: string | null;
 }
 
 export interface OccurrenceSheet {
@@ -2729,13 +3022,34 @@ export interface OccurrenceSheet {
   shift_end?: string | null;
   checked_by?: string | null;
   signature_name?: string | null;
+  /** Staff member's drawn signature. */
   signature_data?: string | null;
+  /** Reviewer's ("Checked By") drawn signature. */
+  reviewer_signature_data?: string | null;
+  /** Workflow: open (draft) → reported (submitted for the manager, still editable) → reviewed (manager signed, locked) → closed. */
   status: string;
+  /** Bumps on every content change; the manager signs a specific revision. */
+  revision?: number;
+  submitted_at?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by_user_id?: number | null;
+  reviewed_by_name?: string | null;
   created_by_user_id: number;
   created_by_name?: string | null;
   entry_count: number;
   entries: OccurrenceEntry[];
   created_at: string;
+}
+
+/** An earlier state of an occurrence sheet (signature images are omitted). */
+export interface OccurrenceRevision {
+  id: number;
+  revision: number;
+  action: 'edited' | 'submitted' | 'reviewed' | string;
+  user_id?: number | null;
+  user_name?: string | null;
+  created_at: string;
+  snapshot: Record<string, unknown>;
 }
 
 export interface CatalogueOption { key: string; label: string }
@@ -2760,6 +3074,14 @@ export interface IncidentMatrixReport {
   totals: IncidentMatrixRow;
 }
 
+export interface AccidentAttachment {
+  id: number;
+  file_path: string;
+  mime_type?: string | null;
+  url?: string | null;
+  created_at: string;
+}
+
 export interface AccidentReport {
   id: number;
   company_id: number;
@@ -2777,6 +3099,9 @@ export interface AccidentReport {
   accident_type?: string | null;
   accident_time?: string | null;
   accident_location?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracy?: number | null;
   persons_involved?: string | null;
   police_informed: boolean;
   police_time_informed?: string | null;
@@ -2791,11 +3116,22 @@ export interface AccidentReport {
   ambulance_time_attended?: string | null;
   ambulance_time_left?: string | null;
   comments?: string | null;
+  action_taken?: string | null;
   checked_by?: string | null;
   signature_name?: string | null;
+  /** Staff member's drawn signature (PNG data-URL). */
   signature_data?: string | null;
+  /** Reviewer's ("Checked By") drawn signature (PNG data-URL). */
+  reviewer_signature_data?: string | null;
+  /** Stage one: when the staff member submitted the report to the manager. */
+  submitted_at?: string | null;
+  /** Stage two: when the manager signed it off (content is locked from then on). */
+  reviewed_at?: string | null;
+  reviewed_by_user_id?: number | null;
+  reviewed_by_name?: string | null;
   status: string;
   created_at: string;
+  attachments?: AccidentAttachment[];
 }
 
 export interface Incident {
@@ -2814,13 +3150,26 @@ export interface Incident {
   police_called?: boolean;
   ambulance_called?: boolean;
   fire_brigade_called?: boolean;
+  police_time_informed?: string | null;
+  ambulance_time_informed?: string | null;
+  fire_brigade_time_informed?: string | null;
+  action_taken?: string | null;
   checked_by?: string | null;
   signature_name?: string | null;
+  /** Staff member's drawn signature (PNG data-URL). */
   signature_data?: string | null;
+  /** Reviewer's ("Checked By") drawn signature (PNG data-URL). */
+  reviewer_signature_data?: string | null;
   latitude?: number | null;
   longitude?: number | null;
   accuracy?: number | null;
   occurred_at: string;
+  /** Stage one: when the staff member submitted the report to the manager. */
+  submitted_at?: string | null;
+  /** Stage two: when the manager signed it off (content is locked from then on). */
+  reviewed_at?: string | null;
+  reviewed_by_user_id?: number | null;
+  reviewed_by_name?: string | null;
   status: string;
   created_at: string;
   attachments?: IncidentAttachment[];
@@ -2960,7 +3309,7 @@ export interface DeleteImpact {
   name: string;
   archived: boolean;
   /** Things that would be destroyed along with the record. */
-  records: { label: string; count: number }[];
+  records: { label: string; count: number; /** One line each; capped, so may be fewer than count. */ items?: string[] }[];
   /** Things that refuse the delete outright. Archiving is the way forward instead. */
   blockers: string[];
 }
@@ -2983,7 +3332,7 @@ export interface TeamRef {
   name: string;
 }
 
-export type AbsenceKind = 'annual_leave' | 'sickness' | 'lateness' | 'other';
+export type AbsenceKind = 'annual_leave' | 'sickness' | 'lateness' | 'other' | 'toil';
 export type AbsenceStatus = 'pending' | 'approved' | 'declined';
 
 export interface AbsenceRecord {
@@ -3131,3 +3480,247 @@ export interface RecycleBinResponse {
   total: number;
   resources: RecycleBinResource[];
 }
+
+/** A receipt drawn from the payments recorded on an invoice (not stored on its own). */
+export interface InvoiceReceiptRow {
+  invoice_id: number;
+  reference: string;
+  customer_name: string | null;
+  customer_email: string | null;
+  paid_on: string | null;
+  amount: number;
+  currency: string;
+  balance: number;
+  payments: number;
+  status: 'paid' | 'part_paid';
+  /** When the receipt was last emailed; null once a newer payment makes that copy out of date. */
+  sent_at: string | null;
+}
+
+/** A custom receipt line, shaped like an invoice line. */
+export interface CustomReceiptItem {
+  description: string;
+  /** Line total: hours × rate when both are given, otherwise typed. */
+  amount: number;
+  service_detail?: string | null;
+  date?: string | null;
+  start?: string | null;
+  end?: string | null;
+  break_minutes?: number | null;
+  quantity?: number | null;
+  hours?: number | null;
+  rate?: number | null;
+}
+
+/** A receipt typed in by hand, for money taken without an invoice in the app. */
+export interface CustomReceipt {
+  id: number;
+  reference: string;
+  receipt_number: number;
+  /** The typed number, '' when it uses the automatic RCPT-0001 style. */
+  custom_number: string;
+  client_id: number | null;
+  customer_name: string;
+  customer_email: string | null;
+  address: string | null;
+  address_line_2: string | null;
+  town_city: string | null;
+  county: string | null;
+  postcode: string | null;
+  country: string | null;
+  paid_on: string;
+  payment_method: string | null;
+  currency: string;
+  items: CustomReceiptItem[];
+  /** Sum of the lines, before VAT. */
+  subtotal: number;
+  /** VAT as a percentage (20 = 20%). */
+  tax_rate: number;
+  tax_amount: number;
+  /** Total including VAT. */
+  amount: number;
+  /** What the list shows: overdue is an unpaid receipt past its due date. */
+  status: CustomReceiptStatus | 'overdue';
+  /** What was saved, for the form. */
+  saved_status: CustomReceiptStatus;
+  /** Received so far. */
+  amount_paid: number;
+  /** Still to pay. */
+  balance: number;
+  due_date: string | null;
+  reminder_sent_at: string | null;
+  /** "co:<id>", "cl:<id>" or "" (company default), as on invoices. */
+  bank_account: string;
+  /** The account details printed on the receipt. */
+  bank: Partial<Record<'label' | 'account_name' | 'bank_name' | 'sort_code' | 'account_number' | 'iban' | 'swift_code', string>> | null;
+  notes: string | null;
+  sent_at: string | null;
+  created_at: string | null;
+}
+
+export type CustomReceiptStatus = 'paid' | 'part_paid' | 'pending';
+
+export type CustomReceiptInput = Omit<
+  CustomReceipt,
+  | 'id'
+  | 'reference'
+  | 'receipt_number'
+  | 'subtotal'
+  | 'tax_amount'
+  | 'amount'
+  | 'status'
+  | 'saved_status'
+  | 'amount_paid'
+  | 'balance'
+  | 'reminder_sent_at'
+  | 'bank'
+  | 'sent_at'
+  | 'created_at'
+  | 'custom_number'
+> & {
+  /** Typed number; blank for the next automatic one. */
+  receipt_number: string | null;
+  status: CustomReceiptStatus;
+  amount_paid: number | null;
+};
+
+// --- Holidays (company-wide leave planner) -------------------------------------------
+
+export type HolidayUnit = 'days' | 'hours';
+
+export interface HolidayStaffRow {
+  guard_id: number;
+  name: string;
+  job_title?: string | null;
+  unit: HolidayUnit;
+  hours_per_day: number;
+  year_start: string;
+  year_end: string;
+  entitlement_hours: number;
+  /** Equal to entitlement unless accrual is on. */
+  accrued_hours: number;
+  /** Approved leave in the leave year: taken + booked. */
+  used_hours: number;
+  taken_hours: number;
+  booked_hours: number;
+  pending_hours: number;
+  remaining_hours: number;
+  toil_earned_hours: number;
+  toil_taken_hours: number;
+  toil_balance_hours: number;
+}
+
+export interface LeaveConflict {
+  embargo_id: number;
+  name: string;
+  start_date: string;
+  end_date: string;
+  message: string;
+}
+
+export interface HolidayRequest {
+  id: number;
+  guard_id: number;
+  guard_name?: string | null;
+  kind: 'annual_leave' | 'toil';
+  start_date: string;
+  end_date: string;
+  hours: number;
+  days?: number | null;
+  unit: HolidayUnit;
+  notes?: string | null;
+  conflicts: LeaveConflict[];
+}
+
+export interface HolidayOverview {
+  on: string;
+  accrual_enabled: boolean;
+  staff: HolidayStaffRow[];
+  pending: HolidayRequest[];
+}
+
+export interface LeaveEmbargo {
+  id: number;
+  name: string;
+  start_date: string;
+  end_date: string;
+  /** null = no leave at all. */
+  max_off: number | null;
+  notes?: string | null;
+}
+
+export type LeaveEmbargoInput = Omit<LeaveEmbargo, 'id'>;
+
+export interface HolidayCalendarAbsence {
+  id: number;
+  guard_id: number;
+  guard_name?: string | null;
+  kind: AbsenceKind;
+  status: AbsenceStatus;
+  start_date: string;
+  end_date: string;
+  hours: number;
+}
+
+export interface HolidayCalendar {
+  start_date: string;
+  end_date: string;
+  absences: HolidayCalendarAbsence[];
+  embargoes: LeaveEmbargo[];
+}
+
+export interface ToilEntry {
+  id: number;
+  guard_id: number;
+  guard_name?: string | null;
+  earned_on: string;
+  hours: number;
+  reason?: string | null;
+  created_at?: string | null;
+}
+
+export interface HolidayBookInput {
+  guard_id: number;
+  kind: 'annual_leave' | 'toil';
+  start_date: string;
+  end_date?: string;
+  hours?: number;
+  status?: 'approved' | 'pending';
+  notes?: string;
+  override?: boolean;
+}
+
+/** One proposed shift from an AI Rota request. Saved nowhere until added to the rota. */
+export type RotaAiRow = {
+  key: string;
+  /** Which line / sentence of the request it came from (0-based). */
+  instruction: number;
+  source: string;
+  typed_name: string;
+  /** "An unallocated shift": goes on the Open shifts row, with nobody on it. */
+  vacant?: boolean;
+  guard_id: number | null;
+  guard_name: string | null;
+  /** Close matches to pick from when the name fits more than one person, or none. */
+  guard_options: { id: number; name: string }[];
+  typed_site: string;
+  site_id: number | null;
+  site_name: string | null;
+  site_color: string | null;
+  site_options: { id: number; name: string }[];
+  date: string;
+  shift_start: string | null;
+  shift_end: string | null;
+  /** Problems that stop it being added as it stands. */
+  issues: string[];
+  /** Work this person already has published on another rota at that time. */
+  clashes: string[];
+};
+
+export type RotaAiParseResult = {
+  rows: RotaAiRow[];
+  /** Lines that could not be read, and why. */
+  notes: string[];
+  /** This rota's first and last day. */
+  rota_days: string[];
+};

@@ -11,11 +11,12 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useRotaShifts } from '@/contexts/rota-shifts-context';
 import { attKey, attStatusLabel, calcHours, fmtShortDate, initials, normalizeAttStatus } from '@/lib/rota-shifts-utils';
-import { isCancelledStatus } from '@/lib/rota-shifts-types';
+import { cancelReasonLabel, isCancelledStatus } from '@/lib/rota-shifts-types';
 import { ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { api } from '@/lib/api';
+import { stackTable } from '@/lib/stacked-table';
 
 export default function RotaAttendanceReportPage() {
   const { state } = useRotaShifts();
@@ -101,6 +102,7 @@ export default function RotaAttendanceReportPage() {
         absent: number;
         cancelled: number;
         late: number;
+        lastMin: number;
         noShow: number;
         lateMinutes: number;
       }
@@ -114,6 +116,8 @@ export default function RotaAttendanceReportPage() {
       // was this shift called off", and the paid/unpaid split belongs to payroll.
       let cancelled = 0;
       let late = 0;
+      // Last-minute bookings were on site: present, counted on their own.
+      let lastMin = 0;
       let noShow = 0;
       let lateMinutes = 0;
       const f = from || state.days[0];
@@ -131,17 +135,18 @@ export default function RotaAttendanceReportPage() {
           else if (status === 'late') {
             late++;
             lateMinutes += a?.lateMinutes || 0;
-          } else if (status === 'no_show') noShow++;
+          } else if (status === 'last_min_cover') lastMin++;
+          else if (status === 'no_show') noShow++;
           else if (isCancelledStatus(status)) cancelled++;
         });
       }
-      m.set(e.id, { emp: e, totalH, onTime, absent, cancelled, late, noShow, lateMinutes });
+      m.set(e.id, { emp: e, totalH, onTime, absent, cancelled, late, lastMin, noShow, lateMinutes });
     }
     return m;
   }, [state, from, to, empId]);
 
   const exportCsv = () => {
-    const lines = ['date,employee,role,scheduled_start,start,end,site,hours,attendance,late_minutes,note'];
+    const lines = ['date,employee,role,scheduled_start,start,end,site,hours,attendance,late_minutes,note,reason'];
     const f = from || state.days[0];
     const t = to || state.days[state.days.length - 1];
     for (const e of state.employees) {
@@ -165,6 +170,7 @@ export default function RotaAttendanceReportPage() {
               status,
               a?.lateMinutes ?? '',
               (a?.note || '').replace(/,/g, ';'),
+              isCancelledStatus(status) ? cancelReasonLabel(a?.cancelReason) : '',
             ].join(',')
           );
         });
@@ -187,7 +193,7 @@ export default function RotaAttendanceReportPage() {
       return;
     }
     const sections = [...byEmp.values()]
-      .map(({ emp, totalH, onTime, absent, cancelled, late, noShow, lateMinutes }) => {
+      .map(({ emp, totalH, onTime, absent, cancelled, late, lastMin, noShow, lateMinutes }) => {
         const empRows = rows
           .filter((r) => r.empId === emp.id)
           .map((r) => {
@@ -202,7 +208,7 @@ export default function RotaAttendanceReportPage() {
               <td>${time}</td>
               <td>${r.site || '—'}</td>
               <td>${r.hours.toFixed(2)}</td>
-              <td>${status ? attStatusLabel(status) : '—'}</td>
+              <td>${status ? attStatusLabel(status, a?.cancelReason) : '—'}</td>
               <td>${a?.lateMinutes ?? '—'}</td>
             </tr>`;
           })
@@ -212,7 +218,7 @@ export default function RotaAttendanceReportPage() {
             <h2 style="margin:0 0 6px;font-size:16px">${emp.name}</h2>
             <p style="margin:0 0 10px;color:#555;font-size:12px">
               ${emp.role || 'Staff'} · ${totalH.toFixed(1)}h total ·
-              ${onTime} on time · ${absent} absent · ${late} late · ${noShow} no show · ${cancelled} cancelled
+              ${onTime} on time · ${lastMin} last-minute booking · ${absent} absent · ${late} late · ${noShow} no show · ${cancelled} others
               ${lateMinutes > 0 ? ` · ${lateMinutes} late mins` : ''}
             </p>
             <table>
@@ -268,7 +274,7 @@ export default function RotaAttendanceReportPage() {
               </Link>
             </Button>
             <h1 className="text-2xl font-bold">Attendance report</h1>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-3">
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">Missed Clock-Ins</CardTitle>
@@ -288,7 +294,7 @@ export default function RotaAttendanceReportPage() {
                   <CardTitle className="text-base">Missed clock details</CardTitle>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table ref={stackTable} className="w-full text-sm">
                     <thead>
                       <tr className="text-left text-muted-foreground border-b">
                         <th className="py-2 pr-3">Kind</th>
@@ -351,7 +357,7 @@ export default function RotaAttendanceReportPage() {
               </CardContent>
             </Card>
 
-            {[...byEmp.values()].map(({ emp, totalH, onTime, absent, cancelled, late, noShow, lateMinutes }) => (
+            {[...byEmp.values()].map(({ emp, totalH, onTime, absent, cancelled, late, lastMin, noShow, lateMinutes }) => (
               <Card key={emp.id}>
                 <CardHeader className="flex flex-row items-start gap-4 pb-2">
                   <span
@@ -366,10 +372,13 @@ export default function RotaAttendanceReportPage() {
                     <div className="flex flex-wrap gap-2 mt-2">
                       <span className="text-xs rounded-full bg-muted px-2 py-0.5 tabular-nums">{totalH.toFixed(1)}h total</span>
                       <span className="text-xs rounded-full bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 px-2 py-0.5">{onTime} on time</span>
+                      {lastMin > 0 ? (
+                        <span className="text-xs rounded-full bg-sky-500/15 text-sky-800 dark:text-sky-300 px-2 py-0.5">{lastMin} last-minute booking</span>
+                      ) : null}
                       <span className="text-xs rounded-full bg-red-500/15 text-red-800 dark:text-red-300 px-2 py-0.5">{absent} absent</span>
                       <span className="text-xs rounded-full bg-amber-500/15 text-amber-900 dark:text-amber-200 px-2 py-0.5">{late} late</span>
                       <span className="text-xs rounded-full bg-red-600/15 text-red-900 dark:text-red-200 px-2 py-0.5">{noShow} no show</span>
-                      <span className="text-xs rounded-full bg-slate-500/15 text-slate-800 dark:text-slate-300 px-2 py-0.5">{cancelled} cancelled</span>
+                      <span className="text-xs rounded-full bg-slate-500/15 text-slate-800 dark:text-slate-300 px-2 py-0.5">{cancelled} others</span>
                       {lateMinutes > 0 ? (
                         <span className="text-xs rounded-full bg-amber-500/15 text-amber-900 dark:text-amber-200 px-2 py-0.5 tabular-nums">
                           {lateMinutes} late mins
@@ -379,7 +388,7 @@ export default function RotaAttendanceReportPage() {
                   </div>
                 </CardHeader>
                 <CardContent className="overflow-x-auto">
-                  <table className="w-full text-sm">
+                  <table ref={stackTable} className="w-full text-sm">
                     <thead>
                       <tr className="border-b text-left text-muted-foreground">
                         <th className="py-2 pr-3">Date</th>
@@ -414,10 +423,11 @@ export default function RotaAttendanceReportPage() {
                                     status === 'no_show' && 'bg-red-500/15',
                                     status === 'cancelled' && 'bg-slate-500/15',
                                     status === 'cancelled_paid' && 'bg-violet-500/15',
+                                    status === 'last_min_cover' && 'bg-sky-500/15',
                                     !status && 'bg-muted'
                                   )}
                                 >
-                                  {status ? attStatusLabel(status) : '—'}
+                                  {status ? attStatusLabel(status, a?.cancelReason) : '—'}
                                 </span>
                               </td>
                               <td className="py-2 tabular-nums">{a?.lateMinutes ?? '—'}</td>

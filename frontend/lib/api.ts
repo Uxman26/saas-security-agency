@@ -1,7 +1,8 @@
-import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSummary, RotaPlanListItem, RotaPlanDetail, RotaPlanPublishResult, LoginResponse, Client, MainContractor, SubContractor, DashboardOverview, ComplianceAlert, ContractExpiryAlert, ClientContractRenewal, PortalLogin, Payroll, PayrollPreview, Invoice, Allowance, GuardDocument, Attendance, Payment, GuardRate, SiteRate, Role, CompanyUser, PermissionMatrix, SpecialDay, DirectoryContractor, DirectoryContractorList, DirectoryContractorAssignment, SignupResponse, VerifyEmailResult, SubscriptionReceipt, ReceiptPublic, AdminUserDetail, AdminUserListItem, AdminPayment, PlanTier, Expense, ExpenseMeta, ExpenseDashboard, ExpenseReport, VatReport, WorkFilterParams, MfaStatus, MfaSetupResponse, MfaConfirmResponse, ApiUsageSummary, PaymentRefund, RefundPolicy, RefundPreview, NotificationTemplate, NotificationLogItem, RetentionPolicy, PasswordPolicy, MaintenanceConfig, SuspiciousEvent, PlatformRoleAssignment, AdminReportsTimeseries, AbsenceKind, AbsenceRecord, AbsenceSummary, DeleteImpact, DocumentDetail, DocumentReceipt, EmergencyContact, EmployeeHub, RecordView, Team, SubscriptionInvoice, BillingReceipt } from './types';
+import type { User, Guard, JobTitle, Site, Assignment, Rota, RotaDetail, RotaSummary, RotaPlanListItem, RotaPlanDetail, RotaPlanPublishResult, UpcomingBooking, UpcomingBookingImportResult, OvertimeRequest, OvertimeRequestCounts, UpcomingBookingInput, RotaAiParseResult, OpenShift, LoginResponse, Client, MainContractor, SubContractor, DashboardOverview, ComplianceAlert, ContractExpiryAlert, ClientContractRenewal, PortalLogin, Payroll, PayrollPreview, Invoice, Allowance, GuardDocument, Attendance, Payment, GuardRate, SiteRate, Role, CompanyUser, PermissionMatrix, SpecialDay, DirectoryContractor, DirectoryContractorList, DirectoryContractorAssignment, SignupResponse, VerifyEmailResult, SubscriptionReceipt, ReceiptPublic, AdminUserDetail, AdminUserListItem, AdminPayment, PlanTier, Expense, ExpenseMeta, ExpenseDashboard, ExpenseReport, VatReport, WorkFilterParams, MfaStatus, MfaSetupResponse, MfaConfirmResponse, ApiUsageSummary, PaymentRefund, RefundPolicy, RefundPreview, NotificationTemplate, NotificationLogItem, RetentionPolicy, PasswordPolicy, MaintenanceConfig, SuspiciousEvent, PlatformRoleAssignment, AdminReportsTimeseries, AbsenceKind, AbsenceRecord, AbsenceSummary, DeleteImpact, DocumentDetail, DocumentReceipt, EmergencyContact, EmployeeHub, RecordView, Team, SubscriptionInvoice, BillingReceipt } from './types';
 import { storageGet, storageRemove } from '@/lib/safe-storage';
 import { loginPathForSession } from '@/lib/auth-routes';
 import { consumeTurnstileHeader } from '@/lib/turnstile';
+import { deviceTimeZone } from '@/lib/timezone';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
 
@@ -25,7 +26,22 @@ class ApiError extends Error {
 
 function detailMessage(d: unknown): string {
   if (Array.isArray(d)) {
-    return d.map((x: { msg?: string }) => x.msg).filter(Boolean).join('; ') || 'Request failed';
+    // FastAPI validation errors: name the field so the user knows what to fix.
+    return (
+      d
+        .map((x: { msg?: string; loc?: unknown[] }) => {
+          if (!x?.msg) return '';
+          const msg = x.msg.replace(/^Value error,\s*/i, '');
+          const field = Array.isArray(x.loc)
+            ? x.loc.filter((p) => typeof p === 'string' && !['body', 'query', 'path'].includes(p)).pop()
+            : undefined;
+          if (typeof field !== 'string') return msg;
+          const label = field.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+          return `${label}: ${msg}`;
+        })
+        .filter(Boolean)
+        .join('; ') || 'Request failed'
+    );
   }
   if (typeof d === 'string') return d;
   if (d && typeof d === 'object') {
@@ -41,7 +57,10 @@ function gatewayUnavailableMessage(status: number): string {
   if (status === 502 || status === 503 || status === 504) {
     return 'The API server is temporarily unavailable. Please try again in a moment.';
   }
-  return `Request failed (${status})`;
+  if (status >= 500) {
+    return `Something went wrong on our side (error ${status}). Please try again in a moment.`;
+  }
+  return `The request couldn't be completed (error ${status}). Please check the details and try again.`;
 }
 
 async function readErrorDetail(response: Response): Promise<unknown> {
@@ -60,7 +79,10 @@ async function readErrorDetail(response: Response): Promise<unknown> {
 
 async function apiFetch(input: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(input, init);
+    // Every call carries the device's own timezone so the server never has to assume one.
+    const headers = new Headers(init?.headers);
+    if (!headers.has('X-Timezone')) headers.set('X-Timezone', deviceTimeZone());
+    return await fetch(input, { ...init, headers });
   } catch {
     throw new ApiError(
       0,
@@ -76,7 +98,8 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const response = await apiFetch(`${API_URL}${endpoint}`, {
     ...options,
     headers: {
-      'Content-Type': 'application/json',
+      // The browser sets its own multipart header for a form with files.
+      ...(options?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       // Tags the caller in the shift history audit trail; the mobile app sends 'mobile'.
       'X-Client-App': 'web',
       ...(token && { Authorization: `Bearer ${token}` }),
@@ -200,6 +223,22 @@ function appendWorkFilters(q: URLSearchParams, params?: WorkFilterParams): URLSe
   return q;
 }
 
+export type StatementParams = {
+  client_id?: number;
+  site_id?: number;
+  date_from: string;
+  date_to: string;
+  statement_type?: 'all' | 'outstanding';
+};
+
+function statementQuery(params: StatementParams): string {
+  const q = new URLSearchParams({ date_from: params.date_from, date_to: params.date_to });
+  if (params.client_id) q.append('client_id', String(params.client_id));
+  if (params.site_id) q.append('site_id', String(params.site_id));
+  if (params.statement_type) q.append('statement_type', params.statement_type);
+  return q.toString();
+}
+
 export const api = {
   auth: {
     signup: (data: {
@@ -296,7 +335,21 @@ export const api = {
           ...(exclude_user_id != null ? { exclude_user_id } : {}),
         }),
       }),
-    me: (): Promise<User> => request<User>('/auth/me'),
+    me: async (): Promise<User> => {
+      const user = await request<User>('/auth/me');
+      // Keep the saved account zone equal to the device's, so notifications and background
+      // jobs (which have no request) are computed in the zone the person is actually in.
+      const zone = deviceTimeZone();
+      if (user && user.timezone !== zone) {
+        request<User>('/auth/me/timezone', { method: 'PATCH', body: JSON.stringify({ timezone: zone }) })
+          .then((saved) => {
+            user.timezone = saved.timezone;
+            user.company_timezone = saved.company_timezone;
+          })
+          .catch(() => undefined);
+      }
+      return user;
+    },
     switchCompany: (company_id: number): Promise<User> =>
       request<User>('/auth/switch-company', {
         method: 'POST',
@@ -394,6 +447,9 @@ export const api = {
       if (data.exclude_id != null) q.append('exclude_id', String(data.exclude_id));
       return request<{ field: 'email' | 'phone'; message: string }[]>(`/guards/check-duplicate?${q.toString()}`);
     },
+    /** Staff with only a name, for AI Rota; returns the existing person if already in Staff. */
+    createByName: (full_name: string): Promise<Guard> =>
+      request<Guard>('/guards/by-name', { method: 'POST', body: JSON.stringify({ full_name }) }),
     create: (data: Omit<Guard, 'id' | 'company_id' | 'created_at'>): Promise<Guard> => {
       const sanitized = Object.fromEntries(
         Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? sanitizeInput(v) : v])
@@ -494,6 +550,14 @@ export const api = {
     list: (params?: { view?: RecordView }): Promise<Site[]> =>
       request<Site[]>(`/sites${params?.view && params.view !== 'active' ? `?view=${params.view}` : ''}`),
     get: (id: number): Promise<Site> => request<Site>(`/sites/${id}`),
+    geocode: (q: string): Promise<import('./types').GeocodeResult[]> =>
+      request(`/sites/geocode?q=${encodeURIComponent(q)}`),
+    updateLocation: (
+      id: number,
+      data: { latitude: number | null; longitude: number | null; geofence_radius_m: number | null }
+    ): Promise<Site> => request<Site>(`/sites/${id}/location`, { method: 'PATCH', body: JSON.stringify(data) }),
+    clockQr: (id: number, format: 'png' | 'pdf'): Promise<Blob> => requestBlob(`/sites/${id}/clock-qr.${format}`),
+    rotateClockQr: (id: number): Promise<void> => request<void>(`/sites/${id}/clock-qr/rotate`, { method: 'POST' }),
     acknowledgeInstructions: (id: number): Promise<Site> =>
       request<Site>(`/sites/${id}/acknowledge-instructions`, { method: 'POST', body: JSON.stringify({ acknowledged: true }) }),
     create: (data: Omit<Site, 'id' | 'company_id' | 'created_at'>): Promise<Site> => {
@@ -604,6 +668,8 @@ export const api = {
       if (params?.end_date) query.append('end_date', params.end_date);
       return request<Assignment[]>(`/assignments?${query.toString()}`);
     },
+    openShifts: (startDate: string): Promise<OpenShift[]> =>
+      request<OpenShift[]>(`/assignments/open-shifts?start_date=${startDate}`),
     rota: (params?: { start_date?: string; end_date?: string } & WorkFilterParams): Promise<Rota[]> => {
       const query = appendWorkFilters(new URLSearchParams(), params);
       if (params?.start_date) query.append('start_date', params.start_date);
@@ -660,7 +726,65 @@ export const api = {
     latenessByShift: (data: { guard_id: number; date: string; shift_start: string; site_name: string; late_minutes: number; note?: string }) =>
       request<import('./types').ShiftLateLog>('/assignments/by-shift/lateness', { method: 'POST', body: JSON.stringify(data) }),
   },
+  overtimeRequests: {
+    list: (params?: {
+      status?: string;
+      payroll_review?: boolean;
+      guard_id?: number;
+      rota_plan_id?: number;
+      start_date?: string;
+      end_date?: string;
+    }): Promise<OvertimeRequest[]> => {
+      const q = new URLSearchParams();
+      for (const [k, v] of Object.entries(params || {})) {
+        if (v !== undefined && v !== null && v !== '') q.set(k, String(v));
+      }
+      const qs = q.toString();
+      return request<OvertimeRequest[]>(`/overtime-requests${qs ? `?${qs}` : ''}`);
+    },
+    counts: (): Promise<OvertimeRequestCounts> => request<OvertimeRequestCounts>('/overtime-requests/counts'),
+    create: (data: { assignment_id: number; actual_end: string; reason: string }): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>('/overtime-requests', { method: 'POST', body: JSON.stringify(data) }),
+    cancel: (id: number): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>(`/overtime-requests/${id}/cancel`, { method: 'POST' }),
+    approve: (id: number, data: { approved_end?: string; bill_client: boolean; note: string }): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>(`/overtime-requests/${id}/approve`, { method: 'POST', body: JSON.stringify(data) }),
+    reject: (id: number, reason: string): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>(`/overtime-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    payrollReviewed: (id: number): Promise<OvertimeRequest> =>
+      request<OvertimeRequest>(`/overtime-requests/${id}/payroll-reviewed`, { method: 'POST' }),
+  },
+  upcomingBookings: {
+    list: (params?: { start_date?: string; end_date?: string }): Promise<UpcomingBooking[]> => {
+      const q = new URLSearchParams();
+      if (params?.start_date) q.set('start_date', params.start_date);
+      if (params?.end_date) q.set('end_date', params.end_date);
+      const qs = q.toString();
+      return request<UpcomingBooking[]>(`/upcoming-bookings${qs ? `?${qs}` : ''}`);
+    },
+    create: (data: UpcomingBookingInput & { dates: string[] }): Promise<UpcomingBooking[]> =>
+      request<UpcomingBooking[]>('/upcoming-bookings', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: UpcomingBookingInput & { date: string }): Promise<UpcomingBooking> =>
+      request<UpcomingBooking>(`/upcoming-bookings/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    cancel: (id: number): Promise<UpcomingBooking> =>
+      request<UpcomingBooking>(`/upcoming-bookings/${id}/cancel`, { method: 'POST' }),
+    reopen: (id: number): Promise<UpcomingBooking> =>
+      request<UpcomingBooking>(`/upcoming-bookings/${id}/reopen`, { method: 'POST' }),
+    delete: (id: number): Promise<void> => request<void>(`/upcoming-bookings/${id}`, { method: 'DELETE' }),
+    addToRota: (data: {
+      rota_plan_id: number;
+      booking_ids: number[];
+      on_conflict?: 'vacant' | 'skip';
+    }): Promise<UpcomingBookingImportResult> =>
+      request<UpcomingBookingImportResult>('/upcoming-bookings/add-to-rota', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+  },
   rotaPlans: {
+    /** AI Rota: read a typed or pasted request into proposed shifts. Saves nothing. */
+    aiParse: (planId: number, message: string): Promise<RotaAiParseResult> =>
+      request<RotaAiParseResult>(`/rotas/${planId}/ai-parse`, { method: 'POST', body: JSON.stringify({ message }) }),
     list: (params?: WorkFilterParams & { compact?: boolean }): Promise<RotaPlanListItem[]> => {
       const q = appendWorkFilters(new URLSearchParams(), params);
       if (params?.compact) q.set('compact', 'true');
@@ -916,10 +1040,18 @@ export const api = {
       return request<import('./types').Incident[]>(`/incidents${qs ? `?${qs}` : ''}`);
     },
     get: (id: number) => request<import('./types').Incident>(`/incidents/${id}`),
+    locationName: (lat: number, lng: number) =>
+      request<{ location_name?: string | null }>(
+        `/incidents/location?lat=${encodeURIComponent(String(lat))}&lng=${encodeURIComponent(String(lng))}`,
+      ),
     create: (data: Record<string, unknown>) =>
       request<import('./types').Incident>('/incidents', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: number, data: Record<string, unknown>) =>
       request<import('./types').Incident>(`/incidents/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    /** Stage two: Checked By + reviewer signature. Locks the report. */
+    review: (id: number, data: { checked_by: string; reviewer_signature_data: string }) =>
+      request<import('./types').Incident>(`/incidents/${id}/review`, { method: 'POST', body: JSON.stringify(data) }),
+    remove: (id: number) => request<void>(`/incidents/${id}`, { method: 'DELETE' }),
     summary: (start_date?: string, end_date?: string) => {
       const q = new URLSearchParams();
       if (start_date) q.set('start_date', start_date);
@@ -927,6 +1059,11 @@ export const api = {
       const qs = q.toString();
       return request<import('./types').IncidentSummaryRow[]>(`/incidents/reports/summary${qs ? `?${qs}` : ''}`);
     },
+    // requestBlob carries the auth header — a bare <a href> would 401.
+    pdf: (id: number): Promise<Blob> => requestBlob(`/incidents/${id}/pdf`),
+    /** Multipart create with photo attachments (field name `images`). */
+    createWithImages: (form: FormData): Promise<import('./types').Incident> =>
+      request<import('./types').Incident>('/incidents/with-images', { method: 'POST', body: form }),
     catalogue: () => request<import('./types').IncidentCatalogue>('/incidents/catalogue'),
     matrix: (start_date?: string, end_date?: string, site_id?: number) => {
       const q = new URLSearchParams();
@@ -965,6 +1102,10 @@ export const api = {
       request<import('./types').OccurrenceSheet>('/occurrence-sheets', { method: 'POST', body: JSON.stringify(data) }),
     update: (id: number, data: Record<string, unknown>) =>
       request<import('./types').OccurrenceSheet>(`/occurrence-sheets/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    /** The manager's sign-off (done from a Staff account): Checked By + signature, against a revision. */
+    review: (id: number, data: { checked_by: string; reviewer_signature_data: string; revision?: number }) =>
+      request<import('./types').OccurrenceSheet>(`/occurrence-sheets/${id}/review`, { method: 'POST', body: JSON.stringify(data) }),
+    history: (id: number) => request<import('./types').OccurrenceRevision[]>(`/occurrence-sheets/${id}/history`),
     remove: (id: number) => request<void>(`/occurrence-sheets/${id}`, { method: 'DELETE' }),
     pdf: (id: number): Promise<Blob> => requestBlob(`/occurrence-sheets/${id}/pdf`),
     blankPdf: (): Promise<Blob> => requestBlob('/occurrence-sheets/blank.pdf'),
@@ -979,8 +1120,13 @@ export const api = {
     get: (id: number) => request<import('./types').AccidentReport>(`/accident-reports/${id}`),
     create: (data: Record<string, unknown>) =>
       request<import('./types').AccidentReport>('/accident-reports', { method: 'POST', body: JSON.stringify(data) }),
+    createWithImages: (form: FormData): Promise<import('./types').AccidentReport> =>
+      request<import('./types').AccidentReport>('/accident-reports/with-images', { method: 'POST', body: form }),
     update: (id: number, data: Record<string, unknown>) =>
       request<import('./types').AccidentReport>(`/accident-reports/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+    /** Stage two: Checked By + reviewer signature. Locks the report. */
+    review: (id: number, data: { checked_by: string; reviewer_signature_data: string }) =>
+      request<import('./types').AccidentReport>(`/accident-reports/${id}/review`, { method: 'POST', body: JSON.stringify(data) }),
     remove: (id: number) => request<void>(`/accident-reports/${id}`, { method: 'DELETE' }),
     // requestBlob carries the auth header — a bare <a href> would 401.
     pdf: (id: number): Promise<Blob> => requestBlob(`/accident-reports/${id}/pdf`),
@@ -1206,12 +1352,18 @@ export const api = {
     config: (): Promise<import('./types').EmailConfig> => request<import('./types').EmailConfig>('/email/config'),
     updateConfig: (data: {
       templates?: Record<string, string>;
+      triggers?: Record<string, boolean>;
       mail_server?: string;
       mail_port?: number | null;
       mail_username?: string;
       mail_password?: string;
       mail_from?: string;
       mail_from_name?: string;
+      mail_cc_email?: string;
+      imap_server?: string;
+      imap_port?: number;
+      imap_sent_folder?: string;
+      save_to_sent?: boolean;
     }) => request<import('./types').EmailConfig>('/email/config', { method: 'PATCH', body: JSON.stringify(data) }),
     send: (data: { to_email: string; subject: string; body: string }): Promise<import('./types').EmailLog> => {
       const sanitized = {
@@ -1266,16 +1418,18 @@ export const api = {
       request<import('./types').StaffIndividualReport>(`/reports/staff/${guard_id}?start_date=${start_date}&end_date=${end_date}`),
     staffMonthly: (start_date: string, end_date: string, group_by = 'guard') =>
       request<import('./types').StaffMonthlyReport>(`/reports/staff/monthly?start_date=${start_date}&end_date=${end_date}&group_by=${group_by}`),
-    shiftHours: (start_date: string, end_date: string, guard_id?: number, site_id?: number) => {
+    /** Names for the Client filter in reports. */
+    clients: () => request<import('./types').ReportClient[]>('/reports/clients'),
+    shiftHours: (
+      start_date: string,
+      end_date: string,
+      opts: { guard_id?: number; site_id?: number; client_id?: number } = {}
+    ) => {
       const q = new URLSearchParams({ start_date, end_date });
-      if (guard_id) q.append('guard_id', String(guard_id));
-      if (site_id) q.append('site_id', String(site_id));
-      return request<{
-        shifts: Record<string, unknown>[];
-        by_employee: Record<string, unknown>[];
-        total_shifts: number;
-        workforce_total_hours: number;
-      }>(`/reports/staff/shift-hours?${q}`);
+      if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
+      if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.client_id) q.append('client_id', String(opts.client_id));
+      return request<import('./types').ShiftHoursReport>(`/reports/staff/shift-hours?${q}`);
     },
     attendance: (start_date: string, end_date: string, guard_id?: number) => {
       const q = new URLSearchParams({ start_date, end_date });
@@ -1300,15 +1454,29 @@ export const api = {
     shiftHistory: (
       start_date: string,
       end_date: string,
-      opts: { guard_id?: number; site_id?: number; action?: string; user_id?: number; source?: string } = {}
+      opts: { guard_id?: number; site_id?: number; client_id?: number; action?: string; user_id?: number; source?: string; limit?: number } = {}
     ) => {
       const q = new URLSearchParams({ start_date, end_date });
       if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
       if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.client_id) q.append('client_id', String(opts.client_id));
       if (opts.action) q.append('action', opts.action);
       if (opts.user_id) q.append('user_id', String(opts.user_id));
       if (opts.source) q.append('source', opts.source);
+      if (opts.limit) q.append('limit', String(opts.limit));
       return request<import('./types').ShiftHistoryRow[]>(`/reports/shift-history?${q}`);
+    },
+    shiftHistorySummary: (
+      start_date: string,
+      end_date: string,
+      opts: { guard_id?: number; site_id?: number; client_id?: number; action?: string } = {}
+    ) => {
+      const q = new URLSearchParams({ start_date, end_date });
+      if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
+      if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.client_id) q.append('client_id', String(opts.client_id));
+      if (opts.action) q.append('action', opts.action);
+      return request<import('./types').ShiftHistorySummary>(`/reports/shift-history/summary?${q}`);
     },
     shiftHistoryActions: () =>
       request<{ value: string; label: string }[]>('/reports/shift-history/actions'),
@@ -1321,25 +1489,19 @@ export const api = {
       const q = new URLSearchParams({ start_date, end_date });
       return request<Record<string, unknown>[]>(`/reports/usage/logins?${q}`);
     },
-    usageSummary: (start_date: string, end_date: string) => {
-      const q = new URLSearchParams({ start_date, end_date });
-      return request<import('./types').UsageSummary>(`/reports/usage/summary?${q}`);
-    },
     export: async (
       report_type: string,
       start_date: string,
       end_date: string,
       format: string,
-      guard_id?: number,
-      site_id?: number,
-      group_by?: string,
-      action?: string
+      opts: { guard_id?: number; site_id?: number; client_id?: number; group_by?: string; action?: string } = {}
     ) => {
       const q = new URLSearchParams({ start_date, end_date, format });
-      if (guard_id) q.append('guard_id', String(guard_id));
-      if (site_id) q.append('site_id', String(site_id));
-      if (group_by) q.append('group_by', group_by);
-      if (action) q.append('action', action);
+      if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
+      if (opts.site_id) q.append('site_id', String(opts.site_id));
+      if (opts.client_id) q.append('client_id', String(opts.client_id));
+      if (opts.group_by) q.append('group_by', opts.group_by);
+      if (opts.action) q.append('action', opts.action);
       return requestBlob(`/reports/export/${report_type}?${q}`);
     },
   },
@@ -1448,38 +1610,33 @@ export const api = {
     },
     get: (id: number): Promise<Invoice> => request<Invoice>(`/invoices/${id}`),
     pdf: (id: number): Promise<Blob> => requestBlob(`/invoices/${id}/pdf`),
-    statement: (params: {
-      client_id?: number;
-      site_id?: number;
-      date_from: string;
-      date_to: string;
-      statement_type?: 'all' | 'outstanding';
-    }): Promise<import('./types').InvoiceStatement> => {
-      const q = new URLSearchParams({
-        date_from: params.date_from,
-        date_to: params.date_to,
-      });
-      if (params.client_id) q.append('client_id', String(params.client_id));
-      if (params.site_id) q.append('site_id', String(params.site_id));
-      if (params.statement_type) q.append('statement_type', params.statement_type);
-      return request<import('./types').InvoiceStatement>(`/invoices/statement?${q.toString()}`);
-    },
-    statementPdf: (params: {
-      client_id?: number;
-      site_id?: number;
-      date_from: string;
-      date_to: string;
-      statement_type?: 'all' | 'outstanding';
-    }): Promise<Blob> => {
-      const q = new URLSearchParams({
-        date_from: params.date_from,
-        date_to: params.date_to,
-      });
-      if (params.client_id) q.append('client_id', String(params.client_id));
-      if (params.site_id) q.append('site_id', String(params.site_id));
-      if (params.statement_type) q.append('statement_type', params.statement_type);
-      return requestBlob(`/invoices/statement/pdf?${q.toString()}`);
-    },
+    statement: (params: StatementParams): Promise<import('./types').InvoiceStatement> =>
+      request<import('./types').InvoiceStatement>(`/invoices/statement?${statementQuery(params)}`),
+    statementPdf: (params: StatementParams): Promise<Blob> =>
+      requestBlob(`/invoices/statement/pdf?${statementQuery(params)}`),
+    /** The statement email as it would be sent; sends nothing. */
+    statementEmailPreview: (params: StatementParams, message: string): Promise<{ subject: string; body: string }> =>
+      request(`/invoices/statement/email-preview?${statementQuery(params)}`, {
+        method: 'POST',
+        body: JSON.stringify({ message: message.trim() || null }),
+      }),
+    /** Emails the statement PDF to `to`. */
+    sendStatement: (
+      params: StatementParams,
+      to: string,
+      cc: string[] = [],
+      message?: string,
+      subject?: string
+    ): Promise<{ message: string; recipient: string }> =>
+      request(`/invoices/statement/send?${statementQuery(params)}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          to: to || null,
+          cc,
+          message: message?.trim() || null,
+          subject: subject?.trim() || null,
+        }),
+      }),
     audit: (id: number): Promise<import('./types').InvoiceAuditEntry[]> =>
       request<import('./types').InvoiceAuditEntry[]>(`/invoices/${id}/audit`),
     patch: (
@@ -1495,6 +1652,7 @@ export const api = {
         company_bank_account_id?: number;
         client_id?: number;
         site_id?: number;
+        contractor_id?: string;
         currency?: string;
         tax_rate?: number;
         status?: string;
@@ -1524,14 +1682,19 @@ export const api = {
       request<import('./types').InvoiceLine>(`/invoices/${invoiceId}/lines/${lineId}`, { method: 'PUT', body: JSON.stringify(data) }),
     deleteLine: (invoiceId: number, lineId: number): Promise<void> =>
       request<void>(`/invoices/${invoiceId}/lines/${lineId}`, { method: 'DELETE' }),
+    /** Stores the order the lines print in; `lineIds` is every line, first to last. */
+    orderLines: (invoiceId: number, lineIds: number[]): Promise<Invoice> =>
+      request<Invoice>(`/invoices/${invoiceId}/line-order`, { method: 'PUT', body: JSON.stringify({ line_ids: lineIds }) }),
     create: (data: Record<string, unknown>): Promise<Invoice> =>
       request<Invoice>('/invoices', { method: 'POST', body: JSON.stringify(data) }),
     /** Next number in a client's (or billed site's) own sequence; null before the first one is typed. */
-    nextNumber: (params: { client_id?: number; site_id?: number }): Promise<{ next_number: string | null; last_number: string | null }> => {
+    nextNumber: (params: { client_id?: number; site_id?: number; contractor_id?: string }): Promise<{ next_number: string | null; last_number: string | null; last_bank?: string | null }> => {
       const q = new URLSearchParams();
       if (params.client_id) q.set('client_id', String(params.client_id));
       if (params.site_id) q.set('site_id', String(params.site_id));
-      return request<{ next_number: string | null; last_number: string | null }>(`/invoices/next-number?${q.toString()}`);
+      if (params.contractor_id) q.set('contractor_id', params.contractor_id);
+      // last_bank: "co:<id>" / "cl:<id>" — the account on this customer's latest invoice.
+      return request<{ next_number: string | null; last_number: string | null; last_bank?: string | null }>(`/invoices/next-number?${q.toString()}`);
     },
     generate: (params: {
       period_start: string;
@@ -1542,6 +1705,8 @@ export const api = {
       currency?: string;
       due_date?: string;
       invoice_number?: string;
+      /** Bill this contractor for its sites (contractor_id only narrows the shifts). */
+      bill_contractor_id?: string;
     } & WorkFilterParams): Promise<Invoice> => {
       const q = appendWorkFilters(
         new URLSearchParams({ period_start: params.period_start, period_end: params.period_end }),
@@ -1552,6 +1717,7 @@ export const api = {
       if (params.currency) q.append('currency', params.currency);
       if (params.due_date) q.append('due_date', params.due_date);
       if (params.invoice_number?.trim()) q.append('invoice_number', params.invoice_number.trim());
+      if (params.bill_contractor_id) q.append('bill_contractor_id', params.bill_contractor_id);
       return request<Invoice>(`/invoices/generate?${q.toString()}`, { method: 'POST' });
     },
     /** Rebuild a rota-generated invoice's rota lines for a new period; hand-added lines stay. */
@@ -1564,11 +1730,36 @@ export const api = {
       request<Invoice>(`/invoices/${id}/status?status=${encodeURIComponent(status)}${notify ? '' : '&notify=false'}`, {
         method: 'PATCH',
       }),
-    /** Emails the invoice PDF to `to` and marks a draft as sent. */
-    send: (id: number, to: string, cc: string[] = [], message?: string): Promise<{ message: string; recipient: string }> =>
-      request<{ message: string; recipient: string }>(`/invoices/${id}/send`, {
+    /** Emails the invoice PDF (plus any extra files) to `to` and marks a draft as sent. */
+    send: (
+      id: number,
+      to: string,
+      cc: string[] = [],
+      message?: string,
+      files: File[] = [],
+      subject?: string
+    ): Promise<{ message: string; recipient: string }> => {
+      const data = JSON.stringify({
+        to: to || null,
+        cc,
+        message: message?.trim() || null,
+        subject: subject?.trim() || null,
+      });
+      if (!files.length) return request(`/invoices/${id}/send`, { method: 'POST', body: data });
+      const form = new FormData();
+      form.append('data', data);
+      files.forEach((f) => form.append('files', f));
+      return request(`/invoices/${id}/send-with-files`, { method: 'POST', body: form });
+    },
+    /** The invoice email as it would be sent; sends nothing. */
+    emailPreview: (
+      id: number,
+      message: string,
+      attachmentNames: string[]
+    ): Promise<{ subject: string; body: string }> =>
+      request(`/invoices/${id}/email-preview`, {
         method: 'POST',
-        body: JSON.stringify({ to: to || null, cc, message: message?.trim() || null }),
+        body: JSON.stringify({ message: message.trim() || null, attachment_names: attachmentNames }),
       }),
     receiptPdf: (id: number): Promise<Blob> => requestBlob(`/invoices/${id}/receipt/pdf`),
     sendReceipt: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
@@ -1660,6 +1851,33 @@ export const api = {
       request<AbsenceRecord>(`/absence/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
     delete: (id: number): Promise<void> => request<void>(`/absence/${id}`, { method: 'DELETE' }),
   },
+  holidays: {
+    overview: (on?: string): Promise<import('./types').HolidayOverview> =>
+      request(`/holidays/overview${on ? `?on=${on}` : ''}`),
+    calendar: (start_date: string, end_date: string): Promise<import('./types').HolidayCalendar> =>
+      request(`/holidays/calendar?start_date=${start_date}&end_date=${end_date}`),
+    settings: (): Promise<{ accrual_enabled: boolean }> => request('/holidays/settings'),
+    saveSettings: (data: { accrual_enabled: boolean }): Promise<{ accrual_enabled: boolean }> =>
+      request('/holidays/settings', { method: 'PUT', body: JSON.stringify(data) }),
+    check: (guard_id: number, start_date: string, end_date?: string): Promise<import('./types').LeaveConflict[]> =>
+      request(`/holidays/check?guard_id=${guard_id}&start_date=${start_date}${end_date ? `&end_date=${end_date}` : ''}`),
+    /** Rejects with 409 (detail.conflicts) when an embargo is broken and override is not set. */
+    book: (data: import('./types').HolidayBookInput): Promise<{ id: number; warnings: import('./types').LeaveConflict[] }> =>
+      request('/holidays/book', { method: 'POST', body: JSON.stringify(data) }),
+    decide: (id: number, status: 'approved' | 'declined', override = false): Promise<{ id: number; status: string }> =>
+      request(`/holidays/requests/${id}/decision`, { method: 'POST', body: JSON.stringify({ status, override }) }),
+    embargoes: (): Promise<import('./types').LeaveEmbargo[]> => request('/holidays/embargoes'),
+    createEmbargo: (data: import('./types').LeaveEmbargoInput): Promise<import('./types').LeaveEmbargo> =>
+      request('/holidays/embargoes', { method: 'POST', body: JSON.stringify(data) }),
+    updateEmbargo: (id: number, data: import('./types').LeaveEmbargoInput): Promise<import('./types').LeaveEmbargo> =>
+      request(`/holidays/embargoes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    deleteEmbargo: (id: number): Promise<void> => request<void>(`/holidays/embargoes/${id}`, { method: 'DELETE' }),
+    toil: (guard_id?: number): Promise<import('./types').ToilEntry[]> =>
+      request(`/holidays/toil${guard_id ? `?guard_id=${guard_id}` : ''}`),
+    addToil: (data: { guard_id: number; hours: number; earned_on?: string; reason?: string }): Promise<import('./types').ToilEntry> =>
+      request('/holidays/toil', { method: 'POST', body: JSON.stringify(data) }),
+    deleteToil: (id: number): Promise<void> => request<void>(`/holidays/toil/${id}`, { method: 'DELETE' }),
+  },
   expenses: {
     meta: (): Promise<ExpenseMeta> => request<ExpenseMeta>('/expenses/meta'),
     remittancePdf: (id: number): Promise<Blob> => requestBlob(`/expenses/${id}/remittance/pdf`),
@@ -1688,6 +1906,8 @@ export const api = {
       category: string;
       vendor_id?: number;
       vendor_name?: string;
+      contractor_id?: string | null;
+      client_id?: number | null;
       reference_number?: string;
       description?: string;
       amount_ex_vat: number;
@@ -1702,6 +1922,8 @@ export const api = {
         category: string;
         vendor_id: number | null;
         vendor_name: string;
+        contractor_id: string | null;
+        client_id: number | null;
         reference_number: string;
         description: string;
         amount_ex_vat: number;
@@ -1738,6 +1960,29 @@ export const api = {
     deleteDocument: (id: number): Promise<Expense> =>
       request<Expense>(`/expenses/${id}/document`, { method: 'DELETE' }),
   },
+  customerReceipts: {
+    list: (): Promise<{ invoice_receipts: import('./types').InvoiceReceiptRow[]; custom_receipts: import('./types').CustomReceipt[] }> =>
+      request('/client-receipts'),
+    get: (id: number): Promise<import('./types').CustomReceipt> => request(`/client-receipts/custom/${id}`),
+    create: (data: import('./types').CustomReceiptInput): Promise<import('./types').CustomReceipt> =>
+      request('/client-receipts/custom', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: import('./types').CustomReceiptInput): Promise<import('./types').CustomReceipt> =>
+      request(`/client-receipts/custom/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+    delete: (id: number): Promise<void> => request<void>(`/client-receipts/custom/${id}`, { method: 'DELETE' }),
+    pdf: (id: number): Promise<Blob> => requestBlob(`/client-receipts/custom/${id}/pdf`),
+    send: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
+      request(`/client-receipts/custom/${id}/send`, { method: 'POST', body: JSON.stringify({ to: to || null, cc }) }),
+    nextNumber: (clientId?: number | null): Promise<{ next_number: string; last_number: string | null }> =>
+      request(`/client-receipts/next-number${clientId ? `?client_id=${clientId}` : ''}`),
+    remind: (id: number, to: string, cc: string[] = []): Promise<{ message: string; recipient: string }> =>
+      request(`/client-receipts/custom/${id}/remind`, { method: 'POST', body: JSON.stringify({ to: to || null, cc }) }),
+    setStatus: (
+      id: number,
+      status: import('./types').CustomReceiptStatus,
+      amount_paid: number | null = null
+    ): Promise<import('./types').CustomReceipt> =>
+      request(`/client-receipts/custom/${id}/status`, { method: 'POST', body: JSON.stringify({ status, amount_paid }) }),
+  },
   vendors: {
     list: (): Promise<import('./types').Vendor[]> => request<import('./types').Vendor[]>('/vendors'),
     create: (data: Partial<import('./types').Vendor>): Promise<import('./types').Vendor> =>
@@ -1762,6 +2007,8 @@ export const api = {
       request<import('./types').RecurringInvoice[]>('/recurring-invoices'),
     create: (data: Partial<import('./types').RecurringInvoice> & { template_json?: string }): Promise<{ id: number }> =>
       request<{ id: number }>('/recurring-invoices', { method: 'POST', body: JSON.stringify(data) }),
+    update: (id: number, data: Partial<import('./types').RecurringInvoice> & { template_json?: string }): Promise<{ id: number }> =>
+      request<{ id: number }>(`/recurring-invoices/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
     setStatus: (id: number, status: string): Promise<{ id: number; status: string }> =>
       request<{ id: number; status: string }>(
         `/recurring-invoices/${id}/status?status=${encodeURIComponent(status)}`,
@@ -2737,11 +2984,33 @@ export const api = {
       const qs = q.toString();
       return request<Attendance[]>(`/attendance${qs ? `?${qs}` : ''}`);
     },
-    // Backend BookingOnOff only accepts { assignment_id, book_off }
-    bookOn: (assignment_id: number): Promise<Attendance> =>
-      request<Attendance>('/attendance/book', { method: 'POST', body: JSON.stringify({ assignment_id, book_off: false }) }),
-    bookOff: (assignment_id: number): Promise<Attendance> =>
-      request<Attendance>('/attendance/book', { method: 'POST', body: JSON.stringify({ assignment_id, book_off: true }) }),
+    whosIn: (): Promise<{ as_of: string; rows: import('./types').WhosInRow[] }> => request('/attendance/whos-in'),
+    clockRules: (): Promise<{ geofence_mode: import('./types').GeofenceMode }> => request('/attendance/clock-rules'),
+    setClockRules: (data: { geofence_mode: import('./types').GeofenceMode }): Promise<{ geofence_mode: import('./types').GeofenceMode }> =>
+      request('/attendance/clock-rules', { method: 'PUT', body: JSON.stringify(data) }),
+    siteQr: (token: string): Promise<{ site_id: number; site_name: string; shifts: import('./types').ClockQrShift[] }> =>
+      request(`/attendance/site-qr/${encodeURIComponent(token)}`),
+    bookWithQr: (data: {
+      assignment_id: number;
+      book_off: boolean;
+      site_qr_token: string;
+      note?: string;
+      latitude?: number;
+      longitude?: number;
+      accuracy_m?: number;
+      captured_at?: string;
+    }): Promise<Attendance> => request<Attendance>('/attendance/book', { method: 'POST', body: JSON.stringify(data) }),
+    // at_shift_time records the rota'd start / end (on time) instead of the current time.
+    bookOn: (assignment_id: number, opts?: { at_shift_time?: boolean }): Promise<Attendance> =>
+      request<Attendance>('/attendance/book', {
+        method: 'POST',
+        body: JSON.stringify({ assignment_id, book_off: false, at_shift_time: !!opts?.at_shift_time }),
+      }),
+    bookOff: (assignment_id: number, opts?: { at_shift_time?: boolean }): Promise<Attendance> =>
+      request<Attendance>('/attendance/book', {
+        method: 'POST',
+        body: JSON.stringify({ assignment_id, book_off: true, at_shift_time: !!opts?.at_shift_time }),
+      }),
     missedClocks: (params?: { start_date?: string; end_date?: string; limit?: number }) => {
       const q = new URLSearchParams();
       if (params?.start_date) q.append('start_date', params.start_date);
@@ -2764,6 +3033,7 @@ export const api = {
         note?: string | null;
         paid_hours?: number | null;
         client_hours?: number | null;
+        cancel_reason?: string | null;
       }
     ): Promise<Attendance> =>
       request<Attendance>(`/attendance/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
@@ -2775,10 +3045,18 @@ export const api = {
       status: string;
       note?: string;
       hours?: string | number;
-      /** Agreed paid hours; required when status is 'cancelled_paid', ignored otherwise. */
+      /** Agreed paid hours; required when status is 'cancelled_paid' or 'last_min_cover'. */
       paid_hours?: string | number;
-      /** Agreed client billable hours; required when status is 'cancelled_paid'. */
+      /** Client billable hours; required when status is 'cancelled_paid' or 'last_min_cover'. */
       client_hours?: string | number;
+      /** What happened, when status is 'cancelled' or 'cancelled_paid'. */
+      cancel_reason?: string;
+      /** Last-minute booking: HH:MM they got to site; recorded as the book-on time. */
+      arrived_at?: string;
+      /** HH:MM they clocked out (book-off). */
+      clock_out?: string;
+      /** Remove the recorded clock out. */
+      clear_clock_out?: boolean;
     }): Promise<Attendance> =>
       request<Attendance>('/attendance/by-shift', { method: 'POST', body: JSON.stringify(data) }),
     clearByShift: (data: {
@@ -2898,7 +3176,7 @@ export const api = {
       county?: string;
       postcode?: string;
       country?: string;
-    }): Promise<DirectoryContractor> => {
+    } & Partial<import('./types').ContractorExtraFields>): Promise<DirectoryContractor> => {
       const sanitized = {
         ...data,
         name: sanitizeInput(data.name),
@@ -2925,7 +3203,7 @@ export const api = {
         postcode?: string | null;
         country?: string | null;
         is_active?: boolean;
-      }>
+      } & import('./types').ContractorExtraFields>
     ): Promise<DirectoryContractor> => {
       const sanitized = Object.fromEntries(
         Object.entries(data).map(([k, v]) => [k, typeof v === 'string' ? sanitizeInput(v) : v])

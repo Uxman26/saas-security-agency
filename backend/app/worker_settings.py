@@ -19,7 +19,22 @@ from app.worker_jobs import (
 
 logging.basicConfig(level=logging.INFO)
 
+
+async def startup(ctx):
+    """Fail loudly if this worker cannot send FCM (the sweeps that push run here)."""
+    from app.services import fcm_push_service
+
+    if fcm_push_service.firebase_ready():
+        logging.getLogger(__name__).info("worker: FCM push enabled")
+    else:
+        logging.getLogger(__name__).error(
+            "worker: FCM push is DISABLED — missed Clock-In/Out, shift reminders and other "
+            "worker-driven pushes will not reach devices. Configure FIREBASE_* on the worker."
+        )
+
+
 class WorkerSettings:
+    on_startup = startup
     redis_settings = RedisSettings.from_dsn(settings.redis_url)
     # Idempotent sweeps: prefer skip/next tick over retry storms after a failure.
     max_tries = 1

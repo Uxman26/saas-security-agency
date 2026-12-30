@@ -232,6 +232,96 @@ def test_staff_create_without_add_users_cannot_provision_a_login(world):
     assert client.get("/auth/me", headers=mobile).json()["role"] == "staff"
 
 
+def test_hr_can_create_an_employee_portal_login_from_staff(world):
+    """Add/Edit employee uses the staff portal-login endpoints, not only the Users tab."""
+    client, login_id = world["client"], world["login_id"]
+    admin = _login(client, login_id, "admin.hr@example.com", "AdminTest1!")
+    created = client.post(
+        "/roles",
+        headers=admin,
+        json={
+            "name": "Human Resources",
+            "matrix": _matrix(
+                client,
+                admin,
+                {"roles": ["users_create"], "guards": ["view", "create", "edit"]},
+            ),
+        },
+    )
+    assert created.status_code == 201, created.text
+    client.post(
+        "/users",
+        headers=admin,
+        json={
+            "email": "hr.user@example.com",
+            "password": "HrUser12!",
+            "full_name": "HR User",
+            "role_id": created.json()["id"],
+        },
+    )
+    headers = _login(client, login_id, "hr.user@example.com", "HrUser12!")
+    me = client.get("/auth/me", headers=headers).json()
+    assert "guards.write" in me["permissions"]
+    roles_access = next(m for m in me["module_access"] if m["key"] == "roles")
+    assert roles_access["actions"]["users_create"] is True
+
+    listed = client.get(f"/guards/{world['guard'].id}/portal-logins", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert listed.json() == []
+
+    created_login = client.post(
+        f"/guards/{world['guard'].id}/portal-logins",
+        headers=headers,
+        json={"email": "sam.staff@example.com", "password": "StaffPass1!"},
+    )
+    assert created_login.status_code == 201, created_login.text
+
+    web = client.post(
+        "/auth/login",
+        json={
+            "company_id": login_id,
+            "email": "sam.staff@example.com",
+            "password": "StaffPass1!",
+            "remember_me": True,
+        },
+    )
+    assert web.status_code == 200, web.text
+    mobile = _login(client, login_id, "sam.staff@example.com", "StaffPass1!")
+    assert client.get("/auth/me", headers=mobile).json()["role"] == "staff"
+
+
+def test_staff_edit_without_add_users_cannot_create_a_portal_login(world):
+    client, login_id = world["client"], world["login_id"]
+    admin = _login(client, login_id, "admin.hr@example.com", "AdminTest1!")
+    created = client.post(
+        "/roles",
+        headers=admin,
+        json={
+            "name": "Staff Editor",
+            "matrix": _matrix(client, admin, {"guards": ["view", "create", "edit"]}),
+        },
+    )
+    assert created.status_code == 201, created.text
+    client.post(
+        "/users",
+        headers=admin,
+        json={
+            "email": "editor@example.com",
+            "password": "Editor12!",
+            "full_name": "Ed Editor",
+            "role_id": created.json()["id"],
+        },
+    )
+    headers = _login(client, login_id, "editor@example.com", "Editor12!")
+    assert client.get(f"/guards/{world['guard'].id}/portal-logins", headers=headers).status_code == 403
+    denied = client.post(
+        f"/guards/{world['guard'].id}/portal-logins",
+        headers=headers,
+        json={"email": "sam.staff@example.com", "password": "StaffPass1!"},
+    )
+    assert denied.status_code == 403
+
+
 def test_staff_role_still_cannot_list_users(world):
     client, login_id = world["client"], world["login_id"]
     admin = _login(client, login_id, "admin.hr@example.com", "AdminTest1!")

@@ -16,6 +16,7 @@ const PUBLIC_THEME_PREFIXES = [
   '/about',
   '/accessibility',
   '/auth/callback',
+  '/blog',
   '/book-demo',
   '/contact',
   '/cookies',

@@ -13,6 +13,13 @@ const noIndex = { key: 'X-Robots-Tag', value: 'noindex, nofollow' };
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  outputFileTracingIncludes: {
+    '/blog': ['./content/blog/**/*.md'],
+    '/blog/*': ['./content/blog/**/*.md'],
+    '/sitemap.xml': ['./content/blog/**/*.md'],
+    '/llms.txt': ['./content/blog/**/*.md'],
+    '/llms-full.txt': ['./content/blog/**/*.md'],
+  },
   async headers() {
     return [
       {

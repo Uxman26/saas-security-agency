@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Mail, MapPin, MessageCircle } from 'lucide-react';
 import { MarketingBrand } from '@/components/marketing/marketing-brand';
 import { AppStoreBadges } from '@/components/marketing/app-store-badges';
@@ -68,6 +68,7 @@ function AccentIcon({ children }: { children: React.ReactNode }) {
 export function MarketingFooter() {
   const t = useTranslations('marketing.footer');
   const tn = useTranslations('marketing.nav');
+  const locale = useLocale();
   const year = new Date().getFullYear();
 
   return (
@@ -139,6 +140,14 @@ export function MarketingFooter() {
                   </Link>
                 </li>
               ))}
+              <li>
+                <Link
+                  href="/blog"
+                  className="inline-flex items-center gap-2 transition-colors hover:text-foreground dark:hover:text-white"
+                >
+                  {locale === 'ar' ? 'المدونة' : 'Blog'}
+                </Link>
+              </li>
             </ul>
             <p className="mb-3 mt-8 text-sm font-semibold text-foreground dark:text-white">
               {t('legal')}

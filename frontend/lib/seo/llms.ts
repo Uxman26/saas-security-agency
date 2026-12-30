@@ -1,5 +1,6 @@
 import en from '@/messages/en.json';
 import pagesEn from '@/messages/pages-en.json';
+import { getPosts, postPath } from '@/lib/blog';
 import { HELP_ARTICLES, HELP_CATEGORIES, type HelpBlock } from '@/lib/help-content';
 import { PUBLIC_SITEMAP_PATHS, SITE_EMAIL, SITE_URL } from '@/lib/site';
 import { plainText } from '@/lib/seo/json-ld';
@@ -87,6 +88,11 @@ export async function buildLlmsTxt(): Promise<string> {
     const p = pages.industries[ind.key];
     lines.push(`- [${ind.name}](${u(ind.path)}): ${t(p.paragraph)}`);
   }
+  lines.push('', '## Blog');
+  lines.push('- [ControlOps Blog](' + u('/blog') + '): guides to staff scheduling, workforce records, payroll preparation and invoicing');
+  for (const p of getPosts()) {
+    lines.push('- [' + p.title + '](' + u(postPath(p)) + '): ' + p.description);
+  }
   lines.push('', '## Help Centre');
   const catIndex = (c: string) => HELP_CATEGORIES.findIndex((k) => k.id === c);
   for (const a of [...HELP_ARTICLES].sort((x, y) => catIndex(x.category) - catIndex(y.category) || x.order - y.order)) {
@@ -96,7 +102,7 @@ export async function buildLlmsTxt(): Promise<string> {
   lines.push(`- [Security](${u('/security')}): application security, access control and operational safeguards`);
   lines.push(`- [Privacy Notice](${u('/privacy')}), [Data Processing Agreement](${u('/dpa')}), [Terms of Service](${u('/terms')}), [Cookie Policy](${u('/cookies')}), [Accessibility](${u('/accessibility')})`);
   lines.push('', '## Optional');
-  lines.push(`- [Full text for LLMs](${u('/llms-full.txt')}): platform, industry pages, FAQs and every Help Centre article as plain text`);
+  lines.push(`- [Full text for LLMs](${u('/llms-full.txt')}): platform, industry pages, FAQs, every Help Centre article and every blog article`);
   lines.push(`- [Sitemap](${u('/sitemap.xml')})`);
   return lines.join('\n') + '\n';
 }
@@ -146,6 +152,21 @@ export async function buildLlmsFullTxt(): Promise<string> {
     for (const c of p.capabilities) out.push(`- ${c.title}: ${t(c.text)}`);
     if (p.disclaimer) out.push('', t(p.disclaimer));
     for (const f of p.faqs) out.push('', `### ${t(f.q)}`, t(f.a));
+  }
+
+  const posts = getPosts();
+  out.push('', '## Blog (' + u('/blog') + ')');
+  for (const p of posts) {
+    out.push(
+      '',
+      '## ' + p.title + ' (' + u(postPath(p)) + ')',
+      '',
+      'By ' + p.author + '. Published ' + p.published + '. Updated ' + p.updated + '.',
+      '',
+      p.summary,
+      '',
+      p.body.replace(/\]\(\/(?!\/)/g, '](' + SITE_URL + '/'),
+    );
   }
 
   out.push('', '## Help Centre');

@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { getPosts, postPath } from '@/lib/blog';
 import { HELP_ARTICLES } from '@/lib/help-content';
 import { PUBLIC_SITEMAP_PATHS, SITE_URL } from '@/lib/site';
 
@@ -28,5 +29,21 @@ export default function sitemap(): MetadataRoute.Sitemap {
     };
   }).filter(Boolean) as MetadataRoute.Sitemap;
 
-  return [...staticEntries, ...helpEntries];
+  const posts = getPosts();
+  const blogEntries: MetadataRoute.Sitemap = [
+    {
+      url: SITE_URL + '/blog',
+      lastModified: posts.map((p) => p.updated).sort().at(-1) ?? '2026-12-30',
+      changeFrequency: 'weekly',
+      priority: 0.7,
+    },
+    ...posts.map((p) => ({
+      url: SITE_URL + postPath(p),
+      lastModified: p.updated,
+      changeFrequency: 'monthly' as const,
+      priority: 0.65,
+    })),
+  ];
+
+  return [...staticEntries, ...helpEntries, ...blogEntries];
 }

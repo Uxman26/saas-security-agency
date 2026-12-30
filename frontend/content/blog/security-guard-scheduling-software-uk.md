@@ -19,7 +19,7 @@ For a UK security company, the practical question is rarely "can we draw a rota?
 
 ## What should a UK security company look for in guard scheduling software?
 
-Start with how the business actually runs, then check each point below against a demonstration using your own sites and rates.
+Start with how the business actually runs, then check each point below against a demonstration using your own sites and rates. For a wider view of the market, see our [comparison of rota and workforce management software for UK service businesses](/blog/best-rota-workforce-management-software-uk-service-businesses-2027) and our [guide to Deputy alternatives for UK security and facilities companies](/blog/deputy-alternatives-uk-security-facilities).
 
 - **Multi-site coverage.** Can you see which guard covers which site, for day, night, weekend and holiday work?
 - **Workforce records.** Can you store each guard's SIA licence and right-to-work details with expiry dates and reminders?
@@ -29,6 +29,8 @@ Start with how the business actually runs, then check each point below against a
 - **Billing.** Do invoices come from the same shifts as payroll preparation, or are they re-keyed?
 - **Patrols and incidents.** If you evidence patrols, can the system log scans and report missed checkpoints?
 - **Honest limits.** Does the supplier say clearly what the product does not do?
+
+When planning shifts and rest periods, see our [guide to UK working time rules for shift workers](/blog/uk-working-time-rules-shift-workers).
 
 ## How does ControlOps handle security guard rotas?
 
@@ -44,7 +46,7 @@ ControlOps stores guard profiles with right-to-work or visa information and secu
 
 This is record-keeping, not verification. Under GOV.UK guidance, an employer [must check that someone holds the correct security licence](https://www.gov.uk/check-a-private-security-licence) before hiring them for private security work, using the SIA's [Register of Licence Holders](https://rolh.services.sia.homeoffice.gov.uk/). The register can be searched with a 16-digit licence number, or with a surname and other personal details such as date of birth and security role. The same page warns that paying someone to work in security without the right SIA licence can lead to a fine or imprisonment.
 
-The SIA also states that [a licence does not renew automatically](https://www.gov.uk/guidance/renew-your-sia-licence), that a renewal can be applied for four months before expiry, and that an expired licence means a new application. Expiry dates held in one place make those windows easier to manage.
+The SIA also states that [a licence does not renew automatically](https://www.gov.uk/guidance/renew-your-sia-licence), that a renewal can be applied for four months before expiry, and that an expired licence means a new application. Expiry dates held in one place make those windows easier to manage. Our [SIA licence compliance checklist](/blog/sia-licence-compliance-checklist-security-companies) brings together suggested checks for hiring, renewals and ongoing records.
 
 Whether a given role needs a licence depends on the work. The SIA explains this in its guidance on [whether you need an SIA licence](https://www.gov.uk/guidance/find-out-if-you-need-an-sia-licence): licences generally apply to licensable activities, such as manned guarding and key holding, carried out under a contract for services, and directors or managers of businesses that supply security operatives may need a licence too.
 

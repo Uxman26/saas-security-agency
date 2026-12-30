@@ -44,7 +44,7 @@ ControlOps holds both. Sites carry default hourly rates, used for pay and billin
 
 ## Why can invoice hours differ from payroll hours?
 
-Because payroll and invoices treat the unpaid break differently by default. Rota hours are net of the unpaid break, which is what staff are paid for. Invoices charge the client independently: by default the full shift, unless the shift has "Invoice without break" unticked or the invoice is generated with "Deduct the staff break".
+Because payroll and invoices treat the unpaid break differently by default. Rota hours are net of the unpaid break, which is what staff are paid for. Invoices charge the client independently: by default the full shift, unless the shift has "Invoice without break" unticked or the invoice is generated with "Deduct the staff break". For an overview of rest entitlements, read our [guide to UK working time rules for shift workers](/blog/uk-working-time-rules-shift-workers), and check [GOV.UK guidance on rest breaks at work](https://www.gov.uk/rest-breaks-work). This is general guidance, not legal advice.
 
 Example for illustration only, with no rates: a shift runs for eight hours with a 30-minute unpaid break. Staff are paid for 7.5 hours. On default settings, the client invoice is for the full eight hours. The two figures differ because they answer different questions, what staff are owed and what the client agreed to be charged.
 
@@ -73,6 +73,8 @@ A short checklist reduces corrections later. It is based on how ControlOps works
 
 Reports then give a second view: the reports library includes attendance, lateness, overtime, early finish and invoices. See [reports](/help/reports).
 
+If you are choosing a system, read our [comparison of rota and workforce management software for UK service businesses](/blog/best-rota-workforce-management-software-uk-service-businesses-2027) or read our [guide to Deputy alternatives for UK security and facilities companies](/blog/deputy-alternatives-uk-security-facilities).
+
 ## Which businesses is this suited to?
 
 ControlOps is built for shift-based service businesses that deploy employees and contractors across client sites. The site gives these examples:
@@ -82,7 +84,7 @@ ControlOps is built for shift-based service businesses that deploy employees and
 - [Event staffing](/industries/event-staffing): temporary workers, venues and variable rates.
 - [Temporary staffing](/industries/temporary-staffing): pay and charge rates aligned to each assignment.
 
-Other sectors are asked to book a demonstration to confirm fit. The guide to [security guard scheduling software](/blog/security-guard-scheduling-software-uk) covers the security case in more detail.
+Other sectors are asked to book a demonstration to confirm fit. The guide to [security guard scheduling software](/blog/security-guard-scheduling-software-uk) covers the security case in more detail. Our [guide to managing multi-site cleaning rotas](/blog/how-to-manage-multi-site-cleaning-rotas) covers cleaning contracts and travel between sites.
 
 ## What does ControlOps not do?
 

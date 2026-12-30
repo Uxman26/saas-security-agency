@@ -79,6 +79,8 @@ Drawing only on the guidance above, a subcontractor file can show:
 
 This is a starting list. Each business should align it with its contracts and legal advice.
 
+For licences held by your own workforce, use the [SIA licence compliance checklist](/blog/sia-licence-compliance-checklist-security-companies). If you supply workers to events or temporary assignments, see our [buyer's guide to event and temporary staffing scheduling software](/blog/event-temporary-staffing-scheduling-software-uk).
+
 ## How can ControlOps help keep these records organised?
 
 ControlOps is workforce operations software for multi-site service businesses, with security as a core specialism. For security companies it can:

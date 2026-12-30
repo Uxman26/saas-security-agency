@@ -135,6 +135,15 @@ def create_guard(db: Session, guard: GuardCreate, user_id: int) -> Guard:
     )
     login = None
     if getattr(guard, "create_login", False):
+        from app.models import User
+        from app.rbac import user_has_permission_db
+
+        actor = db.query(User).filter(User.id == user_id).first()
+        if not actor or not user_has_permission_db(db, actor, "roles.users_create"):
+            raise HTTPException(
+                status_code=403,
+                detail="Insufficient permissions to create a portal login",
+            )
         login = _create_staff_login(db, db_guard, company.id, guard)
     db.commit()
     db.refresh(db_guard)

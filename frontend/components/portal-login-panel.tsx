@@ -56,7 +56,11 @@ function loginIdentity(l: PortalLogin) {
  */
 export function PortalLoginPanel({ kind, recordId, load, save, create, defaultEmail, defaultPhone, changeIdentity }: Props) {
   const { user } = useAuth();
-  const canView = canModule(user, 'roles', 'users_view');
+  const canView =
+    canModule(user, 'roles', 'users_view') ||
+    canModule(user, 'roles', 'users_create') ||
+    canModule(user, 'roles', 'users_edit') ||
+    canModule(user, 'roles', 'users_reset_password');
   const canReset = canModule(user, 'roles', 'users_reset_password');
   const canCreate = canModule(user, 'roles', 'users_create');
   const canEditLogin = canModule(user, 'roles', 'users_edit');

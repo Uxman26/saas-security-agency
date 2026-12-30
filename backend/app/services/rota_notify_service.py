@@ -409,6 +409,57 @@ def notify_shift_changes(
         pass
 
 
+def notify_guard_shift_removed(
+    db: Session,
+    actor_user_id: int,
+    *,
+    guard_id: int,
+    assignment_id: int,
+    date_str: str,
+    start: str,
+    end: str,
+    site_name: str,
+) -> None:
+    """Tell one staff member that their own shift was taken off them. No other names."""
+    company = get_company_by_user_id(db, actor_user_id)
+    guard = db.query(Guard).filter(Guard.id == guard_id, Guard.company_id == company.id).first()
+    if not guard:
+        return
+    uid = _guard_user_id(db, company.id, guard.id)
+    if not uid:
+        return
+    title = "Shift removed"
+    body = f"{date_str}: {start}–{end} at {site_name or 'site'}"
+    row = AppNotification(
+        company_id=company.id,
+        user_id=uid,
+        kind="rota_change",
+        title=title,
+        body=body[:500],
+        entity_type="assignment",
+        entity_id=assignment_id,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    try:
+        from app.services import fcm_push_service
+
+        fcm_push_service.notify_after_app_notification(
+            db,
+            user_id=uid,
+            notification_id=row.id,
+            kind="rota_change",
+            title=title,
+            body=body[:500],
+            entity_type="assignment",
+            entity_id=assignment_id,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 def notify_assignment_event(
     db: Session,
     actor_user_id: int,

@@ -17,7 +17,7 @@ from app.schemas import (
     PortalLoginIdentity,
     PortalLoginOut,
 )
-from app.rbac import require_internal_module, user_has_permission_db
+from app.rbac import require_internal_module, require_user_administration, user_has_permission_db
 from app.services import emergency_contact_service, employee_hub_service, guard_service, team_service
 from app.services.portal_login_view import portal_login_out
 from app.services.required_fields import require_on_create, require_on_update
@@ -215,7 +215,7 @@ def update_guard(guard_id: int, guard: GuardCreate, db: Session = Depends(get_db
 def list_guard_portal_logins(
     guard_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_internal_module("roles", "users_view")),
+    current_user: User = Depends(require_user_administration()),
 ):
     """Portal logins attached to this staff member, shown on their edit screen.
 

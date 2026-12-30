@@ -271,6 +271,20 @@ def update_assignment(db: Session, assignment_id: int, assignment: AssignmentCre
             elif before.get("site") != after.get("site"):
                 kind = "site_changed"
             rota_notify_service.notify_assignment_event(db, user_id, db_assignment, kind)
+            # The person who lost the shift is told only about their own shift. The
+            # replacement's name stays with controllers.
+            prev_guard = before.get("guard_id")
+            if prev_guard and int(prev_guard) != int(db_assignment.guard_id):
+                rota_notify_service.notify_guard_shift_removed(
+                    db,
+                    user_id,
+                    guard_id=int(prev_guard),
+                    assignment_id=db_assignment.id,
+                    date_str=str(before.get("date") or ""),
+                    start=str(before.get("start") or ""),
+                    end=str(before.get("end") or ""),
+                    site_name=str(before.get("site") or ""),
+                )
         except Exception:
             pass
     return db_assignment

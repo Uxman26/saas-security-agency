@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Role, User
-from app.rbac import require_module
+from app.rbac import require_module, require_user_administration, user_has_permission_db
 from app.schemas import RoleOut, RoleCreate, RoleUpdate
 from app.services.role_service import set_permissions_matrix
 from app.services.module_service import matrix_from_role_permissions, sync_role_permissions_from_matrix
@@ -53,11 +53,20 @@ def _require_company(user: User) -> int:
 @router.get("", response_model=list[RoleOut])
 def list_roles(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_module("roles", "view")),
+    current_user: User = Depends(require_user_administration(or_roles_view=True)),
 ):
     cid = _require_company(current_user)
     rows = db.query(Role).filter(Role.company_id == cid).order_by(Role.name).all()
-    return [_out(r, db) for r in rows]
+    # Assigning a login needs each role's name. The permission matrix itself stays
+    # behind roles.view, which is what opens the Roles tab.
+    show_matrix = user_has_permission_db(db, current_user, "roles.view")
+    out = []
+    for r in rows:
+        item = _out(r, db)
+        if not show_matrix:
+            item.matrix = {}
+        out.append(item)
+    return out
 
 
 @router.post("", response_model=RoleOut, status_code=status.HTTP_201_CREATED)

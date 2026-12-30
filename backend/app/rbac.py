@@ -361,6 +361,46 @@ def permissions_for_user_db(db: Session, user: User) -> list[str]:
     return permissions_for_user(user)
 
 
+USER_ADMIN_ACTIONS = (
+    "users_view",
+    "users_create",
+    "users_edit",
+    "users_delete",
+    "users_reset_password",
+    "users_assign_role",
+)
+
+
+def user_can_administer_users(db: Session, user: User) -> bool:
+    """True when this login may open user administration.
+
+    Add users and the other users_* rights sit under Roles & Permissions, but they do
+    not turn on roles.view. A Human Resources role granted only those rights still has
+    to reach the Users list, the role picker and each staff member's portal login.
+    """
+    if permission_bypass(db, user):
+        return True
+    return any(user_has_permission_db(db, user, f"roles.{action}") for action in USER_ADMIN_ACTIONS)
+
+
+def require_user_administration(*, or_roles_view: bool = False):
+    def checker(
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> User:
+        allowed = user_can_administer_users(db, user) or (
+            or_roles_view and user_has_permission_db(db, user, "roles.view")
+        )
+        if not allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions")
+        from app.services.plan_enforcement import enforce_module_entitlement
+
+        enforce_module_entitlement(db, user, "roles")
+        return user
+
+    return checker
+
+
 def require_module(module_key: str, action: str):
     """Check permission for module action (e.g. rota + publish -> rota.publish).
 

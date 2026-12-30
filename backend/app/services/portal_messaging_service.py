@@ -160,18 +160,36 @@ def _resolve_peer_user_id(db: Session, company_id: int, peer_id: str, sender: Us
     raise HTTPException(status_code=400, detail="peer_id must be user:{id} or guard:{id}")
 
 
+def _is_rota_broadcast(msg: PortalMessage) -> bool:
+    """Mobile rota notices used to be copied into staff chats with company-wide totals."""
+    return (msg.client_message_id or "").startswith("rota_")
+
+
+def _visible_messages(db: Session, thread_id: int, viewer: User) -> list[PortalMessage]:
+    rows = (
+        db.query(PortalMessage)
+        .filter(PortalMessage.thread_id == thread_id)
+        .order_by(PortalMessage.created_at.asc())
+        .all()
+    )
+    if is_staff_portal_user(viewer):
+        rows = [m for m in rows if not _is_rota_broadcast(m)]
+    return rows
+
+
 def _thread_out(db: Session, thread: PortalMessageThread, viewer_id: int) -> dict:
     peer_id = thread.user_b_id if thread.user_a_id == viewer_id else thread.user_a_id
     peer = db.query(User).filter(User.id == peer_id).first()
-    unread = (
-        db.query(PortalMessage)
-        .filter(
-            PortalMessage.thread_id == thread.id,
-            PortalMessage.sender_user_id != viewer_id,
-            PortalMessage.read_at.is_(None),
-        )
-        .count()
+    viewer = db.query(User).filter(User.id == viewer_id).first()
+    visible = _visible_messages(db, thread.id, viewer) if viewer else []
+    unread = sum(
+        1
+        for m in visible
+        if m.sender_user_id != viewer_id and m.read_at is None
     )
+    last = visible[-1].body if visible else None
+    if viewer and not is_staff_portal_user(viewer):
+        last = thread.last_message
     return {
         "id": f"t{thread.id}",
         "peer_id": f"user:{peer_id}",
@@ -179,7 +197,7 @@ def _thread_out(db: Session, thread: PortalMessageThread, viewer_id: int) -> dic
         "peer_email": peer.email if peer else None,
         "peer_role": getattr(peer, "role", None) if peer else None,
         "updated_at": (thread.updated_at or datetime.now(timezone.utc)).isoformat(),
-        "last_message": thread.last_message,
+        "last_message": last,
         "unread_count": unread,
     }
 
@@ -311,13 +329,7 @@ def _get_owned_thread(db: Session, user: User, thread_key: str) -> PortalMessage
 
 def get_thread(db: Session, user: User, thread_key: str) -> dict:
     thread = _get_owned_thread(db, user, thread_key)
-    messages = (
-        db.query(PortalMessage)
-        .filter(PortalMessage.thread_id == thread.id)
-        .order_by(PortalMessage.created_at.asc())
-        .limit(500)
-        .all()
-    )
+    messages = _visible_messages(db, thread.id, user)[-500:]
     return {
         "thread": _thread_out(db, thread, user.id),
         "messages": [_message_out(db, m) for m in messages],
@@ -334,6 +346,22 @@ def post_message(
     text = (body or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="Message body is required")
+    # Older mobile builds posted company-wide rota summaries into staff chats.
+    # Those notices are not a personal conversation, so they are not stored.
+    if (client_message_id or "").startswith("rota_"):
+        thread = _get_owned_thread(db, user, thread_key)
+        peer_id = thread.user_b_id if thread.user_a_id == user.id else thread.user_a_id
+        peer = db.query(User).filter(User.id == peer_id).first()
+        if peer and (is_staff_portal_user(peer) or is_staff_portal_user(user)):
+            return {
+                "id": "dropped",
+                "thread_id": f"t{thread.id}",
+                "sender_peer_id": f"user:{user.id}",
+                "sender_name": _user_name(user),
+                "body": "",
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "read": True,
+            }
     thread = _get_owned_thread(db, user, thread_key)
     company = get_company_by_user_id(db, user.id)
 

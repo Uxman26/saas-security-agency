@@ -512,7 +512,16 @@ def module_access_for_role(db: Session, role_id: int | None, bypass: bool) -> li
                 "edit": bool(rmp and rmp.can_edit),
                 "delete": bool(rmp and rmp.can_delete),
             }
-        out.append(entry(m, expand_cell_to_actions(m.key, stored)))
+        item = entry(m, expand_cell_to_actions(m.key, stored))
+        # users_* rights live on this module but do not set roles.view. The sidebar
+        # keys off can_view, so without this the Users screen stays hidden after an
+        # admin grants Add users. The stored view action itself is left unchanged.
+        if m.key == "roles" and not item["can_view"]:
+            item["can_view"] = any(item["actions"].get(action) for action in (
+                "users_view", "users_create", "users_edit", "users_delete",
+                "users_reset_password", "users_assign_role",
+            ))
+        out.append(item)
     return out
 
 

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, selectinload
 from app.database import get_db
 from app.models import User, Role
-from app.rbac import require_module
+from app.rbac import require_module, require_user_administration
 from app.schemas import CompanyUserOut, UserRolePatch, CompanyUserCreate, CompanyUserUpdate, CompanyUserResetPassword
 from app.services import membership_service, user_service
 
@@ -45,7 +45,7 @@ def _out(u: User, company_id: int, db: Session) -> CompanyUserOut:
 @router.get("", response_model=list[CompanyUserOut])
 def list_company_users(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_module("roles", "users_view")),
+    current_user: User = Depends(require_user_administration()),
 ):
     cid = _require_company(current_user)
     # Eager-load the pins; _out reads them for every row, which would otherwise be a
@@ -67,7 +67,7 @@ def list_company_users(
 def get_company_user(
     user_id: int,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_module("roles", "users_view")),
+    current_user: User = Depends(require_user_administration()),
 ):
     cid = _require_company(current_user)
     return _out(user_service._get_user(db, cid, user_id), cid, db)

@@ -668,7 +668,7 @@ export default function GuardsPage() {
                       existingJobTitles={guards.map((g) => g.job_title || '').filter(Boolean)}
                       jobTitles={jobTitleNames}
                       onCreateJobTitle={handleCreateJobTitle}
-                      allowLogin
+                      allowLogin={canModule(user, 'roles', 'users_create')}
                       checkDuplicate={(email, phone) => api.guards.checkDuplicate({ email, phone })}
                       pendingDocuments={pendingDocs}
                       onPendingDocumentsChange={setPendingDocs}

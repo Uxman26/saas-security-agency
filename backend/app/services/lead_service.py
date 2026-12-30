@@ -28,6 +28,7 @@ from app.models import (
     LeadNote,
     LeadQuotation,
     LeadStatusHistory,
+    PortalMessage,
     PushSubscription,
     SalesContract,
     SalesOpportunity,
@@ -914,11 +915,60 @@ def _visible_notifications(db: Session, user_id: int):
     )
 
 
+def _staff_rota_broadcast_keys(db: Session, rows: List[AppNotification]) -> set[tuple[int, str]]:
+    """Bodies of mobile rota notices that were copied into staff chats.
+
+    Those chat posts also created inbox rows. Staff must not see the company-wide
+    totals or another person's name in the notification feed either.
+    """
+    thread_ids = {
+        n.entity_id
+        for n in rows
+        if n.kind == "message" and n.entity_type == "message_thread" and n.entity_id
+    }
+    if not thread_ids:
+        return set()
+    found = (
+        db.query(PortalMessage.thread_id, PortalMessage.body)
+        .filter(
+            PortalMessage.thread_id.in_(thread_ids),
+            PortalMessage.client_message_id.like("rota_%"),
+        )
+        .all()
+    )
+    return {(int(thread_id), (body or "")[:500]) for thread_id, body in found}
+
+
+def _without_staff_rota_broadcasts(
+    db: Session, user_id: int, rows: List[AppNotification]
+) -> List[AppNotification]:
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        return rows
+    from app.services.portal_access import is_staff_portal_user
+
+    if not is_staff_portal_user(user):
+        return rows
+    leaked = _staff_rota_broadcast_keys(db, rows)
+    if not leaked:
+        return rows
+    return [
+        n
+        for n in rows
+        if not (
+            n.kind == "message"
+            and n.entity_type == "message_thread"
+            and (n.entity_id, (n.body or "")[:500]) in leaked
+        )
+    ]
+
+
 def list_notifications(db: Session, user_id: int, unread_only: bool = False) -> List[AppNotification]:
     q, _company = _visible_notifications(db, user_id)
     if unread_only:
         q = q.filter(AppNotification.read_at.is_(None))
-    return q.order_by(AppNotification.created_at.desc()).limit(100).all()
+    rows = q.order_by(AppNotification.created_at.desc()).all()
+    return _without_staff_rota_broadcasts(db, user_id, rows)[:100]
 
 
 def mark_notification_read(db: Session, user_id: int, notification_id: int) -> AppNotification:
@@ -932,7 +982,7 @@ def mark_notification_read(db: Session, user_id: int, notification_id: int) -> A
         )
         .first()
     )
-    if not n:
+    if not n or not _without_staff_rota_broadcasts(db, user_id, [n]):
         raise HTTPException(status_code=404, detail="Notification not found")
     if n.read_at is None:
         n.read_at = datetime.now(timezone.utc)
@@ -962,18 +1012,9 @@ def mark_all_notifications_read(db: Session, user_id: int) -> int:
 
 
 def unread_notification_count(db: Session, user_id: int) -> int:
-    company = get_company_by_user_id(db, user_id)
-    return (
-        db.query(func.count(AppNotification.id))
-        .filter(
-            AppNotification.company_id == company.id,
-            AppNotification.user_id == user_id,
-            AppNotification.read_at.is_(None),
-            AppNotification.cleared_at.is_(None),
-        )
-        .scalar()
-        or 0
-    )
+    q, _company = _visible_notifications(db, user_id)
+    rows = q.filter(AppNotification.read_at.is_(None)).all()
+    return len(_without_staff_rota_broadcasts(db, user_id, rows))
 
 
 def clear_all_notifications(db: Session, user_id: int) -> int:

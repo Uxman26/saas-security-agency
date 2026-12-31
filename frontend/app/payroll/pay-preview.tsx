@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AlertTriangle, Clock } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { formatDateDashed } from '@/lib/date-format';
 import { cn } from '@/lib/utils';
 import { rotaFixHref } from '@/lib/rota-links';
 import { isCancelledStatus } from '@/lib/rota-shifts-types';
@@ -51,7 +52,7 @@ function ProblemShifts({
           <TableBody>
             {shifts.map((sh) => (
               <TableRow key={sh.assignment_id}>
-                <TableCell className="whitespace-nowrap py-1.5">{sh.date}</TableCell>
+                <TableCell className="whitespace-nowrap py-1.5">{formatDateDashed(sh.date)}</TableCell>
                 {showEmployee && <TableCell className="py-1.5">{sh.guard_name}</TableCell>}
                 <TableCell className="py-1.5">{sh.site_name || '—'}</TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums py-1.5">
@@ -96,11 +97,34 @@ function Stat({ label, value, caption, accent }: { label: string; value: string;
   );
 }
 
-export function HoursCell({ attended, missed, upcoming }: { attended: number; missed: number; upcoming: number }) {
+/**
+ * Attended hours, then the hours that were not, under the status each shift has on the
+ * rota, e.g. "42.50 (8.50 Absent)". `shifts` are the shifts this row adds up.
+ */
+export function HoursCell({
+  attended,
+  shifts,
+  upcoming,
+}: {
+  attended: number;
+  shifts: PayrollPreviewShift[];
+  upcoming: number;
+}) {
+  const unpaid = new Map<string, number>();
+  for (const s of shifts) {
+    if (s.payable || isUpcoming(s) || !(s.hours > 0)) continue;
+    const label = s.attendance_marked ? attendanceLabel(s) : 'Not marked';
+    unpaid.set(label, (unpaid.get(label) ?? 0) + s.hours);
+  }
   return (
     <>
       {attended.toFixed(2)}
-      {missed > 0 && <span className="text-amber-700 dark:text-amber-400"> ({missed.toFixed(2)} missed)</span>}
+      {unpaid.size > 0 && (
+        <span className="text-amber-700 dark:text-amber-400">
+          {' '}
+          ({[...unpaid].map(([label, hours]) => `${hours.toFixed(2)} ${label}`).join(', ')})
+        </span>
+      )}
       {upcoming > 0 && <span className="text-muted-foreground"> ({upcoming.toFixed(2)} upcoming)</span>}
     </>
   );
@@ -229,7 +253,11 @@ export function PayPreviewDetail({
                   <TableCell className="text-right tabular-nums">{r.shifts}</TableCell>
                   <TableCell className="text-right tabular-nums">{r.rota_hours.toFixed(2)}</TableCell>
                   <TableCell className="text-right tabular-nums">
-                    <HoursCell attended={r.attended_hours} missed={r.unattended_hours} upcoming={r.upcoming_hours} />
+                    <HoursCell
+                      attended={r.attended_hours}
+                      shifts={preview.shifts.filter((s) => s.site_id === r.site_id)}
+                      upcoming={r.upcoming_hours}
+                    />
                   </TableCell>
                   <TableCell className="text-right tabular-nums font-semibold">{formatMoney(r.amount)}</TableCell>
                 </TableRow>
@@ -266,7 +294,7 @@ export function PayPreviewDetail({
                       !sh.attendance_marked && 'bg-rose-50/70 dark:bg-rose-950/25 opacity-100'
                     )}
                   >
-                    <TableCell className="whitespace-nowrap">{sh.date}</TableCell>
+                    <TableCell className="whitespace-nowrap">{formatDateDashed(sh.date)}</TableCell>
                     <TableCell>{sh.site_name || '—'}</TableCell>
                     <TableCell className="whitespace-nowrap tabular-nums">
                       {sh.shift_start}&ndash;{sh.shift_end}
@@ -308,7 +336,7 @@ export function PayPreviewDetail({
                       {sh.late_minutes ? (
                         <span className="text-muted-foreground">
                           {' '}
-                          +{(() => {
+                          -{(() => {
                             const m = Math.max(0, Math.round(Number(sh.late_minutes) || 0));
                             if (m <= 0) return '';
                             const h = Math.floor(m / 60);

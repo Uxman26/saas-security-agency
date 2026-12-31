@@ -38,6 +38,10 @@ def _money(v: float) -> str:
     return f"£{float(v or 0):,.2f}"
 
 
+def _day(d: Optional[date]) -> str:
+    return d.strftime("%d-%m-%Y") if d else "—"
+
+
 def _doc(buf: BytesIO, title: str, landscape_page: bool = True):
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.units import cm
@@ -197,11 +201,11 @@ def render_payroll_records_pdf(
         filters.append(f'search "{search}"')
     filters.extend(_named_filters(db, user_id, client_id, site_id, contractor_id, sub_contractor_id, job_title))
     if period_start and period_end:
-        filters.append(f"{period_start} to {period_end}")
+        filters.append(f"{_day(period_start)} to {_day(period_end)}")
     elif period_start:
-        filters.append(f"from {period_start}")
+        filters.append(f"from {_day(period_start)}")
     elif period_end:
-        filters.append(f"up to {period_end}")
+        filters.append(f"up to {_day(period_end)}")
     subtitle = f"{len(rows)} record{'' if len(rows) == 1 else 's'}"
     if filters:
         subtitle += " · " + " · ".join(filters)
@@ -220,7 +224,7 @@ def render_payroll_records_pdf(
         body.append(
             [
                 names.get(r.guard_id, f"Guard #{r.guard_id}"),
-                f"{r.period_start} – {r.period_end}",
+                f"{_day(r.period_start)} – {_day(r.period_end)}",
                 f"{float(r.total_hours or 0):.2f}",
                 _money(r.hourly_rate),
                 _money(bank),
@@ -302,7 +306,7 @@ def render_payroll_preview_pdf(
         company,
         "Employee hours & pay" if guard_id is None else f"Breakdown — {scope}",
         " · ".join(
-            [f"{pv.period_start} to {pv.period_end}"]
+            [f"{_day(pv.period_start)} to {_day(pv.period_end)}"]
             + _named_filters(db, user_id, client_id, site_id, contractor_id, sub_contractor_id, job_title)
         ),
     )
@@ -344,7 +348,7 @@ def render_payroll_preview_pdf(
         body = [head]
         for s in pv.shifts:
             row = [
-                str(s.date),
+                _day(s.date),
                 s.guard_name,
                 s.site_name or "—",
                 f"{s.shift_start or ''}–{s.shift_end or ''}",

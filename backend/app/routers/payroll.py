@@ -123,8 +123,8 @@ def export_payrolls_pdf(
         sub_contractor_id=sub_contractor_id,
         job_title=job_title,
     )
-    stamp = f"-{period_start}" if period_start else ""
-    stamp += f"-to-{period_end}" if period_end else ""
+    stamp = f"-{period_start:%d-%m-%Y}" if period_start else ""
+    stamp += f"-to-{period_end:%d-%m-%Y}" if period_end else ""
     return Response(
         content=pdf,
         media_type="application/pdf",
@@ -165,7 +165,7 @@ def preview_pay_pdf(
         content=pdf,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'attachment; filename="pay-{who}-{period_start}-to-{period_end}.pdf"'
+            "Content-Disposition": f'attachment; filename="pay-{who}-{period_start:%d-%m-%Y}-to-{period_end:%d-%m-%Y}.pdf"'
         },
     )
 

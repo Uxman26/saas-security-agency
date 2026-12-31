@@ -707,8 +707,12 @@ def get_invoices(
         q = q.filter(Invoice.status.in_(("sent", "unpaid", "overdue", "partial")))
     elif status_group == "draft":
         q = q.filter(Invoice.status == "draft")
-    elif status:
+    elif status and status != "unpaid":
         q = q.filter(Invoice.status == status)
+    if status == "unpaid":
+        # Few invoices are ever stored as "unpaid" (they are sent, overdue, ...), so the
+        # filter means every invoice with no payment on it, whichever tab is open.
+        q = q.filter(Invoice.status.notin_(("paid", "partial")))
     if due_from:
         q = q.filter(Invoice.due_date >= due_from)
     if due_to:

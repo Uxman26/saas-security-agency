@@ -619,8 +619,7 @@ def preview_pay(
                 bucket.unmarked_hours = round(bucket.unmarked_hours + hours, 2)
 
     by_site = sorted(sites.values(), key=lambda r: r.site_name.lower())
-    # Biggest payment first: on the all-employees view that is the order you check.
-    by_employee = sorted(people.values(), key=lambda r: (-r.amount, r.guard_name.lower()))
+    by_employee = sorted(people.values(), key=lambda r: (r.guard_name.strip().lower(), r.guard_id))
     rota_hours = round(sum(x.hours for x in shifts), 2)
     attended_hours = round(sum(x.hours for x in shifts if x.payable), 2)
     upcoming = [x for x in shifts if not x.payable and x.attendance_status in UPCOMING_STATUSES]

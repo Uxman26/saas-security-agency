@@ -282,11 +282,15 @@ export function PortalLoginPanel({ kind, recordId, load, save, create, defaultEm
               placeholder="Set a password"
             />
             <p className="text-xs text-muted-foreground">{PASSWORD_REQUIREMENTS_MSG}</p>
-            <p className="text-xs text-muted-foreground">
-              {allowPhone && loginWith === 'phone'
-                ? 'They sign in with this mobile number, your Company ID and the password. If the number already has a ControlOps login at another company, they keep that password.'
-                : 'If this email already has a ControlOps login at another company, they keep that password and sign in with this company\u2019s Company ID.'}
-            </p>
+            {allowPhone && loginWith === 'phone' ? (
+              <p className="text-xs text-muted-foreground">
+                They sign in with this mobile number, your Company ID and the password. If the number already has a ControlOps login at another company, they keep that password.
+              </p>
+            ) : kind !== 'staff' ? (
+              <p className="text-xs text-muted-foreground">
+                If this email already has a ControlOps login at another company, they keep that password and sign in with this company’s Company ID.
+              </p>
+            ) : null}
             <Button
               type="button"
               variant="outline"

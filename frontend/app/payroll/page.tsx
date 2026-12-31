@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { api } from '@/lib/api';
 import { storageGet, storageRemove, storageSet } from '@/lib/safe-storage';
 import type { Payroll, Guard, PayrollPreview, PayrollStatus } from '@/lib/types';
-import { localDateKey } from '@/lib/date-format';
+import { formatDateDashed, localDateKey } from '@/lib/date-format';
 import { attendanceLabel, HoursCell, PayPreviewDetail } from './pay-preview';
 import { formatMoney } from '@/lib/rota-shifts-utils';
 import { SortableHead, TablePaginationBar } from '@/components/table-controls';
@@ -280,12 +280,12 @@ export default function PayrollPage() {
   }, [bdGuardId, bdPrev, bdNext, bdLoading]);
 
   const previewFileName = (p: PayrollPreview, ext: string) =>
-    `pay-${(p.guard_id !== null ? p.guard_name : 'all-employees').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${p.period_start}-to-${p.period_end}.${ext}`;
+    `pay-${(p.guard_id !== null ? p.guard_name : 'all-employees').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${formatDateDashed(p.period_start)}-to-${formatDateDashed(p.period_end)}.${ext}`;
 
   const exportPreviewCsv = (p: PayrollPreview) => {
     const head = ['Employee', 'Date', 'Site', 'Start', 'End', 'Break mins', 'Hours', 'Attendance', 'Job type', 'Rate', 'Paid'];
     const body = p.shifts.map((s) => [
-      s.guard_name, s.date, s.site_name, s.shift_start ?? '', s.shift_end ?? '', s.break_minutes,
+      s.guard_name, formatDateDashed(s.date), s.site_name, s.shift_start ?? '', s.shift_end ?? '', s.break_minutes,
       s.hours, attendanceLabel(s),
       s.pay_type === 'per_job' ? 'Per job' : 'Hourly', s.shift_rate ?? '', s.amount,
     ]);
@@ -591,7 +591,7 @@ export default function PayrollPage() {
       if (recStatusFilter !== 'all' && recStatus(p) !== recStatusFilter) return false;
       if (!q) return true;
       const g = guardById.get(p.guard_id);
-      return [g?.full_name, g?.payroll_number, g?.job_title, p.period_start, p.period_end]
+      return [g?.full_name, g?.payroll_number, g?.job_title, formatDateDashed(p.period_start), formatDateDashed(p.period_end)]
         .some((v) => (v ?? '').toLowerCase().includes(q));
     });
   }, [payrolls, recSearch, recStatusFilter, guardById]);
@@ -714,8 +714,8 @@ export default function PayrollPage() {
       lines.push(
         [
           guardMap.get(p.guard_id) ?? `Guard #${p.guard_id}`,
-          p.period_start,
-          p.period_end,
+          formatDateDashed(p.period_start),
+          formatDateDashed(p.period_end),
           (p.total_hours ?? 0).toFixed(2),
           (p.hourly_rate ?? 0).toFixed(2),
           (p.bank_amount ?? 0).toFixed(2),
@@ -1081,7 +1081,11 @@ export default function PayrollPage() {
                                 <TableCell className="text-right tabular-nums">{e.shifts}</TableCell>
                                 <TableCell className="text-right tabular-nums">{e.rota_hours.toFixed(2)}</TableCell>
                                 <TableCell className="text-right tabular-nums">
-                                  <HoursCell attended={e.attended_hours} missed={e.unattended_hours} upcoming={e.upcoming_hours} />
+                                  <HoursCell
+                                    attended={e.attended_hours}
+                                    shifts={preview.shifts.filter((s) => s.guard_id === e.guard_id)}
+                                    upcoming={e.upcoming_hours}
+                                  />
                                 </TableCell>
                                 <TableCell className="text-right tabular-nums font-semibold">{formatMoney(e.amount)}</TableCell>
                                 <TableCell className="text-right">
@@ -1373,7 +1377,7 @@ export default function PayrollPage() {
                           </TableCell>
                           <TableCell className="text-sm">{g?.job_title || '—'}</TableCell>
                           <TableCell className="whitespace-nowrap text-sm">
-                            {p.period_start} – {p.period_end}
+                            {formatDateDashed(p.period_start)} – {formatDateDashed(p.period_end)}
                           </TableCell>
                           <TableCell className="text-right tabular-nums">{(p.total_hours ?? 0).toFixed(2)}</TableCell>
                           <TableCell className="text-right tabular-nums text-sm">{formatMoney(p.hourly_rate ?? 0)}</TableCell>
@@ -1506,7 +1510,7 @@ export default function PayrollPage() {
                   {breakdown?.guard_name ?? bdOrder[bdIndex]?.guard_name ?? 'Breakdown'}
                 </DialogTitle>
                 <DialogDescription>
-                  {preview ? `${preview.period_start} to ${preview.period_end}` : ''}
+                  {preview ? `${formatDateDashed(preview.period_start)} to ${formatDateDashed(preview.period_end)}` : ''}
                   {bdIndex >= 0 ? ` · employee ${bdIndex + 1} of ${bdOrder.length}` : ''}
                 </DialogDescription>
               </div>
@@ -1585,7 +1589,7 @@ export default function PayrollPage() {
             <>
               <dl className="grid gap-3 text-sm">
                 <div><dt className="text-muted-foreground">Guard</dt><dd className="font-medium">{guardMap.get(viewRec.guard_id) ?? `#${viewRec.guard_id}`}</dd></div>
-                <div><dt className="text-muted-foreground">Period</dt><dd>{viewRec.period_start} – {viewRec.period_end}</dd></div>
+                <div><dt className="text-muted-foreground">Period</dt><dd>{formatDateDashed(viewRec.period_start)} – {formatDateDashed(viewRec.period_end)}</dd></div>
                 <div><dt className="text-muted-foreground">Hours</dt><dd>{(viewRec.total_hours ?? 0).toFixed(2)}</dd></div>
                 <div><dt className="text-muted-foreground">Rate</dt><dd>{formatMoney(viewRec.hourly_rate)}/hr</dd></div>
                 <div><dt className="text-muted-foreground">Bank</dt><dd>{formatMoney(viewRec.bank_amount)}</dd></div>

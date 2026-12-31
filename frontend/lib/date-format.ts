@@ -50,6 +50,10 @@ export function formatDateUK(iso: string | undefined | null): string {
   return `${String(p.d).padStart(2, '0')}/${String(p.m).padStart(2, '0')}/${p.y}`;
 }
 
+/** Display dates as DD-MM-YYYY, the layout used across Payroll. */
+export function formatDateDashed(iso: string | undefined | null): string {
+  return formatDateUK(iso).replace(/\//g, '-');
+}
 
 export function parseApiInstant(iso: string | undefined | null): Date | null {
   if (!iso) return null;

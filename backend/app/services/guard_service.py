@@ -9,6 +9,7 @@ from app.services.plan_enforcement import enforce_guard_quota
 from app.services import audit_service
 from app.services import contractor_scope
 from app.services import soft_delete
+from app.services.staff_id_service import issue_staff_id
 
 
 # Carried on GuardCreate to drive portal-login creation; not columns on Guard, so they
@@ -117,6 +118,7 @@ def create_guard(db: Session, guard: GuardCreate, user_id: int) -> Guard:
     _assert_unique_contact(db, company.id, data)
     db_guard = Guard(
         **data,
+        staff_id=issue_staff_id(db, company.name),
         company_id=company.id,
         contractor_id=next_cid,
         main_contractor_id=next_main,
@@ -131,7 +133,7 @@ def create_guard(db: Session, guard: GuardCreate, user_id: int) -> Guard:
         action="create",
         entity_type="guard",
         entity_id=db_guard.id,
-        meta={"full_name": data.get("full_name")},
+        meta={"full_name": data.get("full_name"), "staff_id": db_guard.staff_id},
     )
     login = None
     if getattr(guard, "create_login", False):
@@ -557,7 +559,7 @@ def delete_guard(db: Session, guard_id: int, user_id: int) -> None:
         action="delete",
         entity_type="guard",
         entity_id=guard_id,
-        meta={"name": guard.full_name, "destroyed": counts_only(impact["records"])},
+        meta={"name": guard.full_name, "staff_id": guard.staff_id, "destroyed": counts_only(impact["records"])},
     )
     _release_references(db, Guard.__table__, [guard.id])
     db.expire_all()

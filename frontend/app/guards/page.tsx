@@ -332,6 +332,7 @@ export default function GuardsPage() {
     (g: Guard) =>
       [
         g.full_name,
+        g.staff_id,
         g.email,
         g.phone,
         g.badge_number,
@@ -364,6 +365,8 @@ export default function GuardsPage() {
       switch (key) {
         case 'name':
           return g.full_name;
+        case 'staff_id':
+          return g.staff_id || '';
         case 'visa_type':
           return g.visa_status || '';
         case 'email':
@@ -737,7 +740,7 @@ export default function GuardsPage() {
             >
               <FilterField label="Search" className="min-w-[220px] flex-1">
                 <Input
-                  placeholder="Name, phone, area or postcode…"
+                  placeholder="Name, staff ID, phone, area or postcode…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -908,6 +911,7 @@ export default function GuardsPage() {
                           </TableHead>
                         ) : null}
                         <SortableHead label="Name" colKey="name" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                        <SortableHead label="Staff ID" colKey="staff_id" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Job title" colKey="job_title" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <TableHead>Team(s)</TableHead>
                         <SortableHead label="DOB" colKey="dob" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
@@ -951,6 +955,7 @@ export default function GuardsPage() {
                                 {guard.full_name}
                               </Link>
                             </TableCell>
+                            <TableCell className="text-sm whitespace-nowrap font-mono">{guard.staff_id || '-'}</TableCell>
                             <TableCell className="text-sm">{guard.job_title || '-'}</TableCell>
                             <TableCell className="max-w-[200px] text-sm">
                               <div className="flex flex-wrap gap-1">
@@ -1118,6 +1123,7 @@ export default function GuardsPage() {
                   api.guards.checkDuplicate({ email, phone, exclude_id: editingGuard?.id })
                 }
                 existingGuardId={editingGuard?.id}
+                staffId={editingGuard?.staff_id}
                 canUploadDocuments={canModule(user, 'documents', 'upload')}
                 canDeleteDocuments={canModule(user, 'documents', 'delete')}
               />

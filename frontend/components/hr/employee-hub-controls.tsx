@@ -145,7 +145,7 @@ export function EmployeeHubControls({
         <div className="space-y-1">
           <Label className="text-xs text-muted-foreground">Find</Label>
           <Input
-            placeholder="Name, job title"
+            placeholder="Name, job title, staff ID"
             value={query.search}
             onChange={(e) => set({ search: e.target.value })}
           />

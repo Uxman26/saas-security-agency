@@ -192,6 +192,7 @@ def tenant_search(db: Session, user: User, q: str, *, limit: int = 8) -> dict:
                 Guard.sia_number.ilike(like, escape="\\"),
                 Guard.license_number.ilike(like, escape="\\"),
                 Guard.badge_number.ilike(like, escape="\\"),
+                Guard.staff_id.ilike(like, escape="\\"),
                 Guard.payroll_number.ilike(like, escape="\\"),
                 Guard.job_title.ilike(like, escape="\\"),
             )

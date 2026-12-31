@@ -606,9 +606,19 @@ class ContractorAssignment(Base):
     site = relationship("Site", back_populates="contractor_assignments")
 
 
+class IssuedStaffId(Base):
+    """Every Staff ID ever handed out, so none is reused after a permanent delete."""
+
+    __tablename__ = "issued_staff_ids"
+    staff_id = Column(String(16), primary_key=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class Guard(Base):
     __tablename__ = "guards"
     id = Column(Integer, primary_key=True, index=True)
+    # Shown to people; assigned once by staff_id_service. Not the integer primary key.
+    staff_id = Column(String(16), unique=True, nullable=True, index=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False)
     contractor_id = Column(Uuid(as_uuid=True), ForeignKey("contractors.id"))
     main_contractor_id = Column(Integer, ForeignKey("main_contractors.id"))

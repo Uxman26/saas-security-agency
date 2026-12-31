@@ -1220,7 +1220,39 @@ def _sync_module_catalogue():
         log.exception("module catalogue sync failed")
 
 
+def _ensure_staff_ids():
+    """guards.staff_id, the ledger of issued IDs, and an ID for everyone who has none."""
+    import logging
+
+    log = logging.getLogger(__name__)
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import SessionLocal, engine
+        from app.models import IssuedStaffId
+        from app.services.staff_id_service import backfill_staff_ids
+
+        insp = inspect(engine)
+        if not insp.has_table("guards"):
+            return
+        IssuedStaffId.__table__.create(bind=engine, checkfirst=True)
+        with engine.begin() as conn:
+            if "staff_id" not in {c["name"] for c in insp.get_columns("guards")}:
+                conn.execute(text("ALTER TABLE guards ADD COLUMN staff_id VARCHAR(16)"))
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_guards_staff_id ON guards (staff_id)"))
+        db = SessionLocal()
+        try:
+            assigned = backfill_staff_ids(db)
+            if assigned:
+                log.info("Assigned Staff IDs to %s staff records", assigned)
+        finally:
+            db.close()
+    except Exception:
+        log.exception("staff id migration failed")
+
+
 def _run_migrations():
+    # First: later steps load Guard rows, which needs the column to exist.
+    _ensure_staff_ids()
     _ensure_user_theme_preference()
     _ensure_invoice_line_site_nullable()
     _ensure_upcoming_booking_place_optional()

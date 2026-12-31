@@ -173,6 +173,11 @@ function EmployeeProfile() {
                   <div className="min-w-0 flex-1">
                     <h1 className="text-2xl font-bold">{guard.full_name}</h1>
                     <p className="mt-0.5 text-muted-foreground">{guard.job_title || 'Staff member'}</p>
+                    {guard.staff_id ? (
+                      <p className="mt-0.5 text-sm text-muted-foreground">
+                        Staff ID <span className="font-mono text-foreground">{guard.staff_id}</span>
+                      </p>
+                    ) : null}
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {guard.termination_date ? (
                         <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-200">

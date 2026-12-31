@@ -163,7 +163,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { type: 'heading', text: 'Staff' },
       {
         type: 'paragraph',
-        text: 'Staff (Guards) holds employee profiles: personal details, right-to-work / visa information, security compliance fields, address, and employment data. Open a staff member to edit their full profile.',
+        text: 'Staff (Guards) holds employee profiles: personal details, right-to-work / visa information, security compliance fields, address, and employment data. Open a staff member to edit their full profile. Each person gets a Staff ID automatically when they are added (company initials plus 6 digits, such as XFG482913); it cannot be changed, and you can search by it.',
       },
       { type: 'heading', text: 'Documents' },
       {

@@ -31,10 +31,10 @@ export function useCreateGuard() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: Omit<Guard, 'id' | 'company_id' | 'created_at'>) => api.guards.create(data),
-    onSuccess: () => {
+    onSuccess: (created) => {
       queryClient.invalidateQueries({ queryKey: ['guards'] });
       queryClient.refetchQueries({ queryKey: ['guards'] });
-      toast.success('Staff member created');
+      toast.success(created?.staff_id ? `Staff member created. Staff ID: ${created.staff_id}` : 'Staff member created');
     },
     onError: (err) => toastMutationError(err),
   });

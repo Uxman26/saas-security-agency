@@ -122,8 +122,10 @@ def list_employee_hub(
     term = (search or "").strip()
     if term:
         like = f"%{term}%"
-        # What the Find box offers, per the spec: a name or a job title.
-        q = q.filter(or_(Guard.full_name.ilike(like), Guard.job_title.ilike(like)))
+        # What the Find box offers: a name, a job title or a Staff ID.
+        q = q.filter(
+            or_(Guard.full_name.ilike(like), Guard.job_title.ilike(like), Guard.staff_id.ilike(like))
+        )
 
     # The same Client / Site / Contractor / Job title scope the rest of the app filters
     # on, so the hub agrees with Payroll, Rota and Invoices.
@@ -177,6 +179,7 @@ def list_employee_hub(
     def to_row(g: Guard) -> dict:
         return {
             "id": g.id,
+            "staff_id": g.staff_id,
             "full_name": g.full_name,
             "job_title": g.job_title,
             "email": g.email,

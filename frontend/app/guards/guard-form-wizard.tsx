@@ -481,6 +481,7 @@ export function GuardFormWizard({
   pendingDocuments,
   onPendingDocumentsChange,
   existingGuardId,
+  staffId,
   canUploadDocuments = true,
   canDeleteDocuments = false,
   draftKey,
@@ -513,6 +514,8 @@ export function GuardFormWizard({
   onPendingDocumentsChange?: (docs: PendingStaffDocument[]) => void;
   /** Edit flow: the employee's id, so the Documents step manages their files directly. */
   existingGuardId?: number;
+  /** Edit flow: the generated Staff ID, shown read-only. */
+  staffId?: string | null;
   canUploadDocuments?: boolean;
   canDeleteDocuments?: boolean;
   /**
@@ -835,6 +838,19 @@ export function GuardFormWizard({
             <div className="min-w-0 space-y-4">
               <Section index={1} title="Employee profile" subtitle="Basic information">
                 <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                  <Field
+                    label="Staff ID"
+                    className="sm:col-span-2"
+                    hint={staffId ? 'Generated automatically. It cannot be changed.' : undefined}
+                  >
+                    <Input
+                      readOnly
+                      aria-label="Staff ID"
+                      className="min-w-0 bg-muted font-mono"
+                      value={staffId ?? ''}
+                      placeholder="Generated automatically after saving"
+                    />
+                  </Field>
                   <Field label="Main contractor (optional)" error={err('main_contractor_id')}>
                     <Select
                       value={cid && mains.some((m) => m.id === cid) ? cid : '__none__'}

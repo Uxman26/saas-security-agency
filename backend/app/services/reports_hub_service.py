@@ -91,12 +91,31 @@ def _invoice_sites(db: Session, invoices: list[Invoice]) -> tuple[dict[int, Site
     return billed, {iid: ", ".join(names) for iid, names in from_lines.items()}
 
 
-def financial_invoice_rows(db: Session, user_id: int, start_date: date, end_date: date) -> list[dict]:
+INVOICE_DATE_BASES = {
+    "due": "Due date",
+    "invoiced": "Invoice date",
+    "service": "Service period end",
+}
+
+
+def financial_invoice_rows(
+    db: Session, user_id: int, start_date: date, end_date: date, date_by: str = "service"
+) -> list[dict]:
+    """Invoices whose ``date_by`` date falls in the period. "due" matches the Invoices page."""
     company = get_company_by_user_id(db, user_id)
+    day = {
+        "due": Invoice.due_date,
+        "invoiced": func.coalesce(Invoice.invoice_date, func.date(Invoice.created_at)),
+    }.get(date_by, Invoice.period_end)
     rows = (
         db.query(Invoice)
         .options(joinedload(Invoice.client), joinedload(Invoice.billed_contractor))
-        .filter(Invoice.company_id == company.id, Invoice.period_end >= start_date, Invoice.period_end <= end_date)
+        .filter(
+            Invoice.company_id == company.id,
+            Invoice.deleted_at.is_(None),
+            day >= start_date,
+            day <= end_date,
+        )
         .order_by(Invoice.id.desc())
         .all()
     )

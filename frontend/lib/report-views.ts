@@ -35,6 +35,14 @@ export type ReportFilters = {
   site_id?: number;
   group_by?: string;
   action?: string;
+  date_by?: string;
+};
+
+/** Which date puts an invoice in the period. "due" matches the Invoices page. */
+export const INVOICE_DATE_BASES: Record<string, string> = {
+  due: 'Due date',
+  invoiced: 'Invoice date',
+  service: 'Service period end',
 };
 
 const HISTORY_LIMIT = 5000;
@@ -329,7 +337,7 @@ export async function loadReport(
       };
     }
     case 'invoices': {
-      const rows: ReportRow[] = (await api.reports.financialInvoices(start, end)).map((r) => ({
+      const rows: ReportRow[] = (await api.reports.financialInvoices(start, end, f.date_by)).map((r) => ({
         ...r,
         period: [r.period_start, r.period_end].filter(Boolean).map((d) => formatDateUK(String(d))).join(' to '),
       }));
@@ -353,7 +361,7 @@ export async function loadReport(
         notes: [
           ...(oneCurrency ? [] : ['These invoices use more than one currency, so no combined total is shown.']),
           ...(issued.length < rows.length ? ['Totals leave out draft and cancelled invoices.'] : []),
-          'Invoices are included by the end of their service period.',
+          `Invoices are included when their ${INVOICE_DATE_BASES[f.date_by ?? 'service'].toLowerCase()} falls in this period.`,
         ],
         sections: [
           {

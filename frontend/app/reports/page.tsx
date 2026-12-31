@@ -12,7 +12,7 @@ import { ReportGenerateDialog } from '@/components/reports/report-generate-dialo
 import { api, ApiError } from '@/lib/api';
 import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
-import { loadReport, type ReportView } from '@/lib/report-views';
+import { INVOICE_DATE_BASES, loadReport, type ReportView } from '@/lib/report-views';
 import type { Guard, ReportClient, ReportsHub, Site } from '@/lib/types';
 import {
   BarChart3,
@@ -27,7 +27,7 @@ import {
   History,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { localDateKey } from '@/lib/date-format';
+import { formatDateUK, localDateKey } from '@/lib/date-format';
 
 type ReportDef = {
   id: string;
@@ -92,6 +92,8 @@ export default function ReportsPage() {
   const [siteId, setSiteId] = useState('');
   const [groupBy, setGroupBy] = useState('guard');
   const [action, setAction] = useState('');
+  /** Invoice report: due date by default, so its totals agree with the Invoices page. */
+  const [dateBy, setDateBy] = useState('due');
   const [actionOptions, setActionOptions] = useState<{ value: string; label: string }[]>([]);
   const [result, setResult] = useState<ReportView | null>(null);
   const [loading, setLoading] = useState(false);
@@ -149,7 +151,21 @@ export default function ReportsPage() {
     site_id: siteId ? parseInt(siteId, 10) : undefined,
     group_by: selected?.id === 'staff-monthly' ? groupBy : undefined,
     action: selected?.id === 'shift-history' ? action || undefined : undefined,
+    date_by: selected?.id === 'invoices' ? dateBy : undefined,
   };
+
+  /** What the report covers, printed under its title. */
+  const facts: [string, string][] = [
+    ['Reporting period', `${formatDateUK(startDate)} to ${formatDateUK(endDate)}`],
+  ];
+  const addFact = (label: string, value?: string) => {
+    if (value) facts.push([label, value]);
+  };
+  addFact('Client', clients.find((c) => String(c.id) === clientId)?.name);
+  addFact('Site', sites.find((s) => String(s.id) === siteId)?.name);
+  addFact('Staff', guards.find((g) => String(g.id) === guardId)?.full_name);
+  if (filters.action) addFact('Action', actionOptions.find((o) => o.value === action)?.label);
+  if (filters.date_by) addFact('Invoices by', INVOICE_DATE_BASES[dateBy]);
 
   const datesValid = () => {
     if (startDate && endDate && startDate <= endDate) return true;
@@ -165,6 +181,7 @@ export default function ReportsPage() {
     setSiteId('');
     setGroupBy('guard');
     setAction('');
+    setDateBy('due');
     setStartDate(start);
     setEndDate(end);
     // Action labels come from the server so the filter cannot drift from what is logged.
@@ -291,6 +308,8 @@ export default function ReportsPage() {
           siteId={siteId}
           groupBy={groupBy}
           action={action}
+          dateBy={dateBy}
+          facts={facts}
           actionOptions={actionOptions}
           exportAllowed={canModule(user, 'reports', 'export')}
           guards={guards}
@@ -309,6 +328,7 @@ export default function ReportsPage() {
           onSiteId={withClear(setSiteId)}
           onGroupBy={withClear(setGroupBy)}
           onAction={withClear(setAction)}
+          onDateBy={withClear(setDateBy)}
           onGenerate={generate}
           onExport={exportFmt}
         />

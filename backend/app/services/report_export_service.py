@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+from datetime import datetime
 from typing import Any
 from xml.sax.saxutils import escape
 
@@ -61,6 +62,16 @@ def display(value: Any, kind: str, zone, currency: Any = None) -> str:
 
 def _period(doc: ReportDoc) -> str:
     return f"{doc.start.strftime('%d/%m/%Y')} to {doc.end.strftime('%d/%m/%Y')}"
+
+
+def _generated(doc: ReportDoc) -> str:
+    return datetime.now(doc.zone).strftime("%d/%m/%Y %H:%M")
+
+
+def _facts(doc: ReportDoc) -> list[tuple[str, str]]:
+    """What the report covers and who ran it, as shown under its title."""
+    facts = [("Reporting period", _period(doc)), *doc.filters, ("Generated", _generated(doc))]
+    return facts + ([("Prepared by", doc.prepared_by)] if doc.prepared_by else [])
 
 
 def _csv(doc: ReportDoc) -> bytes:
@@ -153,13 +164,27 @@ def _xlsx(doc: ReportDoc) -> bytes:
         ws.page_setup.paperSize = ws.PAPERSIZE_A4
         ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
         ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.print_options.horizontalCentered = True
+        # "&" starts a code in Excel's header and footer text, so a real one is doubled.
+        ws.oddFooter.left.text = f"{doc.company} - {doc.title} report".replace("&", "&&")
+        ws.oddFooter.right.text = "Page &P of &N"
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Summary"
-    ws["A1"], ws["A1"].font = f"{doc.title} report", Font(bold=True, size=16, color=INK)
+    ws["A1"].font = Font(bold=True, size=13, color=INK)
+    put(ws, 1, 1, doc.company, "text")
     r = 2
-    for label, value in [("Company", doc.company), ("Period", _period(doc)), *doc.filters]:
+    for text in doc.contact:
+        put(ws, r, 1, text, "text").font = Font(size=9, color=MUTED)
+        r += 1
+    r += 1
+    ws.cell(row=r, column=1, value=f"{doc.title} report").font = Font(bold=True, size=18, color=ACCENT)
+    ws.row_dimensions[r].height = 26
+    for c in range(1, 7):
+        ws.cell(row=r, column=c).border = Border(bottom=Side(style="medium", color=ACCENT))
+    r += 1
+    for label, value in _facts(doc):
         ws.cell(row=r, column=1, value=label).font = Font(color=MUTED)
         put(ws, r, 2, value, "text").font = Font(bold=True, color=INK)
         r += 1
@@ -204,7 +229,8 @@ def _pdf(doc: ReportDoc) -> bytes:
     from reportlab.lib.units import cm
     from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-    from app.services.pdf_branding import branded_bottom_margin, build_branded
+    from app.services.invoice_pdf import _numbered_canvas_class
+    from app.services.pdf_branding import branded_bottom_margin, build_branded, company_logo_flowable
 
     def hex_(value: str):
         return colors.HexColor(f"#{value}")
@@ -220,7 +246,7 @@ def _pdf(doc: ReportDoc) -> bytes:
             splitLongWords=1,
         )
 
-    title, sub, heading = style("T", 18, bold=True), style("S", 9, MUTED), style("H", 12, bold=True)
+    title, sub, heading = style("T", 20, bold=True), style("S", 9, MUTED), style("H", 12, bold=True)
     stat_label, stat_value = style("SL", 7.5, MUTED), style("SV", 13, bold=True)
     th, th_r = style("TH", 7.5, "FFFFFF", True), style("THR", 7.5, "FFFFFF", True, True)
     td, td_r = style("TD", 7.5), style("TDR", 7.5, right=True)
@@ -239,19 +265,44 @@ def _pdf(doc: ReportDoc) -> bytes:
         pagesize=landscape(A4),
         leftMargin=margin,
         rightMargin=margin,
-        topMargin=margin,
-        bottomMargin=branded_bottom_margin(0.6 * cm),
+        topMargin=1.7 * cm,  # room for the running header on page 2 onwards
+        bottomMargin=branded_bottom_margin(0.9 * cm),
         title=f"{doc.title} report",
         author=doc.company,
     )
     width = pdf.width - 12  # the frame keeps 6pt of padding on each side
+    flat = [("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]
 
-    story: list = [
-        para(f"{doc.title} report", title),
-        Spacer(1, 4),
-        para("   |   ".join([doc.company, _period(doc), *(f"{k}: {v}" for k, v in doc.filters)]), sub),
-        Spacer(1, 10),
-    ]
+    logo = company_logo_flowable(doc.issuer, 5.2 * cm, 1.9 * cm) if doc.issuer is not None else None
+    if logo is not None:
+        logo.hAlign = "LEFT"
+    details = [para(doc.company, style("CN", 12, bold=True, right=logo is not None))]
+    details += [para(x, style("CD", 8, MUTED, right=logo is not None)) for x in doc.contact]
+    letterhead = Table([[logo, details]] if logo is not None else [[details]],
+                       colWidths=[width * 0.35, width * 0.65] if logo is not None else [width])
+    letterhead.setStyle(
+        TableStyle(
+            [
+                *flat,
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 9),
+                ("LINEBELOW", (0, 0), (-1, -1), 1.6, hex_(ACCENT)),
+            ]
+        )
+    )
+    story: list = [letterhead, Spacer(1, 12), para(f"{doc.title} report", title), Spacer(1, 8)]
+
+    facts = _facts(doc)
+    per_row = 4
+    for i in range(0, len(facts), per_row):
+        chunk = facts[i : i + per_row] + [("", "")] * (per_row - len(facts[i : i + per_row]))
+        grid = Table(
+            [[[para(k, stat_label), para(v, style("FV", 9, bold=True))] if k else "" for k, v in chunk]],
+            colWidths=[width / per_row] * per_row,
+        )
+        grid.setStyle(TableStyle([*flat, ("VALIGN", (0, 0), (-1, -1), "TOP"), ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
+        story.append(grid)
+    story.append(Spacer(1, 8))
     if doc.summary:
         n = len(doc.summary)
         cards = Table(
@@ -328,12 +379,30 @@ def _pdf(doc: ReportDoc) -> bytes:
         table.setStyle(TableStyle(cmds))
         story.append(table)
 
-    def page_number(canvas, d) -> None:
+    header = f"{doc.title} report  |  {_period(doc)}"
+
+    def later_page(canvas, d) -> None:
+        w, h = d.pagesize
         canvas.saveState()
-        canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(hex_(MUTED))
-        canvas.drawRightString(d.pagesize[0] - 36, 18, f"Page {canvas.getPageNumber()}")
+        canvas.setFont("Helvetica", 8)
+        canvas.drawRightString(w - margin - 6, h - 1.1 * cm, header)
+        canvas.setFillColor(hex_(INK))
+        canvas.setFont("Helvetica-Bold", 8)
+        canvas.drawString(margin + 6, h - 1.1 * cm, doc.company)
+        canvas.setStrokeColor(hex_(ACCENT))
+        canvas.setLineWidth(0.8)
+        canvas.line(margin + 6, h - 1.3 * cm, w - margin - 6, h - 1.3 * cm)
         canvas.restoreState()
 
-    build_branded(pdf, story, onFirstPage=page_number)
+    numbered = _numbered_canvas_class()
+    numbered.footer_ref = f"{doc.title} report"
+    build_branded(
+        pdf,
+        story,
+        onFirstPage=lambda canvas, d: None,
+        onLaterPages=later_page,
+        powered_by=True,
+        canvasmaker=numbered,
+    )
     return buf.getvalue()

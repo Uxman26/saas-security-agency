@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { ExternalLink, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useAuth } from '@/contexts/auth-context';
+import { useCompanyLogo } from '@/hooks/use-company-logo';
 import { formatDateTimeUK, formatDateUK } from '@/lib/date-format';
 import type { ReportColumn, ReportColumnKind, ReportRow, ReportSection, ReportView } from '@/lib/report-views';
 import { stackTable } from '@/lib/stacked-table';
@@ -213,27 +215,63 @@ function SectionTable({ section }: { section: ReportSection }) {
   );
 }
 
-export function ReportResultView({ view }: { view: ReportView }) {
+export function ReportResultView({
+  title,
+  facts,
+  view,
+}: {
+  title: string;
+  facts: [string, string][];
+  view: ReportView;
+}) {
+  const { user } = useAuth();
+  const logoSrc = useCompanyLogo();
+  // The moment these figures were loaded, not the moment they were last drawn.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const generated = useMemo(() => formatDateTimeUK(new Date().toISOString()), [view]);
+  const details: [string, string][] = [...facts, ['Generated', generated]];
+  if (user?.full_name) details.push(['Prepared by', user.full_name]);
+
   return (
-    <div className="space-y-5">
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-[repeat(auto-fit,minmax(130px,1fr))]">
-        {view.stats.map((s) => (
-          <div key={s.label} className="rounded-lg border bg-muted/30 px-4 py-3">
-            <dt className="text-xs text-muted-foreground">{s.label}</dt>
-            <dd className="mt-1 text-xl font-semibold tabular-nums">{display(s.value, s.kind, s.currency) || '—'}</dd>
-          </div>
-        ))}
-      </dl>
-      {view.notes.length > 0 && (
-        <div className="space-y-1 text-sm text-muted-foreground">
-          {view.notes.map((n) => (
-            <p key={n}>{n}</p>
-          ))}
+    <article className="overflow-hidden rounded-lg border bg-card shadow-sm">
+      <header className="border-b-2 border-primary px-5 py-5 sm:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {logoSrc ? <img src={logoSrc} alt="" className="h-12 w-auto max-w-[200px] object-contain" /> : null}
+          <p className="min-w-0 break-words text-base font-semibold">{user?.company_name}</p>
         </div>
-      )}
-      {view.sections.map((s) => (
-        <SectionTable key={s.title} section={s} />
-      ))}
-    </div>
+      </header>
+      <div className="space-y-6 px-5 py-6 sm:px-8">
+        <div className="space-y-4">
+          <h2 className="text-2xl font-bold tracking-tight">{/report$/i.test(title) ? title : `${title} report`}</h2>
+          <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
+            {details.map(([label, value]) => (
+              <div key={label} className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd className="mt-0.5 break-words text-sm font-medium">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))]">
+          {view.stats.map((s) => (
+            <div key={s.label} className="bg-card px-4 py-3">
+              <dt className="text-xs text-muted-foreground">{s.label}</dt>
+              <dd className="mt-1 text-xl font-semibold tabular-nums">{display(s.value, s.kind, s.currency) || '—'}</dd>
+            </div>
+          ))}
+        </dl>
+        {view.notes.length > 0 && (
+          <div className="space-y-1 text-sm text-muted-foreground">
+            {view.notes.map((n) => (
+              <p key={n}>{n}</p>
+            ))}
+          </div>
+        )}
+        {view.sections.map((s) => (
+          <SectionTable key={s.title} section={s} />
+        ))}
+      </div>
+    </article>
   );
 }

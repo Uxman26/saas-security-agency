@@ -76,3 +76,23 @@ def test_pdf_handles_empty_and_very_long_cells():
 def test_status_labels_are_readable():
     assert status_label("no_show") == "No show"
     assert status_label("sent") == "Sent"
+
+
+def test_letterhead_and_page_numbers_are_drawn(monkeypatch):
+    from reportlab.pdfgen.canvas import Canvas
+
+    drawn = []
+    for name in ("drawString", "drawRightString", "drawCentredString"):
+        real = getattr(Canvas, name)
+        monkeypatch.setattr(
+            Canvas, name, lambda self, x, y, text, *a, _real=real, **k: (drawn.append(text), _real(self, x, y, text, *a, **k))[1]
+        )
+    doc = _doc([ROW] * 80)
+    doc.contact, doc.prepared_by = ["1 High Street, London"], "Sam Jones"
+    assert export.render(doc, "pdf").startswith(b"%PDF")
+    text = " ".join(drawn)
+    assert "Page 1 of" in text and "Powered by ControlOps" in text
+    assert "Sign up" not in text
+    ws = load_workbook(io.BytesIO(export.render(doc, "xlsx")))["Summary"]
+    cells = [c.value for row in ws.iter_rows() for c in row if c.value]
+    assert {"Acme & Sons", "1 High Street, London", "Sam Jones", "01/07/2026 to 31/07/2026"} <= set(cells)

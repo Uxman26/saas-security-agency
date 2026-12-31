@@ -1,5 +1,5 @@
 from datetime import date, timedelta
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -242,8 +242,8 @@ def shift_history_actions(
 
 
 @router.get("/financial/invoices")
-def financial_invoices(start_date: date, end_date: date, db: Session = Depends(get_db), current_user: User = Depends(require_internal_module("reports", "financial_reports"))):
-    return reports_hub_service.financial_invoice_rows(db, current_user.id, start_date, end_date)
+def financial_invoices(start_date: date, end_date: date, date_by: Literal["due", "invoiced", "service"] = "service", db: Session = Depends(get_db), current_user: User = Depends(require_internal_module("reports", "financial_reports"))):
+    return reports_hub_service.financial_invoice_rows(db, current_user.id, start_date, end_date, date_by)
 
 
 @router.get("/subscription/summary", response_model=SubscriptionReportSummary)
@@ -277,6 +277,7 @@ def export_report(
     client_id: Optional[int] = None,
     group_by: str = "guard",
     action: Optional[str] = None,
+    date_by: Literal["due", "invoiced", "service"] = "service",
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("reports", "export")),
 ):
@@ -310,9 +311,11 @@ def export_report(
         client_id=client_id,
         group_by=group_by if group_by in ("guard", "site", "client", "site_client") else "guard",
         action=action,
+        date_by=date_by,
     )
     if doc is None:
         raise HTTPException(status_code=404, detail="Unknown report type")
+    doc.prepared_by = (current_user.full_name or "").strip()
     return _export_response(
         report_export_service.render(doc, fmt), fmt, f"{report_type}-{start_date}-{end_date}.{fmt}"
     )

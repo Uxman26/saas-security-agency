@@ -1480,8 +1480,8 @@ export const api = {
     },
     shiftHistoryActions: () =>
       request<{ value: string; label: string }[]>('/reports/shift-history/actions'),
-    financialInvoices: (start_date: string, end_date: string) =>
-      request<Record<string, unknown>[]>(`/reports/financial/invoices?start_date=${start_date}&end_date=${end_date}`),
+    financialInvoices: (start_date: string, end_date: string, date_by = 'service') =>
+      request<Record<string, unknown>[]>(`/reports/financial/invoices?start_date=${start_date}&end_date=${end_date}&date_by=${date_by}`),
     subscriptionSummary: () => request<import('./types').SubscriptionReportSummary>('/reports/subscription/summary'),
     subscriptionInvoices: (start_date: string, end_date: string) =>
       request<Record<string, unknown>[]>(`/reports/subscription/invoices?start_date=${start_date}&end_date=${end_date}`),
@@ -1494,7 +1494,7 @@ export const api = {
       start_date: string,
       end_date: string,
       format: string,
-      opts: { guard_id?: number; site_id?: number; client_id?: number; group_by?: string; action?: string } = {}
+      opts: { guard_id?: number; site_id?: number; client_id?: number; group_by?: string; action?: string; date_by?: string } = {}
     ) => {
       const q = new URLSearchParams({ start_date, end_date, format });
       if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
@@ -1502,6 +1502,7 @@ export const api = {
       if (opts.client_id) q.append('client_id', String(opts.client_id));
       if (opts.group_by) q.append('group_by', opts.group_by);
       if (opts.action) q.append('action', opts.action);
+      if (opts.date_by) q.append('date_by', opts.date_by);
       return requestBlob(`/reports/export/${report_type}?${q}`);
     },
   },

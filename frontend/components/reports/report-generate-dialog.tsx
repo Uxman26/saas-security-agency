@@ -7,9 +7,9 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { ReportResultView } from '@/components/reports/report-result-view';
-import type { ReportView } from '@/lib/report-views';
+import { INVOICE_DATE_BASES, type ReportView } from '@/lib/report-views';
 import type { Guard, ReportClient, Site } from '@/lib/types';
-import { FileSpreadsheet, FileText } from 'lucide-react';
+import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 const STAFF_FILTER_REPORTS = new Set([
@@ -24,6 +24,7 @@ const STAFF_FILTER_REPORTS = new Set([
 const CLIENT_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
 const SITE_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
 const GROUP_BY_REPORTS = new Set(['staff-monthly']);
+const DATE_BASIS_REPORTS = new Set(['invoices']);
 const ACTION_FILTER_REPORTS = new Set(['shift-history']);
 
 type ReportMeta = {
@@ -44,6 +45,10 @@ type Props = {
   siteId: string;
   groupBy: string;
   /** Shift History only: the audit action to filter on ('' = every action). */
+  /** Invoice report only: which invoice date the period applies to. */
+  dateBy: string;
+  /** What the report covers, shown under its title. */
+  facts: [string, string][];
   action?: string;
   actionOptions?: { value: string; label: string }[];
   /** False when the role lacks reports.export — the buttons would only 403. */
@@ -61,6 +66,7 @@ type Props = {
   onSiteId: (v: string) => void;
   onGroupBy: (v: string) => void;
   onAction?: (v: string) => void;
+  onDateBy: (v: string) => void;
   onGenerate: () => void;
   onExport: (format: string) => void;
 };
@@ -74,6 +80,8 @@ export function ReportGenerateDialog({
   clientId,
   siteId,
   groupBy,
+  dateBy,
+  facts,
   action = '',
   actionOptions = [],
   exportAllowed = true,
@@ -90,6 +98,7 @@ export function ReportGenerateDialog({
   onSiteId,
   onGroupBy,
   onAction,
+  onDateBy,
   onGenerate,
   onExport,
 }: Props) {
@@ -97,6 +106,7 @@ export function ReportGenerateDialog({
   const showClient = report ? CLIENT_FILTER_REPORTS.has(report.id) : false;
   const showSite = report ? SITE_FILTER_REPORTS.has(report.id) : false;
   const showGroupBy = report ? GROUP_BY_REPORTS.has(report.id) : false;
+  const showDateBasis = report ? DATE_BASIS_REPORTS.has(report.id) : false;
   const showAction = report ? ACTION_FILTER_REPORTS.has(report.id) && !!onAction : false;
   const canExport = exportAllowed && report && !report.noExport;
   const opensElsewhere = report?.id === 'expenses';
@@ -116,7 +126,7 @@ export function ReportGenerateDialog({
       <DialogContent
         className={cn(
           'overflow-hidden max-h-[92vh] p-0 gap-0',
-          opensElsewhere ? 'sm:max-w-xl' : 'sm:max-w-3xl lg:max-w-6xl'
+          opensElsewhere ? 'sm:max-w-xl' : 'sm:max-w-3xl lg:max-w-6xl xl:max-w-[1320px]'
         )}
       >
         {report && (
@@ -196,6 +206,24 @@ export function ReportGenerateDialog({
                     />
                   </div>
                 )}
+                {showDateBasis && (
+                  <div className="min-w-0 space-y-1.5">
+                    <Label className="text-xs" htmlFor="report-date-by">Include invoices by</Label>
+                    <Select value={dateBy} onValueChange={onDateBy}>
+                      <SelectTrigger id="report-date-by" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(INVOICE_DATE_BASES).map(([value, label]) => (
+                          <SelectItem key={value} value={value}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">Due date matches the Invoices page.</p>
+                  </div>
+                )}
                 {showGroupBy && (
                   <div className="min-w-0 space-y-1.5">
                     <Label className="text-xs">Group by</Label>
@@ -225,6 +253,10 @@ export function ReportGenerateDialog({
                 </Button>
                 {canExport && (
                   <>
+                    <Button type="button" variant="outline" size="sm" onClick={() => onExport('pdf')} disabled={loading}>
+                      <Download className="size-3.5 me-1" />
+                      Download PDF
+                    </Button>
                     <Button type="button" variant="outline" size="sm" onClick={() => onExport('csv')} disabled={loading}>
                       <FileText className="size-3.5 me-1" />
                       CSV
@@ -233,16 +265,13 @@ export function ReportGenerateDialog({
                       <FileSpreadsheet className="size-3.5 me-1" />
                       Excel
                     </Button>
-                    <Button type="button" variant="outline" size="sm" onClick={() => onExport('pdf')} disabled={loading}>
-                      PDF
-                    </Button>
                   </>
                 )}
               </div>
 
               {result && (
                 <div className="border-t pt-4">
-                  <ReportResultView key={report.id} view={result} />
+                  <ReportResultView key={report.id} title={report.title} facts={facts} view={result} />
                 </div>
               )}
             </div>

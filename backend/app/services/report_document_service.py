@@ -56,6 +56,25 @@ class ReportDoc:
     filters: list[tuple[str, str]] = field(default_factory=list)
     summary: list[tuple[str, Any, str]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    # The letterhead: the company record (for its logo), its contact lines, and who ran it.
+    issuer: Any = None
+    contact: list[str] = field(default_factory=list)
+    prepared_by: str = ""
+
+
+def company_contact(company) -> list[str]:
+    """Address, contact and registration lines for the letterhead; blank details are left out."""
+    from app.services.invoice_pdf import company_full_address
+
+    def filled(*parts: tuple[str, Any]) -> str:
+        return "  |  ".join(f"{label}{str(v).strip()}" for label, v in parts if str(v or "").strip())
+
+    lines = [
+        ", ".join(x.strip(" ,") for x in company_full_address(company).splitlines() if x.strip(" ,")),
+        filled(("", company.phone), ("", company.email), ("", company.website)),
+        filled(("Company no. ", company.registration_number), ("VAT no. ", company.vat_number)),
+    ]
+    return [x for x in lines if x]
 
 
 STATUS_LABELS = {
@@ -159,6 +178,7 @@ def build(
     client_id: Optional[int] = None,
     group_by: str = "guard",
     action: Optional[str] = None,
+    date_by: str = "service",
 ) -> Optional[ReportDoc]:
     """The finished report, or None when ``report_type`` is not a known report."""
     from app.services.rota_service import _company_zone
@@ -353,7 +373,9 @@ def build(
         sections = [Section(title, cols, rows, totals)]
     elif report_type == "invoices":
         title = "Invoice"
-        rows = reports_hub_service.financial_invoice_rows(db, user_id, start, end)
+        rows = reports_hub_service.financial_invoice_rows(db, user_id, start, end, date_by)
+        basis = reports_hub_service.INVOICE_DATE_BASES[date_by]
+        filters.append(("Invoices by", basis))
         issued = [r for r in rows if r["issued"]]
         money = ("subtotal", "tax_amount", "total", "amount_paid", "credit_applied", "balance")
         # One currency only: adding pounds to euros would print a figure that means nothing.
@@ -371,7 +393,7 @@ def build(
             notes.append("These invoices use more than one currency, so no combined total is shown.")
         if len(issued) < len(rows):
             notes.append("Totals leave out draft and cancelled invoices.")
-        notes.append("Invoices are included by the end of their service period.")
+        notes.append(f"Invoices are included when their {basis.lower()} falls in this period.")
         sections = [
             Section(
                 "Invoices",
@@ -478,6 +500,8 @@ def build(
         filters=filters,
         summary=summary,
         notes=notes,
+        issuer=company,
+        contact=company_contact(company),
     )
 
 

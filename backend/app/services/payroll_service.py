@@ -454,6 +454,9 @@ def calculate_payroll_batch(
 # shift's span. Anything else — absent, an unpaid cancellation, pending, or a future shift
 # nobody has marked yet — is rota'd but not payable.
 PAYABLE_STATUSES = frozenset({"on_time", "late", CANCELLED_PAID, LAST_MIN_COVER})
+# How a worked shift reads once the person has clocked out. It was worked, so it is paid,
+# on its clocked hours, exactly as it was payable a moment before they clocked out.
+CLOCKED_OUT_STATUSES = frozenset({"booked_off", "completed", "early_leave"})
 # Not due yet: a future shift, or one today that nobody has marked. Neither is missed.
 UPCOMING_STATUSES = frozenset({"scheduled", "pending"})
 
@@ -476,7 +479,7 @@ def preview_pay(
     ``guard_id`` of None covers every employee, which is the default the screen opens
     on; pass one to drill into a single person.
 
-    Pay follows attendance: only shifts marked On time or Late are payable. The rota'd
+    Pay follows attendance: only shifts marked On time or Late, or clocked out of, are payable. The rota'd
     totals are returned alongside so the gap is visible rather than silent — a site with
     30 hours rota'd and 20 attended reports both, and pays the 20. Hours come from the
     assignment's own times, so a logged late start or overtime is already reflected.
@@ -554,7 +557,11 @@ def preview_pay(
         rate = float(pay.get("rate") or 0)
         gross = float(pay.get("amount") or 0)
         pay_type = "per_job" if pay.get("basis") == "per_job" else "hourly"
-        payable = d.attendance_status in PAYABLE_STATUSES or d.paid_hours is not None
+        payable = (
+            d.attendance_status in PAYABLE_STATUSES
+            or d.attendance_status in CLOCKED_OUT_STATUSES
+            or d.paid_hours is not None
+        )
         amount = gross if payable else 0.0
         if payable and rate <= 0:
             missing_rate += 1

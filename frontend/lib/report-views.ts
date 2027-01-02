@@ -2,7 +2,7 @@ import { api } from '@/lib/api';
 import { formatDateUK } from '@/lib/date-format';
 import type { ReportHoursTotals } from '@/lib/types';
 
-export type ReportColumnKind = 'text' | 'date' | 'datetime' | 'money' | 'hours' | 'int' | 'status';
+export type ReportColumnKind = 'text' | 'date' | 'month' | 'datetime' | 'money' | 'hours' | 'int' | 'status';
 
 export type ReportColumn = {
   key: string;
@@ -33,6 +33,9 @@ export type ReportFilters = {
   guard_id?: number;
   client_id?: number;
   site_id?: number;
+  /** Contractors are matched by name. */
+  main_contractor?: string;
+  sub_contractor?: string;
   group_by?: string;
   action?: string;
   date_by?: string;
@@ -43,6 +46,7 @@ export const INVOICE_DATE_BASES: Record<string, string> = {
   due: 'Due date',
   invoiced: 'Invoice date',
   service: 'Service period end',
+  month: 'Invoice month',
 };
 
 const HISTORY_LIMIT = 5000;
@@ -121,6 +125,30 @@ function adjustmentView(title: string, rows: ReportRow[], minsKey: string, minsL
   };
 }
 
+/** Reports laid out by the server, so the screen shows the tables the downloads hold. */
+const SERVER_REPORTS: Record<string, string> = {
+  attendance: 'attendance',
+  shifts: 'shift-hours',
+  overtime: 'contract-overtime',
+  'staff-monthly': 'staff-monthly',
+  'month-overview': 'month-overview',
+};
+
+function serverReport(view: ReportView, opts: { invoiceLinks: boolean }): ReportView {
+  const invoiceHref = (r: ReportRow) => (opts.invoiceLinks && r.invoice_id ? `/invoices/${r.invoice_id}/view` : null);
+  return {
+    ...view,
+    sections: view.sections.map((s) => ({
+      ...s,
+      columns: s.columns.map((c) => ({
+        ...c,
+        wrap: c.kind === 'text' && !/_(start|end|number)$/.test(c.key),
+        href: c.key === 'invoice_number' ? invoiceHref : undefined,
+      })),
+    })),
+  };
+}
+
 export async function loadReport(
   id: string,
   start: string,
@@ -128,67 +156,9 @@ export async function loadReport(
   f: ReportFilters,
   opts: { invoiceLinks: boolean }
 ): Promise<ReportView> {
+  const serverType = SERVER_REPORTS[id];
+  if (serverType) return serverReport(await api.reports.view(serverType, start, end, f), opts);
   switch (id) {
-    case 'attendance': {
-      const rows = await api.reports.attendance(start, end, f.guard_id);
-      const scheduled = sum(rows, 'hours');
-      const worked = sum(rows, 'actual_hours');
-      return {
-        stats: [
-          { label: 'Shifts', value: rows.length, kind: 'int' },
-          { label: 'Scheduled hours', value: scheduled, kind: 'hours' },
-          { label: 'Hours worked', value: worked, kind: 'hours' },
-          { label: 'Late', value: count(rows, 'late'), kind: 'int' },
-          { label: 'Absent / no show', value: count(rows, 'absent', 'no_show'), kind: 'int' },
-        ],
-        notes: [],
-        sections: [
-          {
-            title: 'Shifts',
-            columns: [
-              { key: 'date', label: 'Date', kind: 'date' },
-              { key: 'guard', label: 'Employee', wrap: true },
-              { key: 'site', label: 'Site', wrap: true },
-              { key: 'shift_start', label: 'Start' },
-              { key: 'shift_end', label: 'End' },
-              { key: 'hours', label: 'Scheduled hours', kind: 'hours' },
-              { key: 'actual_hours', label: 'Hours worked', kind: 'hours' },
-              { key: 'late_minutes', label: 'Late mins', kind: 'int' },
-              { key: 'outcome', label: 'Status', kind: 'status' },
-            ],
-            rows,
-            totals: { date: 'Total', hours: scheduled, actual_hours: worked },
-          },
-        ],
-      };
-    }
-    case 'shifts': {
-      const d = await api.reports.shiftHours(start, end, f);
-      return {
-        stats: hoursStats(d),
-        notes: [],
-        sections: [
-          siteSection(d),
-          {
-            title: 'Shift detail',
-            columns: [
-              { key: 'date', label: 'Date', kind: 'date' },
-              { key: 'guard', label: 'Employee', wrap: true },
-              { key: 'client', label: 'Client', wrap: true },
-              { key: 'site', label: 'Site', wrap: true },
-              { key: 'shift_start', label: 'Start' },
-              { key: 'shift_end', label: 'End' },
-              { key: 'break_minutes', label: 'Break mins', kind: 'int' },
-              { key: 'hours', label: 'Scheduled hours', kind: 'hours' },
-              { key: 'actual_hours', label: 'Hours worked', kind: 'hours' },
-              { key: 'outcome', label: 'Status', kind: 'status' },
-            ],
-            rows: d.shifts,
-            totals: { date: 'Total', hours: d.total_scheduled_hours, actual_hours: d.total_actual_hours },
-          },
-        ],
-      };
-    }
     case 'shift-history': {
       const [history, summary] = await Promise.all([
         api.reports.shiftHistory(start, end, { ...f, limit: HISTORY_LIMIT }),
@@ -271,71 +241,6 @@ export async function loadReport(
         ],
         { key: 'note', label: 'Note', wrap: true }
       );
-    case 'overtime':
-    case 'staff-monthly': {
-      const overtime = id === 'overtime';
-      const groupBy = (!overtime && f.group_by) || 'guard';
-      const d = await api.reports.staffMonthly(start, end, groupBy);
-      if (groupBy !== 'guard') {
-        const rows = (d.grouped_summary ?? []) as unknown as ReportRow[];
-        const label = groupBy === 'site' ? 'Site' : groupBy === 'client' ? 'Client' : 'Client and site';
-        const shifts = sum(rows, 'total_shifts');
-        const hours = sum(rows, 'total_hours');
-        return {
-          stats: [
-            { label: groupBy === 'site' ? 'Sites' : groupBy === 'client' ? 'Clients' : 'Groups', value: rows.length, kind: 'int' },
-            { label: 'Shifts', value: shifts, kind: 'int' },
-            { label: 'Scheduled hours', value: hours, kind: 'hours' },
-          ],
-          notes: [],
-          sections: [
-            {
-              title: 'Monthly summary',
-              columns: [
-                { key: 'key', label, wrap: true },
-                { key: 'total_shifts', label: 'Shifts', kind: 'int' },
-                { key: 'guard_count', label: 'Staff', kind: 'int' },
-                { key: 'total_hours', label: 'Scheduled hours', kind: 'hours' },
-              ],
-              rows,
-              totals: { key: 'Total', total_shifts: shifts, total_hours: hours },
-            },
-          ],
-        };
-      }
-      const all = (d.by_employee ?? []) as unknown as ReportRow[];
-      const rows = overtime ? all.filter((r) => Number(r.overtime_hours || 0) > 0) : all;
-      const totals = {
-        guard_name: 'Total',
-        committed_hours: sum(rows, 'committed_hours'),
-        total_hours: sum(rows, 'total_hours'),
-        overtime_hours: sum(rows, 'overtime_hours'),
-        late_arrivals: sum(rows, 'late_arrivals'),
-      };
-      return {
-        stats: [
-          { label: 'Employees', value: rows.length, kind: 'int' },
-          { label: 'Scheduled hours', value: totals.total_hours, kind: 'hours' },
-          { label: 'Overtime hours', value: totals.overtime_hours, kind: 'hours' },
-          { label: 'Late arrivals', value: totals.late_arrivals, kind: 'int' },
-        ],
-        notes: [],
-        sections: [
-          {
-            title: overtime ? 'Contract overtime' : 'Monthly summary',
-            columns: [
-              { key: 'guard_name', label: 'Employee', wrap: true },
-              { key: 'committed_hours', label: 'Contracted hours', kind: 'hours' },
-              { key: 'total_hours', label: 'Scheduled hours', kind: 'hours' },
-              { key: 'overtime_hours', label: 'Overtime hours', kind: 'hours' },
-              { key: 'late_arrivals', label: 'Late arrivals', kind: 'int' },
-            ],
-            rows,
-            totals,
-          },
-        ],
-      };
-    }
     case 'invoices': {
       const rows: ReportRow[] = (await api.reports.financialInvoices(start, end, f.date_by)).map((r) => ({
         ...r,
@@ -375,6 +280,7 @@ export async function loadReport(
               { key: 'status', label: 'Status', kind: 'status' },
               { key: 'billed_to', label: 'Billed to', wrap: true },
               { key: 'site', label: 'Site', wrap: true },
+              { key: 'invoice_month', label: 'Invoice month', kind: 'month' },
               { key: 'invoice_date', label: 'Invoice date', kind: 'date' },
               { key: 'period', label: 'Service period', wrap: true },
               { key: 'due_date', label: 'Due date', kind: 'date' },

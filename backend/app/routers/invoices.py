@@ -31,6 +31,7 @@ from app.rbac import require_module, require_internal_module, user_has_permissio
 from app.services import invoice_service, payment_documents
 from app.services.invoice_pdf import render_invoice_pdf
 from app.services.invoice_billto import saved_cc
+from app.services.invoice_month import invoice_month, month_param
 from app.services.invoice_statement_email import preview_statement_email, send_statement_email
 from app.services.invoice_statement_service import build_statement
 from app.services.invoice_statement_pdf import render_statement_pdf
@@ -301,6 +302,8 @@ def _serialize_invoice(
         invoice_number=getattr(inv, "invoice_number", None),
         invoice_date_blank=inv.invoice_date is None,
         period_auto=bool(getattr(inv, "period_auto", False)),
+        billing_month=invoice_month(inv),
+        billing_month_set=inv.billing_month is not None,
         total=inv.total,
         status=inv.status,
         due_date=inv.due_date,
@@ -391,6 +394,7 @@ def generate_invoice(
     due_date: Optional[date] = None,
     invoice_number: Optional[str] = None,
     bill_contractor_id: Optional[UUID] = None,
+    billing_month: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_internal_module("invoices", "generate")),
 ):
@@ -399,7 +403,10 @@ def generate_invoice(
 
     ``break_mode`` sets the client's chargeable hours apart from staff pay: ``shift``
     follows each shift's "Invoice without break" setting, ``without_break`` bills every
-    shift's full span, ``deduct`` takes the staff break off every shift."""
+    shift's full span, ``deduct`` takes the staff break off every shift.
+
+    ``billing_month`` ("2026-11") is the month the work belongs to; left out, the month
+    the period ends in."""
     inv = invoice_service.generate_from_rota(
         db,
         period_start,
@@ -417,6 +424,7 @@ def generate_invoice(
         due_date=due_date,
         invoice_number=invoice_number,
         bill_contractor_id=bill_contractor_id,
+        billing_month=month_param(billing_month),
     )
     inv = invoice_service.get_invoice(db, inv.id, current_user.id)
     return _serialize_invoice(inv, True, db)
@@ -574,6 +582,7 @@ def list_invoices(
     sub_contractor_id: Optional[str] = None,
     guard_id: Optional[int] = None,
     job_title: Optional[str] = None,
+    billing_month: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_module("invoices", "view")),
 ):
@@ -593,6 +602,7 @@ def list_invoices(
         sub_contractor_id=sub_contractor_id,
         guard_id=guard_id,
         job_title=job_title,
+        billing_month=month_param(billing_month),
     )
     ids = [inv.id for inv in rows]
     settlements = batch_invoice_settlements(db, ids)

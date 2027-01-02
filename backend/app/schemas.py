@@ -2023,6 +2023,12 @@ class InvoiceLineUpdate(BaseModel):
     amount: Optional[float] = None
     break_minutes: Optional[int] = Field(default=None, ge=0, le=1440)
 
+def _parse_month(value):
+    from app.services.invoice_month import parse_month
+
+    return parse_month(value)
+
+
 class InvoiceBase(BaseModel):
     client_id: int
     period_start: date
@@ -2040,6 +2046,11 @@ class InvoiceBase(BaseModel):
     subtotal: float = 0
     tax_amount: float = 0
     currency: str = "GBP"
+    # The month the work belongs to: "2026-11" or any date in it. Left out, it is the
+    # month the service period ends in.
+    billing_month: Optional[date] = None
+
+    _billing_month = field_validator("billing_month", mode="before")(_parse_month)
 
 class InvoiceCreate(InvoiceBase):
     # Bill a client, or a single site (client_id then follows the site's own client,
@@ -2077,7 +2088,11 @@ class InvoiceUpdate(BaseModel):
     status: Optional[str] = None
     period_start: Optional[date] = None
     period_end: Optional[date] = None
+    # "2026-11" or any date in the month; null goes back to following the service period.
+    billing_month: Optional[date] = None
     column_headers: Optional[dict] = None
+
+    _billing_month = field_validator("billing_month", mode="before")(_parse_month)
 
 class InvoiceResponse(InvoiceBase):
     id: int
@@ -2093,6 +2108,8 @@ class InvoiceResponse(InvoiceBase):
     invoice_date_blank: bool = False
     # The period was filled in by the server, not typed: keep it off the client-facing invoice.
     period_auto: bool = False
+    # Someone chose ``billing_month``; otherwise it is worked out from the service period.
+    billing_month_set: bool = False
     # For the list's hover preview: the latest time it was emailed (invoice or reminder)
     # and the latest payment, each None when there has been none.
     last_sent_at: Optional[datetime] = None
@@ -2228,6 +2245,8 @@ class InvoiceStatementLine(BaseModel):
     due_date: Optional[str] = None
     period_start: Optional[str] = None
     period_end: Optional[str] = None
+    # Set only when a month was chosen on the invoice.
+    billing_month: Optional[str] = None
     status: Optional[str] = None
     method: Optional[str] = None
     # Payment status as at the statement date (see invoice_statement_service._annotate_status).
@@ -2307,6 +2326,8 @@ class PaymentResponse(PaymentBase):
     reviewed_by_name: Optional[str] = None
     site_names: List[str] = []
     client_name: Optional[str] = None
+    # The month the invoice's work belongs to, which may be well before paid_at.
+    invoice_month: Optional[date] = None
 
 
 class PaymentReviewUpdate(BaseModel):

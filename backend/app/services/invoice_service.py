@@ -8,6 +8,7 @@ from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.authz import assert_owned_by_company
 from app.models import Allowance, AuditLog, Client, ClientBankAccount, CompanyBankAccount, Contractor, CreditNote, Guard, Invoice, InvoiceLine, Payment, RotaPlan, Site, User
 from app.services.invoice_currency import normalize_invoice_currency
+from app.services.invoice_month import in_months, shifted_month
 from app.services.invoice_payment_service import invoice_amount_paid
 from app.schemas import InvoiceCreate, InvoiceLineBase, InvoiceUpdate, InvoiceLineUpdate
 from app.services.company_service import get_company_by_user_id
@@ -661,6 +662,7 @@ def get_invoices(
     sub_contractor_id: Optional[str] = None,
     guard_id: Optional[int] = None,
     job_title: Optional[str] = None,
+    billing_month: Optional[date] = None,
 ) -> List[Invoice]:
     """Invoices matching any combination of the screen's filters.
 
@@ -713,6 +715,8 @@ def get_invoices(
         # Few invoices are ever stored as "unpaid" (they are sent, overdue, ...), so the
         # filter means every invoice with no payment on it, whichever tab is open.
         q = q.filter(Invoice.status.notin_(("paid", "partial")))
+    if billing_month:
+        q = q.filter(in_months(billing_month, billing_month))
     if due_from:
         q = q.filter(Invoice.due_date >= due_from)
     if due_to:
@@ -820,6 +824,8 @@ def update_invoice(db: Session, invoice_id: int, data: InvoiceUpdate, user_id: i
     headers = payload.pop("column_headers", None) if "column_headers" in payload else ...
     if "invoice_number" in payload:
         payload["invoice_number"] = clean_invoice_number(db, company.id, payload["invoice_number"], exclude_id=inv.id)
+    if payload.get("period_end") and "billing_month" not in payload:
+        inv.billing_month = shifted_month(inv, inv.period_end, payload["period_end"])
     for k, v in payload.items():
         if hasattr(inv, k):
             setattr(inv, k, v)
@@ -1203,6 +1209,7 @@ def generate_from_rota(
     due_date: Optional[date] = None,
     invoice_number: Optional[str] = None,
     bill_contractor_id: Any = None,
+    billing_month: Optional[date] = None,
 ) -> Invoice:
     """Create a draft invoice from published rota planner shifts for a client/site period.
 
@@ -1349,6 +1356,7 @@ def generate_from_rota(
         client_id=client_id,
         period_start=period_start,
         period_end=period_end,
+        billing_month=billing_month,
         invoice_date=today,
         invoice_number=invoice_number,
         billed_site_id=site_id or None,
@@ -1387,6 +1395,7 @@ def generate_from_rota(
             "bill_contractor_id": str(billed.id) if billed is not None else None,
             "period_start": str(period_start),
             "period_end": str(period_end),
+            "billing_month": str(billing_month) if billing_month else None,
             "source": "rota",
             "break_mode": break_mode,
             "filters": {
@@ -1534,6 +1543,7 @@ def regenerate_from_rota(db: Session, invoice_id: int, user_id: int, period_star
     db.flush()
     allowance_inv = db.query(Allowance).filter(Allowance.company_id == company.id, Allowance.in_invoice == True).all()
     _add_rota_lines(db, company.id, inv, details, sites, client, allowance_inv)
+    inv.billing_month = shifted_month(inv, inv.period_end, period_end)
     inv.period_start = period_start
     inv.period_end = period_end
     inv.period_auto = False
@@ -1692,6 +1702,7 @@ def duplicate_invoice(db: Session, invoice_id: int, user_id: int) -> Invoice:
         invoice_number=number,
         period_start=src.period_start + shift if src.period_start else None,
         period_end=src.period_end + shift if src.period_end else None,
+        billing_month=shifted_month(src, src.period_end, src.period_end + shift if src.period_end else None),
         invoice_date=today,
         due_date=due,
         po_number=src.po_number,

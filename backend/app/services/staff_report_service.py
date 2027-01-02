@@ -143,6 +143,21 @@ def _all_employee_rows(db: Session, company_id: int, start_date: date, end_date:
     return rows
 
 
+def employee_hours_rows(
+    db: Session, company_id: int, facts: list[dict], start_date: date, end_date: date
+) -> list[dict]:
+    """Hours per employee with contracted hours and overtime, by name."""
+    from app.services.shift_hours_breakdown import grouped
+
+    rows = {r["guard_id"]: r for r in grouped(facts, "guard_id", "employee")}
+    guards = {g.id: g for g in db.query(Guard).filter(Guard.company_id == company_id)}
+    for gid, r in rows.items():
+        # Open shifts have nobody to be contracted.
+        r["committed_hours"] = _committed_hours(guards.get(gid), start_date, end_date) if gid else 0.0
+        r["overtime_hours"] = round(max(0.0, r["scheduled_hours"] - r["committed_hours"]), 2) if gid else 0.0
+    return sorted(rows.values(), key=lambda r: (r["guard_id"] is None, (r["employee"] or "").lower()))
+
+
 def staff_individual_report(db: Session, user_id: int, guard_id: int, start_date: date, end_date: date) -> dict:
     company = get_company_by_user_id(db, user_id)
     guard = db.query(Guard).filter(Guard.id == guard_id, Guard.company_id == company.id).first()
@@ -221,6 +236,29 @@ def staff_monthly_report(
     }
 
 
+def shift_row(d) -> dict:
+    return {
+        "guard": d.guard_name,
+        "guard_id": d.guard_id,
+        "site": d.site_name or "",
+        "site_id": d.site_id,
+        "client": d.client_name or "",
+        "client_id": d.client_id,
+        "date": d.date.isoformat(),
+        "shift": f"{d.shift_start or ''}–{d.shift_end or ''}",
+        "shift_start": d.shift_start or "",
+        "shift_end": d.shift_end or "",
+        "break_minutes": d.break_minutes or 0,
+        "hours": round(float(d.hours or 0), 2),
+        "scheduled_hours": round(float(d.hours or 0), 2),
+        "actual_hours": worked if (worked := worked_hours(d)) is not None else "",
+        "status": d.attendance_status,
+        # What the Status column prints: a cancelled shift says what happened.
+        "outcome": cancelled_label(d.attendance_status, d.cancel_reason) or d.attendance_status,
+        "late_minutes": d.late_minutes if d.late_minutes is not None else "",
+    }
+
+
 def shift_hours_report(
     db: Session,
     user_id: int,
@@ -236,29 +274,7 @@ def shift_hours_report(
     by_employee = [r.model_dump() for r in summary_rows]
     guard_ids_with_shifts = {r["guard_id"] for r in by_employee}
     by_site = hours_by_site(db, company.id, details, client_id=client_id, site_id=site_id)
-    shift_rows = [
-        {
-            "guard": d.guard_name,
-            "guard_id": d.guard_id,
-            "site": d.site_name or "",
-            "site_id": d.site_id,
-            "client": d.client_name or "",
-            "client_id": d.client_id,
-            "date": d.date.isoformat(),
-            "shift": f"{d.shift_start or ''}–{d.shift_end or ''}",
-            "shift_start": d.shift_start or "",
-            "shift_end": d.shift_end or "",
-            "break_minutes": d.break_minutes or 0,
-            "hours": round(float(d.hours or 0), 2),
-            "scheduled_hours": round(float(d.hours or 0), 2),
-            "actual_hours": worked if (worked := worked_hours(d)) is not None else "",
-            "status": d.attendance_status,
-            # What the Status column prints: a cancelled shift says what happened.
-            "outcome": cancelled_label(d.attendance_status, d.cancel_reason) or d.attendance_status,
-            "late_minutes": d.late_minutes if d.late_minutes is not None else "",
-        }
-        for d in details
-    ]
+    shift_rows = [shift_row(d) for d in details]
     return {
         "period_start": start_date,
         "period_end": end_date,

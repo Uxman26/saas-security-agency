@@ -52,6 +52,9 @@ def display(value: Any, kind: str, zone, currency: Any = None) -> str:
     if kind == "date":
         d = parse_date(value)
         return d.strftime("%d/%m/%Y") if d else str(value)
+    if kind == "month":
+        d = parse_date(value)
+        return d.strftime("%B %Y") if d else str(value)
     if kind == "datetime":
         dt = local_datetime(value, zone)
         return dt.strftime("%d/%m/%Y %H:%M") if dt else str(value)
@@ -76,7 +79,7 @@ def _facts(doc: ReportDoc) -> list[tuple[str, str]]:
 
 def _csv(doc: ReportDoc) -> bytes:
     """The detail rows only, one header line, so the file opens straight into other tools."""
-    sec = doc.sections[-1]
+    sec = doc.csv_section or doc.sections[-1]
 
     def cell(row: dict, c: Col) -> str:
         value = row.get(c.key)
@@ -115,6 +118,8 @@ def _xlsx(doc: ReportDoc) -> bytes:
             }[base]
         elif kind == "date" and parse_date(value):
             cell.value, cell.number_format = parse_date(value), "DD/MM/YYYY"
+        elif kind == "month" and parse_date(value):
+            cell.value, cell.number_format = parse_date(value), "MMMM YYYY"
         elif kind == "datetime" and local_datetime(value, doc.zone):
             cell.value, cell.number_format = local_datetime(value, doc.zone), "DD/MM/YYYY HH:MM"
         else:
@@ -148,15 +153,10 @@ def _xlsx(doc: ReportDoc) -> bytes:
             r += 1
         return r
 
-    def fit(ws, sections: list[Section]) -> None:
-        for sec in sections:
-            for i, c in enumerate(sec.columns, 1):
-                longest = max(
-                    [len(c.label)] + [len(display(row.get(c.key), c.kind, doc.zone)) for row in sec.rows[:500]]
-                )
-                letter = get_column_letter(i)
-                current = ws.column_dimensions[letter].width if letter in ws.column_dimensions else 0
-                ws.column_dimensions[letter].width = max(current, min(longest + 3, 48), 12)
+    def fit(ws, sec: Section) -> None:
+        for i, c in enumerate(sec.columns, 1):
+            longest = max([len(c.label)] + [len(display(row.get(c.key), c.kind, doc.zone)) for row in sec.rows[:500]])
+            ws.column_dimensions[get_column_letter(i)].width = max(min(longest + 3, 48), 12)
 
     def page(ws) -> None:
         ws.sheet_view.showGridLines = False
@@ -197,25 +197,20 @@ def _xlsx(doc: ReportDoc) -> bytes:
     for note in doc.notes:
         ws.cell(row=r + 1, column=1, value=note).font = Font(italic=True, color=MUTED)
         r += 1
-    breakdowns = doc.sections[:-1]
-    for sec in breakdowns:
-        r += 2
-        ws.cell(row=r, column=1, value=sec.title).font = Font(bold=True, size=13, color=INK)
-        r = table(ws, r + 1, sec)
-    fit(ws, breakdowns)
-    for letter, least in (("A", 26), ("B", 30)):
-        ws.column_dimensions[letter].width = max(ws.column_dimensions[letter].width or 0, least)
+    for letter, width in (("A", 26), ("B", 30)):
+        ws.column_dimensions[letter].width = width
     page(ws)
 
-    detail = doc.sections[-1]
-    ws = wb.create_sheet(detail.title[:31])
-    table(ws, 1, detail)
-    fit(ws, [detail])
-    ws.freeze_panes = "A2"
-    ws.print_title_rows = "1:1"
-    if detail.rows:
-        ws.auto_filter.ref = f"A1:{get_column_letter(len(detail.columns))}{len(detail.rows) + 1}"
-    page(ws)
+    # A sheet for each table, so its columns fit it and it can be filtered on its own.
+    for sec in doc.sections:
+        ws = wb.create_sheet(sec.title[:31])
+        table(ws, 1, sec)
+        fit(ws, sec)
+        ws.freeze_panes = "A2"
+        ws.print_title_rows = "1:1"
+        if sec.rows:
+            ws.auto_filter.ref = f"A1:{get_column_letter(len(sec.columns))}{len(sec.rows) + 1}"
+        page(ws)
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -227,7 +222,7 @@ def _pdf(doc: ReportDoc) -> bytes:
     from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import cm
-    from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from reportlab.platypus import CondPageBreak, LongTable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
     from app.services.invoice_pdf import _numbered_canvas_class
     from app.services.pdf_branding import branded_bottom_margin, build_branded, company_logo_flowable
@@ -303,14 +298,16 @@ def _pdf(doc: ReportDoc) -> bytes:
         grid.setStyle(TableStyle([*flat, ("VALIGN", (0, 0), (-1, -1), "TOP"), ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
         story.append(grid)
     story.append(Spacer(1, 8))
-    if doc.summary:
-        n = len(doc.summary)
+    # Up to seven figures sit on one line; more are split over two.
+    per_line = len(doc.summary) if len(doc.summary) <= 7 else (len(doc.summary) + 1) // 2
+    for i in range(0, len(doc.summary), per_line or 1):
+        line = doc.summary[i : i + per_line] + [("", None, "text")] * (per_line - len(doc.summary[i : i + per_line]))
         cards = Table(
             [
-                [para(label, stat_label) for label, _, _ in doc.summary],
-                [para(display(v, kind, doc.zone), stat_value) for _, v, kind in doc.summary],
+                [para(label, stat_label) for label, _, _ in line],
+                [para(display(v, kind, doc.zone), stat_value) for _, v, kind in line],
             ],
-            colWidths=[width / n] * n,
+            colWidths=[width / per_line] * per_line,
         )
         cards.setStyle(
             TableStyle(
@@ -333,7 +330,8 @@ def _pdf(doc: ReportDoc) -> bytes:
         # A column with no width is extra detail kept for the CSV and Excel files.
         cols = [c for c in sec.columns if c.width]
         share = width / sum(c.width for c in cols)
-        story += [Spacer(1, 8), para(sec.title, heading), Spacer(1, 5)]
+        # A heading stays with the top of its table rather than ending a page alone.
+        story += [CondPageBreak(3 * cm), Spacer(1, 8), para(sec.title, heading), Spacer(1, 5)]
         if not sec.rows:
             story.append(para("No records for this period.", sub))
             continue

@@ -20,6 +20,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { formatMoney } from '@/lib/rota-shifts-utils';
 import { formatDateUK, localDateKey } from '@/lib/date-format';
+import { monthLabel } from '@/lib/invoice-month';
 import { storageGet } from '@/lib/safe-storage';
 import { stackTable } from '@/lib/stacked-table';
 
@@ -501,6 +502,9 @@ export default function InvoiceStatementPage() {
                                       ) : (
                                         <span className={`font-bold ${overdue ? 'text-red-700' : ''}`}>{ln.item}</span>
                                       )}
+                                      {ln.billing_month ? (
+                                        <p className="text-xs text-slate-500 mt-0.5">For {monthLabel(ln.billing_month)}</p>
+                                      ) : null}
                                       {ln.period_start && ln.period_end ? (
                                         <p className="text-xs text-slate-500 mt-0.5">
                                           {fmtDate(ln.period_start)} - {fmtDate(ln.period_end)}

@@ -92,6 +92,8 @@ type FormState = {
   tax_rate: string;
   currency: string;
   notes: string;
+  /** '0' = invoices are for the month they are raised in, '-1' = the month before. */
+  billing_month_offset: string;
   lines: FormLine[];
 };
 
@@ -105,6 +107,8 @@ const emptyForm = (): FormState => ({
   tax_rate: '20',
   currency: 'GBP',
   notes: '',
+  // Work is usually billed once its month is over.
+  billing_month_offset: '-1',
   lines: [{ ...emptyLine(), description: 'Recurring service' }],
 });
 
@@ -317,6 +321,7 @@ export default function RecurringInvoicesPage() {
       tax_rate: String(r.tax_rate ?? 0),
       currency: r.currency || 'GBP',
       notes: r.notes ?? '',
+      billing_month_offset: String(r.billing_month_offset ?? 0),
       lines: lines.length ? lines : [emptyLine()],
     };
     openedForm.current = JSON.stringify(next);
@@ -381,6 +386,7 @@ export default function RecurringInvoicesPage() {
       notes: form.notes.trim() || null,
       template_json: JSON.stringify(lines.map(templateFromLine)),
       currency: form.currency,
+      billing_month_offset: Number(form.billing_month_offset),
     };
     setSaving(true);
     try {
@@ -725,7 +731,25 @@ export default function RecurringInvoicesPage() {
                   </div>
                 </InvoiceFormCard>
 
-                <InvoiceFormCard title="Tax & currency" icon={Coins} bodyClassName="grid grid-cols-2 gap-3 p-4">
+                <InvoiceFormCard title="Invoice month, tax & currency" icon={Coins} bodyClassName="grid gap-3 p-4 sm:grid-cols-3">
+                  <div className="space-y-2">
+                    <InvoiceFieldLabel icon={CalendarDays}>Invoice month</InvoiceFieldLabel>
+                    <Select
+                      value={form.billing_month_offset}
+                      onValueChange={(v) => setForm((f) => ({ ...f, billing_month_offset: v }))}
+                    >
+                      <SelectTrigger className="w-full" aria-label="Invoice month">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="-1">Month before the run</SelectItem>
+                        <SelectItem value="0">Month of the run</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      The month each invoice is for. It can be changed on any invoice afterwards.
+                    </p>
+                  </div>
                   <div className="space-y-2">
                     <InvoiceFieldLabel icon={Coins}>Tax %</InvoiceFieldLabel>
                     <Input

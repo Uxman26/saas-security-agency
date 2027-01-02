@@ -288,6 +288,10 @@ export const HELP_ARTICLES: HelpArticle[] = [
         type: 'paragraph',
         text: 'Generate client invoices from published rota shift hours for a billing period (by client or site). Filter by customer, status, and date; open an invoice to view, edit, duplicate, record payment, export PDF, or delete. Company logo and bank details from Company settings appear on invoices.',
       },
+      {
+        type: 'paragraph',
+        text: 'Every invoice has an Invoice month: two dropdowns, month and year, on custom, generated and recurring invoices. It is the month the work was done, and is separate from the invoice date. An invoice raised in December for November work is a November invoice, and a payment received for it in January still counts towards November in reports. Until you choose one, the form suggests the month the period ends in, or the month before the invoice date. Older invoices use the month their period ends in; open Edit to change it. Filter the Invoices list by Invoice month to see one month on its own. A recurring schedule can bill for the month of each run or the month before.',
+      },
       { type: 'heading', text: 'Payments' },
       {
         type: 'paragraph',
@@ -343,6 +347,10 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         type: 'paragraph',
         text: 'Reports opens a library of operational and finance reports — for example attendance, shift lateness, overtime, early finish, and invoices. Shift hours and Shift history can be filtered by client, which adds up the hours across every site linked to that client and lists each site. Pick a report, set the date range, and export or review on screen.',
+      },
+      {
+        type: 'paragraph',
+        text: 'Month overview shows one month or several: shifts, hours, invoices sent, payments received, staff pay and expenses. Invoices and payments count in the invoice month, even when they were raised or paid later. Attendance, Shift hours and Monthly summary show hours including breaks and excluding breaks, both scheduled and worked. Shift hours totals each month by client, site, main contractor, subcontractor and employee, and Monthly summary can be grouped or filtered by main contractor or subcontractor. Shifts with no attendance recorded are left out of hours worked and staff pay, and the report says how many there are.',
       },
       {
         type: 'tip',

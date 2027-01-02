@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { formatDateUK, localDateKey } from '@/lib/date-format';
+import { addMonths, monthKey, monthRange } from '@/lib/invoice-month';
 
 type ReportDef = {
   id: string;
@@ -54,13 +55,14 @@ const CATEGORIES = [
 ] as const;
 
 const REPORTS: ReportDef[] = [
-  { id: 'attendance', title: 'Attendance', desc: 'Shift attendance with on-time, late, and absent status per employee.', category: 'staff', icon: Clock, exportType: 'attendance', perm: 'attendance_reports' },
-  { id: 'shifts', title: 'Shift hours', desc: 'Hours worked by client, site and employee, with totals for each site.', category: 'staff', icon: Calendar, exportType: 'shift-hours', perm: 'staff_reports' },
+  { id: 'month-overview', title: 'Month overview', desc: 'For any month: shifts, hours with and without breaks, invoices sent, payments received, staff pay and expenses. Invoices and payments count in the month the work was done.', category: 'financial', icon: Calendar, exportType: 'month-overview', perm: 'financial_reports' },
+  { id: 'attendance', title: 'Attendance', desc: 'Shift attendance with on-time, late, and absent status, and hours with and without breaks.', category: 'staff', icon: Clock, exportType: 'attendance', perm: 'attendance_reports' },
+  { id: 'shifts', title: 'Shift hours', desc: 'Monthly hours with and without breaks, by client, site, main contractor, subcontractor and employee.', category: 'staff', icon: Calendar, exportType: 'shift-hours', perm: 'staff_reports' },
   { id: 'shift-overtime', title: 'Overtime report', desc: 'Shift extensions with reasons recorded from the rota.', category: 'staff', icon: BarChart3, exportType: 'shift-overtime', perm: 'shift_variance_reports' },
   { id: 'shift-early-finish', title: 'Finished early report', desc: 'Shifts ended before schedule with recorded reasons.', category: 'staff', icon: Clock, exportType: 'shift-early-finish', perm: 'shift_variance_reports' },
   { id: 'shift-lateness', title: 'Lateness report', desc: 'Late arrivals with scheduled vs actual start times per employee.', category: 'staff', icon: Clock, exportType: 'shift-lateness', perm: 'shift_variance_reports' },
   { id: 'overtime', title: 'Contract overtime', desc: 'Overtime hours calculated against contracted weekly hours.', category: 'staff', icon: BarChart3, exportType: 'contract-overtime', perm: 'staff_reports' },
-  { id: 'staff-monthly', title: 'Monthly summary', desc: 'Total shifts and hours by employee, site, or client.', category: 'staff', icon: Users, exportType: 'staff-monthly', perm: 'staff_reports' },
+  { id: 'staff-monthly', title: 'Monthly summary', desc: 'Shifts and hours with and without breaks for each month, by employee, site, client, main contractor or subcontractor.', category: 'staff', icon: Users, exportType: 'staff-monthly', perm: 'staff_reports' },
   { id: 'shift-history', title: 'Shift History', desc: 'Audit trail of every shift created, assigned, reassigned, re-timed, or deleted — with the user who did it and when.', category: 'audit', icon: History, exportType: 'shift-history', perm: 'shift_history_reports' },
   { id: 'invoices', title: 'Invoice report', desc: 'Invoice numbers, dates, amounts paid, balances and status, with a link to each invoice.', category: 'financial', icon: FileText, exportType: 'invoices', perm: 'financial_reports' },
   { id: 'expenses', title: 'Expense & VAT', desc: 'Business expenses and VAT breakdown by category or period.', category: 'financial', icon: Receipt, exportType: 'expenses', noExport: true, perm: 'view' },
@@ -70,7 +72,7 @@ const REPORTS: ReportDef[] = [
   { id: 'sms-logs', title: 'SMS logs', desc: 'Outbound SMS delivery records and status.', category: 'logs', icon: MessageSquare, exportType: 'sms', perm: 'usage_reports' },
 ];
 
-function monthRange() {
+function currentMonth() {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), 1);
   const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
@@ -79,7 +81,7 @@ function monthRange() {
 
 export default function ReportsPage() {
   const { user } = useAuth();
-  const { start, end } = monthRange();
+  const { start, end } = currentMonth();
   const [startDate, setStartDate] = useState(start);
   const [endDate, setEndDate] = useState(end);
   const [hub, setHub] = useState<ReportsHub | null>(null);
@@ -90,6 +92,9 @@ export default function ReportsPage() {
   const [guardId, setGuardId] = useState('');
   const [clientId, setClientId] = useState('');
   const [siteId, setSiteId] = useState('');
+  const [mainContractor, setMainContractor] = useState('');
+  const [subContractor, setSubContractor] = useState('');
+  const [contractors, setContractors] = useState<{ main: string[]; sub: string[] }>({ main: [], sub: [] });
   const [groupBy, setGroupBy] = useState('guard');
   const [action, setAction] = useState('');
   /** Invoice report: due date by default, so its totals agree with the Invoices page. */
@@ -111,6 +116,7 @@ export default function ReportsPage() {
     api.guards.list().then(setGuards).catch(() => {});
     api.sites.list().then(setSites).catch(() => {});
     api.reports.clients().then(setClients).catch(() => {});
+    api.reports.contractors().then(setContractors).catch(() => {});
   }, [loadHub]);
 
   const allowed = useMemo(() => REPORTS.filter((r) => canModule(user, 'reports', r.perm)), [user]);
@@ -149,6 +155,8 @@ export default function ReportsPage() {
     guard_id: guardId ? parseInt(guardId, 10) : undefined,
     client_id: clientId ? parseInt(clientId, 10) : undefined,
     site_id: siteId ? parseInt(siteId, 10) : undefined,
+    main_contractor: mainContractor || undefined,
+    sub_contractor: subContractor || undefined,
     group_by: selected?.id === 'staff-monthly' ? groupBy : undefined,
     action: selected?.id === 'shift-history' ? action || undefined : undefined,
     date_by: selected?.id === 'invoices' ? dateBy : undefined,
@@ -164,6 +172,8 @@ export default function ReportsPage() {
   addFact('Client', clients.find((c) => String(c.id) === clientId)?.name);
   addFact('Site', sites.find((s) => String(s.id) === siteId)?.name);
   addFact('Staff', guards.find((g) => String(g.id) === guardId)?.full_name);
+  addFact('Main contractor', mainContractor);
+  addFact('Subcontractor', subContractor);
   if (filters.action) addFact('Action', actionOptions.find((o) => o.value === action)?.label);
   if (filters.date_by) addFact('Invoices by', INVOICE_DATE_BASES[dateBy]);
 
@@ -179,11 +189,15 @@ export default function ReportsPage() {
     setGuardId('');
     setClientId('');
     setSiteId('');
+    setMainContractor('');
+    setSubContractor('');
     setGroupBy('guard');
     setAction('');
     setDateBy('due');
-    setStartDate(start);
-    setEndDate(end);
+    // A month is usually reviewed once it is over, as its invoices go out the month after.
+    const range = r.id === 'month-overview' ? monthRange(addMonths(monthKey(start), -1)) : { start, end };
+    setStartDate(range.start);
+    setEndDate(range.end);
     // Action labels come from the server so the filter cannot drift from what is logged.
     if (r.id === 'shift-history' && actionOptions.length === 0) {
       api.reports.shiftHistoryActions().then(setActionOptions).catch(() => {});
@@ -306,6 +320,8 @@ export default function ReportsPage() {
           guardId={guardId}
           clientId={clientId}
           siteId={siteId}
+          mainContractor={mainContractor}
+          subContractor={subContractor}
           groupBy={groupBy}
           action={action}
           dateBy={dateBy}
@@ -315,6 +331,7 @@ export default function ReportsPage() {
           guards={guards}
           clients={clients}
           sites={sites}
+          contractors={contractors}
           loading={loading}
           result={result}
           onClose={() => {
@@ -326,6 +343,8 @@ export default function ReportsPage() {
           onGuardId={withClear(setGuardId)}
           onClientId={chooseClient}
           onSiteId={withClear(setSiteId)}
+          onMainContractor={withClear(setMainContractor)}
+          onSubContractor={withClear(setSubContractor)}
           onGroupBy={withClear(setGroupBy)}
           onAction={withClear(setAction)}
           onDateBy={withClear(setDateBy)}

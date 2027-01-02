@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Any, Optional
 
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import Invoice, InvoiceLine, Payment, Site, User, SmsLog, EmailLog
@@ -12,6 +12,7 @@ from app.services.invoice_payment_service import (
     invoice_balance_due,
 )
 from app.services.invoice_billto import billing_party
+from app.services.invoice_month import in_months, invoice_month
 from app.services.invoice_ref import invoice_no
 from app.services.rota_service import rota_summary
 from app.services import reports_extended_service
@@ -95,13 +96,17 @@ INVOICE_DATE_BASES = {
     "due": "Due date",
     "invoiced": "Invoice date",
     "service": "Service period end",
+    "month": "Invoice month",
 }
 
 
 def financial_invoice_rows(
     db: Session, user_id: int, start_date: date, end_date: date, date_by: str = "service"
 ) -> list[dict]:
-    """Invoices whose ``date_by`` date falls in the period. "due" matches the Invoices page."""
+    """Invoices whose ``date_by`` date falls in the period. "due" matches the Invoices page.
+
+    "month" is the month the work belongs to, and covers every month the period touches.
+    """
     company = get_company_by_user_id(db, user_id)
     day = {
         "due": Invoice.due_date,
@@ -113,8 +118,7 @@ def financial_invoice_rows(
         .filter(
             Invoice.company_id == company.id,
             Invoice.deleted_at.is_(None),
-            day >= start_date,
-            day <= end_date,
+            in_months(start_date, end_date) if date_by == "month" else and_(day >= start_date, day <= end_date),
         )
         .order_by(Invoice.id.desc())
         .all()
@@ -133,6 +137,8 @@ def financial_invoice_rows(
                 "client_id": inv.client_id,
                 "billed_to": billing_party(inv.client, site, inv.billed_contractor)["name"],
                 "site": site.name if site else line_sites.get(inv.id, ""),
+                "invoice_month": invoice_month(inv).isoformat(),
+                "sent_at": inv.sent_at.isoformat() if inv.sent_at else "",
                 "invoice_date": inv.invoice_date.isoformat() if inv.invoice_date else "",
                 "period_start": inv.period_start.isoformat() if inv.period_start else "",
                 "period_end": inv.period_end.isoformat(),

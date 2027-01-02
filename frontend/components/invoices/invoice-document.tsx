@@ -8,6 +8,7 @@ import { formatDateUK } from "@/lib/date-format";
 import { hasInvoiceAccountDetails } from "@/lib/invoice-account";
 import { groupInvoiceLines } from "@/lib/invoice-lines";
 import { storageGet } from "@/lib/safe-storage";
+import { monthLabel } from "@/lib/invoice-month";
 import { invoiceLabel } from "@/lib/invoice-utils";
 import {
   formatInvoiceMoney,
@@ -159,6 +160,11 @@ export function InvoiceDocument({
   ];
   if (invoiceDate)
     meta.push({ label: "Invoice Date", value: fmtLongDate(invoiceDate) });
+  if (invoice.billing_month_set)
+    meta.push({
+      label: "Invoice Month",
+      value: monthLabel(invoice.billing_month),
+    });
   // The billing period, short dates to fit the box; one day shows once. A period the
   // server filled in because none was typed stays off.
   if ((invoice.period_start || invoice.period_end) && !invoice.period_auto) {

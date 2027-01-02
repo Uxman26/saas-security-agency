@@ -762,6 +762,7 @@ def run_recurring_invoices(db: Session) -> dict:
     from app.models import User
     from app.schemas import InvoiceCreate, InvoiceLineBase
     from app.services import invoice_service
+    from app.services.invoice_month import add_months
 
     today = _today_in_zone()
     created = 0
@@ -808,6 +809,7 @@ def run_recurring_invoices(db: Session) -> dict:
                 client_id=ri.client_id,
                 period_start=ri.next_run,
                 period_end=ri.next_run,
+                billing_month=add_months(ri.next_run, ri.billing_month_offset or 0),
                 # 0 is a real rate (no VAT); only a missing rate falls back to 20%.
                 tax_rate=ri.tax_rate if ri.tax_rate is not None else 20,
                 notes=ri.notes,

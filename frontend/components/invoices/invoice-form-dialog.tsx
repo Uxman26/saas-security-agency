@@ -42,11 +42,13 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { DueDateField } from '@/components/invoices/due-date-field';
+import { InvoiceMonthField } from '@/components/invoices/invoice-month-field';
 import { InvoiceDocument } from '@/components/invoices/invoice-document';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { localDateKey } from '@/lib/date-format';
+import { monthKey, suggestInvoiceMonth } from '@/lib/invoice-month';
 import { invoiceLabel, syncPaymentTermsNote } from '@/lib/invoice-utils';
 import { INVOICE_CURRENCIES, formatInvoiceMoney } from '@/lib/invoice-currency';
 import { CLIENT_BILLING_KEYS, SITE_BILLING_KEYS, STD_ADDRESS_KEYS, formatAddress, readAddress } from '@/lib/address';
@@ -871,6 +873,8 @@ export function InvoiceFormDialog({
   const [invoiceDate, setInvoiceDate] = useState(() => localDateKey());
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
+  /** Invoice month picked here; '' follows the suggestion (`suggestedMonth`). */
+  const [pickedMonth, setPickedMonth] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [po, setPo] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -903,6 +907,7 @@ export function InvoiceFormDialog({
     setInvoiceDate(localDateKey());
     setPeriodStart('');
     setPeriodEnd('');
+    setPickedMonth('');
     setDueDate('');
     setPo('');
     setInvoiceNumber('');
@@ -961,6 +966,7 @@ export function InvoiceFormDialog({
         setInvoiceDate(inv.invoice_date_blank ? '' : (inv.invoice_date ?? '').slice(0, 10));
         setPeriodStart(inv.period_auto ? '' : (inv.period_start ?? '').slice(0, 10));
         setPeriodEnd(inv.period_auto ? '' : (inv.period_end ?? '').slice(0, 10));
+        setPickedMonth(loadedMonth(inv));
         setDueDate((inv.due_date ?? '').slice(0, 10));
         setPo(inv.po_number ?? '');
         setInvoiceNumber(inv.invoice_number ?? '');
@@ -1084,6 +1090,15 @@ export function InvoiceFormDialog({
   const { subtotal, tax } = invoiceTotals(lines, taxRate);
   const money = (n: number) => formatInvoiceMoney(n, currency);
 
+  const lineDates = lines.map((l) => l.shift_date);
+  const suggestedMonth =
+    original && !periodEnd && !lineDates.some(Boolean)
+      ? monthKey(original.billing_month) || suggestInvoiceMonth({ invoiceDate })
+      : suggestInvoiceMonth({ periodEnd: periodEnd || periodStart, lineDates, invoiceDate });
+  const billingMonth = pickedMonth || suggestedMonth;
+  // An older invoice nobody gave a month to keeps following its period until one is picked.
+  const monthIsSet = !original || !!pickedMonth || !!original.billing_month_set;
+
   const changeInvoiceDate = (v: string) => {
     setInvoiceDate(v);
     if (isEdit) setNotes((n) => syncPaymentTermsNote(n, v, dueDate));
@@ -1117,6 +1132,7 @@ export function InvoiceFormDialog({
         ...billToPayload(billTo, { clientId, siteId, contractorId }),
         period_start: periodStart || undefined,
         period_end: periodEnd || undefined,
+        billing_month: billingMonth,
         invoice_date: invoiceDate || undefined,
         due_date: dueDate || undefined,
         invoice_number: invoiceNumber.trim() || undefined,
@@ -1186,6 +1202,7 @@ export function InvoiceFormDialog({
       setLines(next.length ? next : [emptyLine()]);
       setPeriodStart((inv.period_start ?? '').slice(0, 10));
       setPeriodEnd((inv.period_end ?? '').slice(0, 10));
+      setPickedMonth(loadedMonth(inv));
       setAskRegen(false);
       toast.success(`Re-generated from the rota for ${ukDate(periodStart)} – ${ukDate(periodEnd)}: ${formLines.length} lines`);
     } catch (err) {
@@ -1205,6 +1222,7 @@ export function InvoiceFormDialog({
       ...billToPayload(billTo, { clientId, siteId, contractorId }),
       period_start: periodStart || undefined,
       period_end: periodEnd || undefined,
+      billing_month: billingMonth,
       invoice_date: invoiceDate || undefined,
       due_date: dueDate || undefined,
       invoice_number: invoiceNumber.trim() || undefined,
@@ -1236,6 +1254,7 @@ export function InvoiceFormDialog({
       due_date: dueDate || null,
       ...(periodStart ? { period_start: periodStart } : {}),
       ...(periodEnd ? { period_end: periodEnd } : {}),
+      ...(monthIsSet ? { billing_month: billingMonth } : {}),
       invoice_number: invoiceNumber.trim() || null,
       po_number: po.trim() || null,
       notes: notes || null,
@@ -1375,8 +1394,12 @@ export function InvoiceFormDialog({
               </div>
             </InvoiceFormCard>
 
-            {/* Period & due date */}
-            <InvoiceFormCard className="grid gap-4 sm:grid-cols-[1fr_1fr_1.6fr]">
+            {/* Invoice month, period & due date */}
+            <InvoiceFormCard className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_1.6fr]">
+              <div className="space-y-1.5">
+                <InvoiceFieldLabel icon={CalendarDays}>Invoice month</InvoiceFieldLabel>
+                <InvoiceMonthField value={pickedMonth} suggested={suggestedMonth} onChange={setPickedMonth} disabled={loadingInvoice} />
+              </div>
               <div className="space-y-1.5">
                 <InvoiceFieldLabel icon={CalendarDays}>Period start</InvoiceFieldLabel>
                 <Input type="date" value={periodStart} max={periodEnd || undefined} onChange={(e) => setPeriodStart(e.target.value)} />
@@ -1575,6 +1598,8 @@ export function InvoiceFormDialog({
                     due_date: dueDate || null,
                     period_start: periodStart,
                     period_end: periodEnd,
+                    billing_month: billingMonth,
+                    billing_month_set: monthIsSet,
                     po_number: po.trim() || null,
                     notes: notes.trim() || null,
                     rota_review: rotaReview.trim() || null,
@@ -1613,6 +1638,15 @@ export function InvoiceFormDialog({
 }
 
 /**
+ * The month to hold as picked when an invoice is opened: '' when it is the month its typed
+ * period ends in, so it keeps following the period if that is changed.
+ */
+function loadedMonth(inv: Invoice): string {
+  const month = inv.billing_month_set ? monthKey(inv.billing_month) : '';
+  return !inv.period_auto && month === monthKey(inv.period_end) ? '' : month;
+}
+
+/**
  * An Invoice built from the unsaved form, shaped like the server's, for the preview.
  * Company details come from the saved invoice when editing, else the company profile.
  */
@@ -1646,6 +1680,8 @@ function buildPreviewInvoice({
     due_date: string | null;
     period_start: string;
     period_end: string;
+    billing_month: string;
+    billing_month_set: boolean;
     po_number: string | null;
     notes: string | null;
     rota_review: string | null;
@@ -1777,6 +1813,8 @@ function buildPreviewInvoice({
     client_id: customerChanged ? (client?.id ?? null) : (original?.client_id ?? client?.id ?? null),
     period_start: fields.period_start,
     period_end: fields.period_end,
+    billing_month: fields.billing_month,
+    billing_month_set: fields.billing_month_set,
     invoice_date: fields.invoice_date,
     due_date: fields.due_date,
     invoice_number: fields.invoice_number ?? original?.invoice_number ?? 'Not numbered yet',

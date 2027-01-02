@@ -32,7 +32,7 @@ export function ReportsHubCharts({ monthly, subscription }: Props) {
     <div className="space-y-4">
       <div className="rounded-xl border border-border/60 bg-card p-5 shadow-sm">
         <p className="text-sm font-semibold mb-1">Monthly trends</p>
-        <p className="text-xs text-muted-foreground mb-4">Revenue, expenses & staff hours</p>
+        <p className="text-xs text-muted-foreground mb-4">Payments received by invoice month, expenses & staff hours</p>
         <div className="h-[280px]">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={monthly} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>

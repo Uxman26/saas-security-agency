@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDateUK } from '@/lib/date-format';
+import { monthLabel } from '@/lib/invoice-month';
 import type { Invoice } from '@/lib/types';
 
 const OPEN_DELAY_MS = 350;
@@ -106,6 +107,8 @@ function InvoiceHoverCard({ anchor }: { anchor: Anchor }) {
         <dd className="space-y-0.5">
           {customer.length ? customer.map((c, i) => <div key={i} className="break-words">{c}</div>) : '—'}
         </dd>
+        <dt className="text-right font-semibold">Invoice month:</dt>
+        <dd>{monthLabel(inv.billing_month) || '—'}</dd>
         <dt className="text-right font-semibold">Summary:</dt>
         <dd>{summary}</dd>
         <dt className="text-right font-semibold">P.O./S.O. number:</dt>

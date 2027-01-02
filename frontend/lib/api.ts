@@ -212,6 +212,12 @@ function sanitizeInput(input: string): string {
  * Blank values are left off entirely — an empty `client_id=` would be a filter the
  * server has to guess at, while an absent one plainly means "all".
  */
+function reportQuery(start_date: string, end_date: string, opts: import('./report-views').ReportFilters): URLSearchParams {
+  const q = new URLSearchParams({ start_date, end_date });
+  for (const [key, value] of Object.entries(opts)) if (value) q.append(key, String(value));
+  return q;
+}
+
 function appendWorkFilters(q: URLSearchParams, params?: WorkFilterParams): URLSearchParams {
   if (!params) return q;
   if (params.client_id) q.append('client_id', String(params.client_id));
@@ -1416,26 +1422,13 @@ export const api = {
       request<import('./types').ReportsHub>(`/reports/hub?start_date=${start_date}&end_date=${end_date}`),
     staffIndividual: (guard_id: number, start_date: string, end_date: string): Promise<import('./types').StaffIndividualReport> =>
       request<import('./types').StaffIndividualReport>(`/reports/staff/${guard_id}?start_date=${start_date}&end_date=${end_date}`),
-    staffMonthly: (start_date: string, end_date: string, group_by = 'guard') =>
-      request<import('./types').StaffMonthlyReport>(`/reports/staff/monthly?start_date=${start_date}&end_date=${end_date}&group_by=${group_by}`),
+    /** Main and sub contractor names for the filters in reports. */
+    contractors: () => request<{ main: string[]; sub: string[] }>('/reports/contractors'),
+    /** A report as figures and tables, the same ones its downloads hold. */
+    view: (report_type: string, start_date: string, end_date: string, opts: import('./report-views').ReportFilters = {}) =>
+      request<import('./report-views').ReportView>(`/reports/view/${report_type}?${reportQuery(start_date, end_date, opts)}`),
     /** Names for the Client filter in reports. */
     clients: () => request<import('./types').ReportClient[]>('/reports/clients'),
-    shiftHours: (
-      start_date: string,
-      end_date: string,
-      opts: { guard_id?: number; site_id?: number; client_id?: number } = {}
-    ) => {
-      const q = new URLSearchParams({ start_date, end_date });
-      if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
-      if (opts.site_id) q.append('site_id', String(opts.site_id));
-      if (opts.client_id) q.append('client_id', String(opts.client_id));
-      return request<import('./types').ShiftHoursReport>(`/reports/staff/shift-hours?${q}`);
-    },
-    attendance: (start_date: string, end_date: string, guard_id?: number) => {
-      const q = new URLSearchParams({ start_date, end_date });
-      if (guard_id) q.append('guard_id', String(guard_id));
-      return request<Record<string, unknown>[]>(`/reports/attendance?${q}`);
-    },
     shiftOvertime: (start_date: string, end_date: string, guard_id?: number) => {
       const q = new URLSearchParams({ start_date, end_date });
       if (guard_id) q.append('guard_id', String(guard_id));
@@ -1494,15 +1487,10 @@ export const api = {
       start_date: string,
       end_date: string,
       format: string,
-      opts: { guard_id?: number; site_id?: number; client_id?: number; group_by?: string; action?: string; date_by?: string } = {}
+      opts: import('./report-views').ReportFilters = {}
     ) => {
-      const q = new URLSearchParams({ start_date, end_date, format });
-      if (opts.guard_id) q.append('guard_id', String(opts.guard_id));
-      if (opts.site_id) q.append('site_id', String(opts.site_id));
-      if (opts.client_id) q.append('client_id', String(opts.client_id));
-      if (opts.group_by) q.append('group_by', opts.group_by);
-      if (opts.action) q.append('action', opts.action);
-      if (opts.date_by) q.append('date_by', opts.date_by);
+      const q = reportQuery(start_date, end_date, opts);
+      q.append('format', format);
       return requestBlob(`/reports/export/${report_type}?${q}`);
     },
   },
@@ -1598,6 +1586,8 @@ export const api = {
       status_group?: 'unpaid' | 'draft' | 'all';
       due_from?: string;
       due_to?: string;
+      /** Invoice month, "YYYY-MM". */
+      billing_month?: string;
       search?: string;
     } & WorkFilterParams): Promise<Invoice[]> => {
       const q = appendWorkFilters(new URLSearchParams(), params);
@@ -1605,6 +1595,7 @@ export const api = {
       if (params?.status_group && params.status_group !== 'all') q.append('status_group', params.status_group);
       if (params?.due_from) q.append('due_from', params.due_from);
       if (params?.due_to) q.append('due_to', params.due_to);
+      if (params?.billing_month) q.append('billing_month', params.billing_month);
       if (params?.search) q.append('search', params.search);
       const qs = q.toString();
       return request<Invoice[]>(`/invoices${qs ? `?${qs}` : ''}`);
@@ -1659,6 +1650,8 @@ export const api = {
         status?: string;
         period_start?: string;
         period_end?: string;
+        /** "YYYY-MM". */
+        billing_month?: string;
         column_headers?: Record<string, string> | null;
       }
     ): Promise<Invoice> => request<Invoice>(`/invoices/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
@@ -1705,6 +1698,8 @@ export const api = {
       break_mode?: 'shift' | 'without_break' | 'deduct';
       currency?: string;
       due_date?: string;
+      /** Invoice month, "YYYY-MM". */
+      billing_month?: string;
       invoice_number?: string;
       /** Bill this contractor for its sites (contractor_id only narrows the shifts). */
       bill_contractor_id?: string;
@@ -1717,6 +1712,7 @@ export const api = {
       if (params.break_mode && params.break_mode !== 'shift') q.append('break_mode', params.break_mode);
       if (params.currency) q.append('currency', params.currency);
       if (params.due_date) q.append('due_date', params.due_date);
+      if (params.billing_month) q.append('billing_month', params.billing_month);
       if (params.invoice_number?.trim()) q.append('invoice_number', params.invoice_number.trim());
       if (params.bill_contractor_id) q.append('bill_contractor_id', params.bill_contractor_id);
       return request<Invoice>(`/invoices/generate?${q.toString()}`, { method: 'POST' });

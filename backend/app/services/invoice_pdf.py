@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Company, Invoice, InvoiceLine, Client, Site, Guard, User, Payment
 from app.services.invoice_payment_service import invoice_amount_paid
+from app.services.invoice_month import month_label
 from app.services.invoice_ref import invoice_filename, invoice_label, invoice_no
 
 
@@ -317,6 +318,9 @@ def render_invoice_pdf(
     meta_rows = [["Invoice Number:", invoice_no(inv)]]
     if inv_date:
         meta_rows.append(["Invoice Date:", _long_date(inv_date)])
+    # The month the work is for, when one was chosen on the invoice.
+    if inv.billing_month:
+        meta_rows.append(["Invoice Month:", month_label(inv.billing_month)])
     # The billing period, after the invoice date; short dates so it fits the box. A period
     # the server filled in (none was typed) stays off the client's copy.
     ps, pe = inv.period_start or inv.period_end, inv.period_end or inv.period_start

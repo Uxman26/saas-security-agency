@@ -50,6 +50,9 @@ import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { saveRecordNavOrder } from '@/components/record-nav';
 import { DueDateField } from '@/components/invoices/due-date-field';
+import { InvoiceMonthField } from '@/components/invoices/invoice-month-field';
+import { MonthYearSelect } from '@/components/ui/month-year-select';
+import { monthLabel, suggestInvoiceMonth } from '@/lib/invoice-month';
 import {
   BILL_TO_ICONS,
   BillToTabs,
@@ -128,6 +131,7 @@ type SavedListFilters = Partial<{
   workFilters: WorkFilterValues;
   dueFrom: string;
   dueTo: string;
+  monthFilter: string;
   statusFilter: string;
   search: string;
   pageSize: number;
@@ -160,6 +164,8 @@ export default function InvoicesPage() {
   const [contractors, setContractors] = useState<DirectoryContractorList[]>([]);
   const [genStart, setGenStart] = useState('');
   const [genEnd, setGenEnd] = useState('');
+  /** Invoice month picked in the Generate dialog; '' follows the suggestion. */
+  const [genPickedMonth, setGenPickedMonth] = useState('');
   const [genDueDate, setGenDueDate] = useState(() => localDateOffset(30));
   const [genInvoiceNumber, setGenInvoiceNumber] = useState('');
   // Each client / site carries its own number sequence; the next one is filled in.
@@ -183,6 +189,11 @@ export default function InvoicesPage() {
   const [genBankId, setGenBankId] = useState('');
   // Manual lines added to a rota invoice for work that isn't on the rota.
   const [genLines, setGenLines] = useState<FormLine[]>([]);
+  const genSuggestedMonth = suggestInvoiceMonth({
+    periodEnd: genEnd || genStart,
+    lineDates: genLines.map((l) => l.shift_date),
+  });
+  const genMonth = genPickedMonth || genSuggestedMonth;
   const [guards, setGuards] = useState<Guard[]>([]);
   const [customOpen, setCustomOpen] = useState(false);
   /** Client handed from Generate to Custom Invoice when there are no rota shifts to bill. */
@@ -208,6 +219,8 @@ export default function InvoicesPage() {
   const filterOptions = useWorkFilterOptions();
   const [dueFrom, setDueFrom] = useState(saved.dueFrom ?? '');
   const [dueTo, setDueTo] = useState(saved.dueTo ?? '');
+  /** Invoice month, "YYYY-MM"; '' for all. */
+  const [monthFilter, setMonthFilter] = useState(saved.monthFilter ?? '');
   // A ?status= link (e.g. from the dashboard) wins over the remembered filter.
   const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') ?? saved.statusFilter ?? '');
   const [search, setSearch] = useState(saved.search ?? '');
@@ -228,12 +241,12 @@ export default function InvoicesPage() {
   const [resultsView, setResultsView] = useState<ResultsView>(saved.resultsView ?? 'list');
   useEffect(() => {
     try {
-      const value: SavedListFilters = { listTab, workFilters, dueFrom, dueTo, statusFilter, search, pageSize, resultsView };
+      const value: SavedListFilters = { listTab, workFilters, dueFrom, dueTo, monthFilter, statusFilter, search, pageSize, resultsView };
       window.sessionStorage.setItem(LIST_FILTERS_KEY, JSON.stringify(value));
     } catch {
       /* storage unavailable: filters just won't be remembered */
     }
-  }, [listTab, workFilters, dueFrom, dueTo, statusFilter, search, pageSize, resultsView]);
+  }, [listTab, workFilters, dueFrom, dueTo, monthFilter, statusFilter, search, pageSize, resultsView]);
 
   const clientMap = useMemo(() => new Map(clients.map((c) => [c.id, c.name])), [clients]);
 
@@ -283,6 +296,7 @@ export default function InvoicesPage() {
       ...toWorkFilterParams(workFilters),
       due_from: dueFrom || undefined,
       due_to: dueTo || undefined,
+      billing_month: monthFilter || undefined,
     };
     Promise.all([
       api.invoices.list({
@@ -298,7 +312,7 @@ export default function InvoicesPage() {
       })
       .catch(() => toast.error('Could not load invoices'))
       .finally(() => setLoading(false));
-  }, [workFilters, listTab, statusFilter, dueFrom, dueTo]);
+  }, [workFilters, listTab, statusFilter, dueFrom, dueTo, monthFilter]);
 
   useEffect(() => {
     loadInvoices();
@@ -314,6 +328,7 @@ export default function InvoicesPage() {
         // Optional: left blank, the server takes the period from the line dates.
         period_start: genStart || genEnd || undefined,
         period_end: genEnd || genStart || undefined,
+        billing_month: genMonth,
         due_date: genDueDate || undefined,
         invoice_number: genInvoiceNumber.trim() || undefined,
         currency: genCurrency,
@@ -324,6 +339,7 @@ export default function InvoicesPage() {
       setGenLines([]);
       loadInvoices();
       setGenInvoiceNumber('');
+      setGenPickedMonth('');
       resetGenNumber();
       toast.success(`Invoice ${invoiceLabel(inv)} created from manual lines`);
       rememberNewInvoice(inv.id);
@@ -360,6 +376,7 @@ export default function InvoicesPage() {
       let inv = await api.invoices.generate({
         period_start: periodStart,
         period_end: periodEnd,
+        billing_month: genMonth,
         ...(force ? { force: true } : {}),
         break_mode: genBreakMode,
         currency: genCurrency,
@@ -386,6 +403,7 @@ export default function InvoicesPage() {
       setGenBreakMode('shift');
       setGenStart('');
       setGenEnd('');
+      setGenPickedMonth('');
       setGenDueDate(localDateOffset(30));
       setGenInvoiceNumber('');
       resetGenNumber();
@@ -490,6 +508,7 @@ export default function InvoicesPage() {
         inv.period_start,
         inv.period_end,
         inv.due_date,
+        monthLabel(inv.billing_month),
         String(inv.total),
       ]
         .filter(Boolean)
@@ -506,6 +525,8 @@ export default function InvoicesPage() {
           return customerLabel(inv) ?? '';
         case 'period':
           return (inv.invoice_date || inv.created_at || '').slice(0, 10);
+        case 'month':
+          return inv.billing_month ?? '';
         case 'due':
           return inv.due_date ?? '';
         case 'total':
@@ -543,7 +564,7 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, statusFilter, workFilters]);
+  }, [search, statusFilter, workFilters, monthFilter]);
 
   useEffect(() => {
     setPage((p) => Math.min(p, pageCount));
@@ -1131,9 +1152,9 @@ export default function InvoicesPage() {
                       )}
                     </InvoiceFormCard>
 
-                    {/* Invoice number, period & due date */}
-                    <InvoiceFormCard className="grid gap-4 sm:grid-cols-[1fr_1fr_1fr_1.6fr]">
-                      <div className="space-y-1.5">
+                    {/* Invoice number, month, period & due date */}
+                    <InvoiceFormCard className="grid gap-4 sm:grid-cols-6">
+                      <div className="space-y-1.5 sm:col-span-3">
                         <InvoiceFieldLabel icon={Hash}>Invoice number</InvoiceFieldLabel>
                         <Input
                           placeholder="e.g. X-SAE-L-001"
@@ -1147,22 +1168,26 @@ export default function InvoicesPage() {
                           </p>
                         ) : null}
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-1.5 sm:col-span-3">
+                        <InvoiceFieldLabel icon={CalendarDays}>Invoice month</InvoiceFieldLabel>
+                        <InvoiceMonthField value={genPickedMonth} suggested={genSuggestedMonth} onChange={setGenPickedMonth} />
+                      </div>
+                      <div className="space-y-1.5 sm:col-span-2">
                         <InvoiceFieldLabel icon={CalendarDays}>Period start (optional)</InvoiceFieldLabel>
                         <Input type="date" value={genStart} max={genEnd || undefined} onChange={(e) => setGenStart(e.target.value)} />
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-1.5 sm:col-span-2">
                         <InvoiceFieldLabel icon={CalendarDays}>Period end (optional)</InvoiceFieldLabel>
                         <Input type="date" value={genEnd} min={genStart || undefined} onChange={(e) => setGenEnd(e.target.value)} />
                       </div>
-                      <div className="space-y-1.5">
+                      <div className="space-y-1.5 sm:col-span-2">
                         <InvoiceFieldLabel icon={Clock}>Due date</InvoiceFieldLabel>
                         <DueDateField invoiceDate="" value={genDueDate} onChange={setGenDueDate} />
                       </div>
                       {genStart && genEnd && genStart > genEnd ? (
-                        <p className="text-sm text-destructive sm:col-span-4">Period start cannot be after period end</p>
+                        <p className="text-sm text-destructive sm:col-span-6">Period start cannot be after period end</p>
                       ) : !genStart && !genEnd ? (
-                        <p className="text-xs text-muted-foreground sm:col-span-4">
+                        <p className="text-xs text-muted-foreground sm:col-span-6">
                           No period: rota shifts are not picked up, and the invoice is made from your manual lines (dated by
                           their shift dates).
                         </p>
@@ -1346,6 +1371,7 @@ export default function InvoicesPage() {
               setStatusFilter('');
               setDueFrom('');
               setDueTo('');
+              setMonthFilter('');
               setWorkFilters(EMPTY_WORK_FILTERS);
             }}
           >
@@ -1364,6 +1390,7 @@ export default function InvoicesPage() {
                     setStatusFilter('');
                     setDueFrom('');
                     setDueTo('');
+                    setMonthFilter('');
                     setWorkFilters(EMPTY_WORK_FILTERS);
                   }
                   setSearch(next);
@@ -1380,6 +1407,9 @@ export default function InvoicesPage() {
                   ))}
                 </SelectContent>
               </Select>
+            </FilterField>
+            <FilterField label="Invoice month">
+              <MonthYearSelect label="Invoice month" value={monthFilter} onChange={setMonthFilter} anyLabel="All months" className="min-w-[230px]" />
             </FilterField>
             <FilterField label="Due from">
               <Input type="date" value={dueFrom} onChange={(e) => setDueFrom(e.target.value)} />
@@ -1447,6 +1477,7 @@ export default function InvoicesPage() {
                       </div>
                       <p className="mt-3 text-xl font-bold tabular-nums">{formatGbp(inv.total, inv.currency)}</p>
                       <p className="text-xs text-muted-foreground">
+                        {inv.billing_month ? `${monthLabel(inv.billing_month)} · ` : ''}
                         {isInvoiceOpen(inv) ? formatDueCountdown(inv) : `Due ${formatDueCountdown(inv)}`}
                         {inv.unpaid_rank && inv.unpaid_count
                           ? ` · Unpaid ${inv.unpaid_rank} of ${inv.unpaid_count}`
@@ -1471,6 +1502,7 @@ export default function InvoicesPage() {
                         ) : null}
                         <SortableHead label="Status" colKey="status" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Date" colKey="period" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                        <SortableHead label="Month" colKey="month" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Number" colKey="id" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <SortableHead label="Customer" colKey="client" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                         <TableHead className="whitespace-nowrap">
@@ -1515,6 +1547,7 @@ export default function InvoicesPage() {
                             {renderStatus(inv)}
                           </TableCell>
                           <TableCell className="text-sm whitespace-nowrap">{formatInvoiceDate(inv)}</TableCell>
+                          <TableCell className="text-sm whitespace-nowrap">{monthLabel(inv.billing_month) || '—'}</TableCell>
                           <TableCell className="font-medium tabular-nums">{invoiceLabel(inv)}</TableCell>
                           <TableCell className="font-medium max-w-[220px]">
                             <div className="truncate">{customer}</div>

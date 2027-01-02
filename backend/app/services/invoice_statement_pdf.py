@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import os
+from datetime import date
 from io import BytesIO
 from typing import Any
 
+from app.services.invoice_month import month_label
 from app.services.invoice_pdf import DARK_HEX
 from app.services.image_avif_service import AVIF_EXT
 from app.storage_paths import resolve_storage_path
@@ -463,6 +465,8 @@ def render_statement_pdf(data: dict[str, Any]) -> bytes:
         if kind == "invoice":
             item_style = style(f"It{i}", parent=td_b, textColor=red) if overdue else td_b
             item = [Paragraph(_esc(ln.get("item")), item_style)]
+            if ln.get("billing_month"):
+                item.append(Paragraph(f"For {month_label(date.fromisoformat(ln['billing_month']))}", td_sub))
             if ln.get("period_start") and ln.get("period_end"):
                 item.append(
                     Paragraph(f"{_fmt_date(ln['period_start'])} - {_fmt_date(ln['period_end'])}", td_sub)

@@ -1678,6 +1678,9 @@ class Invoice(Base):
     # True when the period was not typed in and the server filled it from the line dates /
     # invoice date. The period is then kept for reports but left off the client-facing invoice.
     period_auto = Column(Boolean, nullable=True)
+    # The month the work belongs to, as its 1st, whenever it is raised or paid. NULL when
+    # nobody chose one: it is then the month the period ends in (services/invoice_month).
+    billing_month = Column(Date, nullable=True, index=True)
     pdf_path = Column(String)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -1788,6 +1791,13 @@ class Payment(Base):
     @property
     def client_name(self):
         return self.invoice.customer_name if self.invoice else None
+
+    @property
+    def invoice_month(self):
+        """The month the paid invoice's work belongs to, whenever the money came in."""
+        from app.services.invoice_month import invoice_month
+
+        return invoice_month(self.invoice) if self.invoice else None
 
     @property
     def reviewed_by_name(self):
@@ -1983,6 +1993,8 @@ class RecurringInvoice(Base):
     next_run = Column(Date, nullable=True)
     tax_rate = Column(Float, default=20)
     currency = Column(String, default="GBP", nullable=False)
+    # Which month each invoice raised is for, counted from the run date's: 0 or -1.
+    billing_month_offset = Column(Integer, default=0, server_default="0", nullable=False)
     notes = Column(Text)
     template_json = Column(Text)
     status = Column(String, default="active")

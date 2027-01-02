@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/auth-context';
 import { useCompanyLogo } from '@/hooks/use-company-logo';
 import { formatDateTimeUK, formatDateUK } from '@/lib/date-format';
+import { monthLabel } from '@/lib/invoice-month';
 import type { ReportColumn, ReportColumnKind, ReportRow, ReportSection, ReportView } from '@/lib/report-views';
 import { stackTable } from '@/lib/stacked-table';
 import { cn } from '@/lib/utils';
@@ -58,6 +59,8 @@ function display(value: unknown, kind: ReportColumnKind = 'text', currency?: unk
       return Number(value).toLocaleString('en-GB', { maximumFractionDigits: 0 });
     case 'date':
       return formatDateUK(String(value));
+    case 'month':
+      return monthLabel(String(value));
     case 'datetime':
       return formatDateTimeUK(String(value));
     case 'status':
@@ -253,9 +256,13 @@ export function ReportResultView({
             ))}
           </dl>
         </div>
-        <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))]">
+        <dl className="flex flex-wrap gap-px overflow-hidden rounded-lg border bg-border">
           {view.stats.map((s) => (
-            <div key={s.label} className="bg-card px-4 py-3">
+            <div
+              key={s.label}
+              // Up to seven figures share a line; more are split over two, so none is cut short.
+              className={cn('grow basis-[130px] bg-card px-4 py-3', view.stats.length > 7 && 'sm:basis-[210px]')}
+            >
               <dt className="text-xs text-muted-foreground">{s.label}</dt>
               <dd className="mt-1 text-xl font-semibold tabular-nums">{display(s.value, s.kind, s.currency) || '—'}</dd>
             </div>

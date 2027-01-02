@@ -222,6 +222,7 @@ def build_statement(
                     "due_date": due,
                     "period_start": inv.period_start.isoformat() if inv.period_start else None,
                     "period_end": inv.period_end.isoformat() if inv.period_end else None,
+                    "billing_month": inv.billing_month.isoformat() if inv.billing_month else None,
                     "amount": round(amt, 2),
                     "status": inv.status,
                 }
@@ -444,6 +445,7 @@ def _build_outstanding(*, company, client, site, invoices, site_id, date_from, d
                 "due_date": due,
                 "period_start": inv.period_start.isoformat() if inv.period_start else None,
                 "period_end": inv.period_end.isoformat() if inv.period_end else None,
+                "billing_month": inv.billing_month.isoformat() if inv.billing_month else None,
                 "amount": bal,
                 "status": inv.status,
                 "balance": 0.0,

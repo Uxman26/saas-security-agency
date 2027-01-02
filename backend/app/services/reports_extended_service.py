@@ -7,12 +7,14 @@ from sqlalchemy.orm import Session
 
 from app.services.timezone_service import today_in_zone as _today_in_zone
 from app.models import (
+    Invoice,
     LoginLog,
     Payment,
     SubscriptionInvoice,
 )
 from app.services.company_service import get_company_by_user_id
 from app.services.expense_service import _expense_totals
+from app.services.invoice_month import in_months
 from app.services.rota_service import rota_summary
 from app.services import subscription_invoice_service as sub_inv
 
@@ -41,9 +43,17 @@ def monthly_trends(db: Session, user_id: int, months: int = 6) -> list[dict[str,
             y -= 1
         start = date(y, m, 1)
         end = _month_end(start)
+        # Money counts in the month the invoice is for, not the month it was paid.
         rev = (
             db.query(func.coalesce(func.sum(Payment.amount), 0))
-            .filter(Payment.company_id == company.id, func.date(Payment.paid_at) >= start, func.date(Payment.paid_at) <= end)
+            .join(Invoice, Invoice.id == Payment.invoice_id)
+            .filter(
+                Payment.company_id == company.id,
+                Payment.deleted_at.is_(None),
+                Invoice.deleted_at.is_(None),
+                Invoice.status.notin_(("draft", "cancelled")),
+                in_months(start, end),
+            )
             .scalar()
         )
         exp = _expense_totals(db, company.id, start, end)["total_inc_vat"]

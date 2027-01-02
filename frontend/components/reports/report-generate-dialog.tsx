@@ -6,8 +6,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { MonthYearSelect } from '@/components/ui/month-year-select';
 import { ReportResultView } from '@/components/reports/report-result-view';
 import { INVOICE_DATE_BASES, type ReportView } from '@/lib/report-views';
+import { monthKey, monthRange } from '@/lib/invoice-month';
 import type { Guard, ReportClient, Site } from '@/lib/types';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -23,6 +25,10 @@ const STAFF_FILTER_REPORTS = new Set([
 /** Reports that total hours across every site linked to a client. */
 const CLIENT_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
 const SITE_FILTER_REPORTS = new Set(['shifts', 'shift-history']);
+/** Hours can be kept to one main contractor or subcontractor. */
+const CONTRACTOR_FILTER_REPORTS = new Set(['shifts', 'staff-monthly']);
+/** Reports that cover whole months, so they take months rather than dates. */
+const MONTH_REPORTS = new Set(['month-overview']);
 const GROUP_BY_REPORTS = new Set(['staff-monthly']);
 const DATE_BASIS_REPORTS = new Set(['invoices']);
 const ACTION_FILTER_REPORTS = new Set(['shift-history']);
@@ -43,6 +49,8 @@ type Props = {
   guardId: string;
   clientId: string;
   siteId: string;
+  mainContractor: string;
+  subContractor: string;
   groupBy: string;
   /** Shift History only: the audit action to filter on ('' = every action). */
   /** Invoice report only: which invoice date the period applies to. */
@@ -56,6 +64,7 @@ type Props = {
   guards: Guard[];
   clients: ReportClient[];
   sites: Site[];
+  contractors: { main: string[]; sub: string[] };
   loading: boolean;
   result: ReportView | null;
   onClose: () => void;
@@ -64,6 +73,8 @@ type Props = {
   onGuardId: (v: string) => void;
   onClientId: (v: string) => void;
   onSiteId: (v: string) => void;
+  onMainContractor: (v: string) => void;
+  onSubContractor: (v: string) => void;
   onGroupBy: (v: string) => void;
   onAction?: (v: string) => void;
   onDateBy: (v: string) => void;
@@ -79,6 +90,8 @@ export function ReportGenerateDialog({
   guardId,
   clientId,
   siteId,
+  mainContractor,
+  subContractor,
   groupBy,
   dateBy,
   facts,
@@ -88,6 +101,7 @@ export function ReportGenerateDialog({
   guards,
   clients,
   sites,
+  contractors,
   loading,
   result,
   onClose,
@@ -96,6 +110,8 @@ export function ReportGenerateDialog({
   onGuardId,
   onClientId,
   onSiteId,
+  onMainContractor,
+  onSubContractor,
   onGroupBy,
   onAction,
   onDateBy,
@@ -105,6 +121,8 @@ export function ReportGenerateDialog({
   const showStaff = report ? STAFF_FILTER_REPORTS.has(report.id) : false;
   const showClient = report ? CLIENT_FILTER_REPORTS.has(report.id) : false;
   const showSite = report ? SITE_FILTER_REPORTS.has(report.id) : false;
+  const showContractors = report ? CONTRACTOR_FILTER_REPORTS.has(report.id) : false;
+  const byMonth = report ? MONTH_REPORTS.has(report.id) : false;
   const showGroupBy = report ? GROUP_BY_REPORTS.has(report.id) : false;
   const showDateBasis = report ? DATE_BASIS_REPORTS.has(report.id) : false;
   const showAction = report ? ACTION_FILTER_REPORTS.has(report.id) && !!onAction : false;
@@ -120,6 +138,19 @@ export function ReportGenerateDialog({
   const siteOptions = sites
     .filter((s) => !clientId || String(s.client_id) === clientId)
     .map((s) => ({ value: String(s.id), label: s.name }));
+
+  // The month the two dates cover exactly, if they do.
+  const wholeMonth = (() => {
+    const month = monthKey(startDate);
+    if (!month) return '';
+    const range = monthRange(month);
+    return range.start === startDate && range.end === endDate ? month : '';
+  })();
+  const pickMonth = (month: string) => {
+    const range = monthRange(month);
+    onStartDate(range.start);
+    onEndDate(range.end);
+  };
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -141,6 +172,23 @@ export function ReportGenerateDialog({
             <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 space-y-4">
               {!opensElsewhere && (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {byMonth ? (
+                  <>
+                    <div className="min-w-0 space-y-1.5">
+                      <Label className="text-xs">From month</Label>
+                      <MonthYearSelect label="From" value={monthKey(startDate)} onChange={(m) => onStartDate(monthRange(m).start)} />
+                    </div>
+                    <div className="min-w-0 space-y-1.5">
+                      <Label className="text-xs">To month</Label>
+                      <MonthYearSelect label="To" value={monthKey(endDate)} onChange={(m) => onEndDate(monthRange(m).end)} />
+                    </div>
+                  </>
+                ) : (
+                <>
+                <div className="min-w-0 space-y-1.5">
+                  <Label className="text-xs">Month</Label>
+                  <MonthYearSelect label="Report month" value={wholeMonth} onChange={pickMonth} />
+                </div>
                 <div className="min-w-0 space-y-1.5">
                   <Label className="text-xs" htmlFor="report-from">From</Label>
                   <Input id="report-from" type="date" value={startDate} max={endDate || undefined} onChange={(e) => onStartDate(e.target.value)} className="w-full" />
@@ -149,6 +197,8 @@ export function ReportGenerateDialog({
                   <Label className="text-xs" htmlFor="report-to">To</Label>
                   <Input id="report-to" type="date" value={endDate} min={startDate || undefined} onChange={(e) => onEndDate(e.target.value)} className="w-full" />
                 </div>
+                </>
+                )}
                 {showClient && (
                   <div className="min-w-0 space-y-1.5">
                     <Label className="text-xs">Client</Label>
@@ -193,6 +243,25 @@ export function ReportGenerateDialog({
                     />
                   </div>
                 )}
+                {showContractors &&
+                  (
+                    [
+                      ['Main contractor', 'main contractors', contractors.main, mainContractor, onMainContractor],
+                      ['Subcontractor', 'subcontractors', contractors.sub, subContractor, onSubContractor],
+                    ] as const
+                  ).map(([label, plural, names, value, onPick]) => (
+                    <div key={label} className="min-w-0 space-y-1.5">
+                      <Label className="text-xs">{label}</Label>
+                      <SearchableSelect
+                        value={value || 'all'}
+                        options={names.map((n) => ({ value: n, label: n }))}
+                        noneOption={{ value: 'all', label: `All ${plural}` }}
+                        placeholder={`All ${plural}`}
+                        searchPlaceholder={`Search ${plural}…`}
+                        onChange={(v) => onPick(v === 'all' ? '' : v)}
+                      />
+                    </div>
+                  ))}
                 {showAction && (
                   <div className="min-w-0 space-y-1.5">
                     <Label className="text-xs">Action</Label>
@@ -221,7 +290,7 @@ export function ReportGenerateDialog({
                         ))}
                       </SelectContent>
                     </Select>
-                    <p className="text-xs text-muted-foreground">Due date matches the Invoices page.</p>
+                    <p className="text-xs text-muted-foreground">Due date matches the Invoices page. Invoice month counts each invoice in the month its work was done.</p>
                   </div>
                 )}
                 {showGroupBy && (
@@ -236,6 +305,8 @@ export function ReportGenerateDialog({
                         <SelectItem value="site">Site</SelectItem>
                         <SelectItem value="client">Client</SelectItem>
                         <SelectItem value="site_client">Site and client</SelectItem>
+                        <SelectItem value="main_contractor">Main contractor</SelectItem>
+                        <SelectItem value="sub_contractor">Subcontractor</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

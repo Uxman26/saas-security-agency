@@ -34,6 +34,7 @@ import { useAuth } from '@/contexts/auth-context';
 import { canModule } from '@/lib/permissions';
 import { formatDateUK, localDateKey } from '@/lib/date-format';
 import { METHOD_LABELS, PAYMENT_METHODS } from '@/lib/payment-methods';
+import { monthLabel } from '@/lib/invoice-month';
 import { invoiceFilename, invoiceLabel } from '@/lib/invoice-utils';
 import { receiptSendRequest } from '@/lib/invoice-send';
 
@@ -243,6 +244,7 @@ export default function PaymentsPage() {
         String(p.invoice_id),
         String(p.amount),
         p.client_name,
+        monthLabel(p.invoice_month),
         ...(p.site_names ?? []),
         p.reviewed_at ? 'reviewed' : 'not reviewed',
       ]
@@ -627,6 +629,9 @@ export default function PaymentsPage() {
                               ) : (
                                 <span className="text-sm text-muted-foreground">—</span>
                               )}
+                              {p.invoice_month ? (
+                                <div className="text-xs text-muted-foreground">For {monthLabel(p.invoice_month)}</div>
+                              ) : null}
                             </TableCell>
                             <TableCell className="max-w-[240px]">
                               {(p.site_names ?? []).length > 0 ? (

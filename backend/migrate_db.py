@@ -399,6 +399,30 @@ def _ensure_invoice_currency_columns():
         logging.getLogger(__name__).exception("invoice currency columns migration failed")
 
 
+def _ensure_invoice_month_columns():
+    """invoices.billing_month and recurring_invoices.billing_month_offset."""
+    try:
+        from sqlalchemy import inspect, text
+        from app.database import engine
+
+        insp = inspect(engine)
+        for table, col, ddl in (
+            ("invoices", "billing_month", "DATE"),
+            ("recurring_invoices", "billing_month_offset", "INTEGER NOT NULL DEFAULT 0"),
+        ):
+            if not insp.has_table(table) or col in {c["name"] for c in insp.get_columns(table)}:
+                continue
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {ddl}"))
+        if insp.has_table("invoices"):
+            with engine.begin() as conn:
+                conn.execute(text("CREATE INDEX IF NOT EXISTS ix_invoices_billing_month ON invoices (billing_month)"))
+    except Exception:
+        import logging
+
+        logging.getLogger(__name__).exception("invoice month migration failed")
+
+
 def _ensure_invoice_period_auto_column():
     """invoices.period_auto: the period was filled in by the server, not typed by the user."""
     try:
@@ -1274,6 +1298,7 @@ def _run_migrations():
     _ensure_invoice_sent_at_column()
     _ensure_invoice_number_and_town_columns()
     _ensure_invoice_period_auto_column()
+    _ensure_invoice_month_columns()
     _ensure_invoice_cc_and_line_flags()
     _ensure_client_general_columns()
     _ensure_client_status_and_contractor_links()

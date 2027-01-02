@@ -164,6 +164,8 @@ class RecurringIn(BaseModel):
     template_json: str = "[]"
     status: str = "active"
     currency: str = "GBP"
+    # The month each invoice is for: 0 the month it is raised in, -1 the month before.
+    billing_month_offset: int = Field(default=0, ge=-1, le=0)
 
 
 @router.get("/recurring-invoices")
@@ -183,6 +185,7 @@ def list_recurring(db: Session = Depends(get_db), user: User = Depends(require_m
             "tax_rate": r.tax_rate,
             "currency": (getattr(r, "currency", None) or "GBP").upper(),
             "notes": r.notes,
+            "billing_month_offset": r.billing_month_offset or 0,
             "template_json": r.template_json,
             "status": r.status,
             "last_invoice_id": r.last_invoice_id,

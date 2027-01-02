@@ -1644,6 +1644,8 @@ export interface InvoiceStatementLine {
   due_date?: string | null;
   period_start?: string | null;
   period_end?: string | null;
+  /** The month chosen for the invoice (its 1st). */
+  billing_month?: string | null;
   status?: string | null;
   method?: string | null;
   /** Payment status as at the statement end date. */
@@ -2103,6 +2105,10 @@ export interface Invoice {
   invoice_date_blank?: boolean;
   /** The period was filled in by the server, not typed: kept off the client-facing invoice. */
   period_auto?: boolean;
+  /** The month the work belongs to (its 1st); the month the period ends in until one is chosen. */
+  billing_month?: string | null;
+  /** Someone chose `billing_month`, so it prints on the invoice. */
+  billing_month_set?: boolean;
   total: number;
   status: string;
   /** When the invoice was first sent; null for drafts. Overdue is counted from here. */
@@ -2213,16 +2219,6 @@ export interface ReportsHub {
   subscription_trend: { label: string; amount: number; invoices: number }[];
 }
 
-export interface StaffMonthlyReport {
-  period_start: string;
-  period_end: string;
-  group_by: string;
-  by_employee: Record<string, unknown>[];
-  grouped_summary: Record<string, unknown>[];
-  workforce_total_hours: number;
-  total_employees: number;
-}
-
 export interface SubscriptionReportSummary {
   subscription_tier?: string | null;
   subscription_status?: string | null;
@@ -2256,12 +2252,6 @@ export interface ReportHoursTotals {
   total_scheduled_hours: number;
   total_actual_hours: number;
   by_site: ReportSiteHours[];
-}
-
-export interface ShiftHoursReport extends ReportHoursTotals {
-  shifts: Record<string, unknown>[];
-  by_employee: Record<string, unknown>[];
-  workforce_total_hours: number;
 }
 
 export interface ShiftHistorySummary extends ReportHoursTotals {
@@ -2539,6 +2529,8 @@ export interface Payment {
   id: number;
   company_id: number;
   invoice_id?: number;
+  /** The month the paid invoice's work belongs to (its 1st). */
+  invoice_month?: string | null;
   amount: number;
   method: string;
   account_id?: number | null;
@@ -2701,6 +2693,8 @@ export interface RecurringInvoice {
   currency?: string;
   notes?: string | null;
   template_json?: string | null;
+  /** Invoice month of each run: 0 = the month it is raised in, -1 = the month before. */
+  billing_month_offset?: number;
   status: string;
   last_invoice_id?: number | null;
 }
